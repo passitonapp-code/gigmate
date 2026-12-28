@@ -734,7 +734,8 @@
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
       const artist = commusicArtistText(item.artists || item.performers || item.lineup || item.artist || item.headliners);
       const cityName = item.city || item.city_name || venue.city || place.city || item.suburb || "";
-      const countryName = item.country || item.country_name || venue.country || place.country || "";
+      const requestedCountry = parts.length > 1 ? parts[parts.length - 1] : "";
+      const countryName = item.country || item.country_name || venue.country || place.country || requestedCountry;
       const venueName = venue.name || item.venue_name || (typeof item.venue === "string" ? item.venue : "");
       const time = item.start_time || item.time || (String(rawDate).includes("T") ? String(rawDate).slice(11, 16) : "");
       return {
