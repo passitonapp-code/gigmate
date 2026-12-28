@@ -687,12 +687,18 @@ Deno.serve(async (request: Request) => {
       const userMessage = dailyLimitReached
         ? "Today's free Tickets.dev event-search allowance has been used. Gigmate will keep showing cached results; new catalogue results return after 00:00 UTC."
         : message;
+      const errorDiagnostics = diagnostics.slice();
+      errorDiagnostics.push({
+        name: "Tickets.dev global event catalogue",
+        error: message
+      });
       return json({
-        events: [],
+        events,
         errors: [userMessage],
-        providerDiagnostics: [{ name: "Tickets.dev global event catalogue", error: message }],
+        providerDiagnostics: errorDiagnostics,
+        pagination,
         setupRequired: [],
-        rateLimited: dailyLimitReached,
+        rateLimited: dailyLimitReached || Boolean(pagination?.quotaLimited),
         error: userMessage
       }, 200);
     }
