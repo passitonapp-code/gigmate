@@ -278,6 +278,37 @@ for (const [label, endpoint] of [
   }
 }
 
+console.log("\n=== StungEvents unauthenticated global API probe ===");
+for (const test of [
+  { label: "StungEvents global concerts", path: "/events?category=concerts&limit=5" },
+  { label: "StungEvents Melbourne concerts", path: "/events?city=Melbourne&category=concerts&limit=5" },
+  { label: "StungEvents Brisbane concerts", path: "/events?city=Brisbane&category=concerts&limit=5" },
+  { label: "StungEvents London concerts", path: "/events?city=London&category=concerts&limit=5" }
+]) {
+  try {
+    const response = await fetch("https://api.stungevents.com" + test.path, {
+      headers: { "Accept": "application/json", "User-Agent": "Gigmate/1.0" },
+      redirect: "follow",
+      signal: AbortSignal.timeout(15000)
+    });
+    const raw = await response.text();
+    let payload: any = null;
+    try { payload = JSON.parse(raw); } catch (_) {}
+    const events = Array.isArray(payload?.events) ? payload.events : [];
+    console.log(test.label + ": HTTP " + response.status +
+      "; final-url=" + response.url +
+      "; content-type=" + String(response.headers.get("content-type") || "") +
+      "; count=" + events.length +
+      "; sample=" + events.slice(0, 3).map((event: any) =>
+        String(event.title || "Untitled") + " (" + String(event.start_utc || "") + ") " +
+        String(event.city || "") + " [" + String(event.category || "") + "]"
+      ).join(" | ") +
+      "; body=" + (!payload ? raw.slice(0, 300) : ""));
+  } catch (error) {
+    console.log(test.label + ": ERROR " + String(error));
+  }
+}
+
 console.log("\n=== Headliner 60-day music catalogue test ===");
 const headlinerEnd = new Date(Date.now() + 59 * 86400000).toISOString().slice(0, 10);
 for (const city of ["brisbane", "melbourne", "sydney", "perth", "auckland"]) {
