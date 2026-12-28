@@ -98,7 +98,8 @@ create table if not exists public.gigmate_event_sync_state (
   last_changes_sync_at timestamptz,
   sync_lock_until timestamptz,
   initial_total_pages integer,
-  initial_checkpoint_at timestamptz
+  initial_checkpoint_at timestamptz,
+  retry_after_at timestamptz
 );
 
 alter table public.gigmate_event_sync_state
@@ -107,7 +108,8 @@ alter table public.gigmate_event_sync_state
   add column if not exists last_changes_sync_at timestamptz,
   add column if not exists sync_lock_until timestamptz,
   add column if not exists initial_total_pages integer,
-  add column if not exists initial_checkpoint_at timestamptz;
+  add column if not exists initial_checkpoint_at timestamptz,
+  add column if not exists retry_after_at timestamptz;
 
 alter table public.gigmate_event_catalogue enable row level security;
 alter table public.gigmate_event_sync_state enable row level security;
