@@ -1,157 +1,199 @@
-# Gigmate's central event catalogue
+# Gigmate central event catalogue — activation guide
 
-## Current implementation status
+## Current status
 
-The central catalogue infrastructure is deployed in the live Supabase project:
+The central event catalogue and search layer are deployed in the live Supabase project:
 
-- The gigmate_event_catalogue table stores normalized event records from multiple upstream providers.
-- Artist, event, venue, city, genre and date searches run against Gigmate's database indexes.
-- Identical events from different providers are grouped by a common deduplication key.
-- The gigmate_event_sync_state table stores provider cursors, incremental-update cursors and sync status.
-- ingest-event-catalogue is a separate server-only AllEvents batch importer.
-- search-open-events first checks the central catalogue. Once the initial AllEvents import is complete, Discover searches the local catalogue instead of calling event providers for each visitor.
-- The current Tickets.dev and city-specific AllEvents search code remains as a temporary fallback until the first central import completes.
+- public.gigmate_event_catalogue stores normalized events from multiple sources.
+- public.gigmate_event_sync_state stores importer cursors and progress.
+- public.gigmate_search_event_catalogue searches artist, event, venue, city, genre and date.
+- search-open-events uses the central catalogue after an approved provider's initial import completes.
+- ingest-jambase-catalogue is deployed, but it is hard-disabled until Gigmate has written commercial approval and its production key.
+- ingest-event-catalogue is deployed for an AllEvents Enterprise batch feed.
+- The app supports JamBase and AllEvents source attribution.
 
-**The catalogue is not populated yet.** AllEvents' bulk Batch API is Enterprise-only. No AllEvents Enterprise key or commercial coverage agreement is configured in this project. The free trial does not include the batch endpoint, so do not waste time creating a free trial key for this architecture.
+A database test with a temporary Megadeth / Perth / Metal event passed the artist + city + genre search, and the test record was removed.
 
-## The provider contract Gigmate needs
+The real catalogue is currently empty. No paid provider key, commercial agreement or scheduled import has been activated. Nothing has been switched on that will start a paid API feed.
 
-Before paying, obtain written confirmation from AllEvents that the selected Enterprise plan provides all of the following:
+## Which provider should be pursued first?
 
-1. Worldwide / all-cities coverage, not a limited list of countries, states or cities.
-2. The Events in Batch endpoint, with the 1,000-record batch size and incremental cursor access.
-3. Permission for Gigmate to keep a server-side searchable copy, cache and display event records to users of a commercial consumer app.
-4. Permission to show the event title, artist, date, venue/city, description, images and event/ticket links, subject to AllEvents attribution and link requirements.
-5. The per-minute and per-day request limits, expected daily credits/cost for the initial import and ongoing changes, and whether a platform with one million registered users is permitted.
-6. Whether the global catalogue includes small venues, bars, pubs and independent music events, and what geographical areas or event categories are excluded.
+### JamBase Data — best match for music discovery
 
-Do not purchase until points 1–5 are confirmed. AllEvents markets a very large catalogue, but no provider can guarantee that it contains every gig that takes place in every city.
+JamBase's API is purpose-built for concerts and festivals. It contains performer line-ups, artist genres, venues, cities, event links and ticket offers. Search supports artistName, event title, venueName and geographic filters.
 
-## How the architecture works
+Its public prices are USD: Startup 20,000 calls/month at US$500/month billed annually (or US$600 monthly); Pro 50,000 calls/month at US$1,500/month billed annually; Pro+ 150,000 calls/month at US$2,500/month billed annually; Enterprise is custom. Enterprise provides custom request quotas, rate limits, SLA and possible bulk data delivery. A full global initial import needs a carefully costed Enterprise quote; do not assume Startup's 20,000 monthly calls are enough.
 
-1. **Provider feeds:** AllEvents is the first bulk source. Further providers such as Bandsintown or Songkick can be added only after they approve multi-artist/commercial access and grant rights to store and display their data.
-2. **Scheduled ingestion:** Supabase calls the importer on a schedule. It reads one AllEvents batch of up to 1,000 records, stores the returned cursor, and repeats on later runs until the first catalogue pass is complete. New events use the saved cursor; changed events are refreshed separately using updated_after.
-3. **Normalization:** Event fields are mapped into Gigmate's provider-neutral table. The provider event ID is stored as text. A hash of title, artist, venue, city and date groups duplicate listings across providers.
-4. **Search:** Discover sends the selected artist, city/country, genre and date range to Gigmate's own search function. Search does not call AllEvents once the initial import is complete.
-5. **Attribution:** AllEvents listings display "Data from AllEvents" linked to https://allevents.in. Source attribution is retained per result when more feeds are added.
+Critical licence condition: JamBase's Commercial API Terms prohibit a competing concert/event data service or substitute dataset. Gigmate is a consumer concert-discovery app, so its use may fall within that restriction. Obtain written permission / an explicit contract exception for Gigmate before activating the feed. The deployed importer has a hard gate: it refuses to call JamBase unless JAMBASE_COMMERCIAL_USE_APPROVED is exactly YES.
 
-Member-created public and invite-only events remain in their own tables and are not mixed with private-address data.
+### AllEvents — possible additional broad event source
 
-## One-time setup after the Enterprise agreement
+AllEvents' Enterprise Events in Batch API supports up to 1,000 records per call, cursor pagination and updated_after sync. It does not document a dedicated performer / artist field or a music-only batch filter. It may supplement JamBase if AllEvents confirms worldwide coverage, commercial storage and display rights, relevant music categorisation and affordable initial-import / update costs.
 
-### 1. Add the two Edge Function secrets
+Do not pay either provider until its coverage, commercial rights, API limits and all costs are confirmed in writing. No provider can guarantee every gig worldwide.
 
-In Supabase Dashboard, open the gigmate-live project, then **Edge Functions → Secrets**.
+## What has been implemented
+
+1. Provider-neutral Supabase event table with full-text and trigram indexes.
+2. Search RPC for artist/event, location, genre and date filters, with duplicate grouping across providers.
+3. JamBase server-side importer:
+   - paginated initial import, up to 100 records per API page and five pages per invocation;
+   - performer / line-up and genre normalization;
+   - city, venue, date, venue-local time, ticket link and image normalization;
+   - cancellation, deleted and merged-event handling;
+   - incremental dateModifiedFrom refresh with a five-minute overlap;
+   - importer checkpoint and retry handling;
+   - twice-daily update refresh after initial import;
+   - hard commercial approval gate.
+4. AllEvents server-side importer:
+   - up to 1,000 records per batch;
+   - cursor storage and changed-event sync;
+   - music-related category / text filtering;
+   - organiser data stored separately, not falsely labelled as artist.
+5. Discover checks the central catalogue first and uses the old provider search only until the initial approved catalogue import completes.
+
+No production events have been imported yet because no provider contract or API key is configured.
+
+## Provider diligence checklist — get written answers before paying
+
+1. Does the contract cover a public, commercial consumer concert-discovery app named Gigmate?
+2. Can Gigmate keep a synced server-side copy and display artist, title, date, venue, city, image, description and ticket link in public search results?
+3. Does the licence permit event discovery/search and user-facing filters, rather than only analytics or internal use?
+4. Does it explicitly waive or clarify any restriction on competing concert/event data services or substitute catalogues?
+5. Which countries and cities are covered? How are Australia, New Zealand, Asia, Europe and smaller regional cities covered?
+6. Are pubs, bars, clubs, free shows, festivals and independent artists included? Which sources provide listings?
+7. What are the monthly quotas, burst/steady limits, initial-import allowance, update-sync allowance, overages, data-feed options and total cost?
+8. Is one million registered users and a specified peak concurrent search rate permitted? Is the licence based on event volume, API calls, monthly active users or another metric?
+9. What attribution, image-use, retention and deletion requirements apply?
+10. Can the provider provide sample exports for Melbourne, Brisbane, a regional Australian city, London and Singapore before a contract?
+
+Do not interpret marketing totals like “millions of events” or “tens of thousands of cities” as a guarantee that every local gig is included.
+
+## Activate JamBase only after written approval
+
+### 1. Add the Edge Function secrets
+
+In Supabase Dashboard, open the Gigmate project zwkwvvgjuqqtsvztsthm, then **Edge Functions → Secrets**.
 
 Add:
 
 | Secret name | Value |
 |---|---|
-| ALL_EVENTS_API_KEY | The AllEvents Enterprise API key with worldwide coverage and Batch API access. |
-| EVENT_CATALOGUE_INGEST_SECRET | A new random secret at least 32 characters long. Generate it in a password manager. Do not use your AllEvents API key here. |
+| JAMBASE_API_KEY | Production JamBase v3 API key. |
+| JAMBASE_COMMERCIAL_USE_APPROVED | Exactly YES, but only after written approval / exception for Gigmate's event-discovery use. |
+| EVENT_CATALOGUE_INGEST_SECRET | A new random secret of at least 32 characters. Generate it in a password manager. |
 
-Do not put either secret in GitHub, app.js, index.html, or supabase-config.js. Do not paste them into a chat.
+Do not put any of these values in GitHub, app.js, index.html or supabase-config.js. Do not paste them into a chat.
 
-### 2. Store the importer secret in Supabase Vault
+### 2. Store the schedule credentials in Supabase Vault
 
-The scheduled database job needs the same importer secret to call the Edge Function. In the Supabase SQL Editor, run these statements once, replacing the placeholder with the exact same random secret saved as EVENT_CATALOGUE_INGEST_SECRET:
+The cron job uses the same private importer secret to call the Edge Function. In Supabase SQL Editor, run these statements once. Replace the placeholder with the exact same random secret saved as EVENT_CATALOGUE_INGEST_SECRET.
 
-```sql
-select vault.create_secret(
-  'https://zwkwvvgjuqqtsvztsthm.supabase.co',
-  'gigmate_project_url'
-);
+    select vault.create_secret(
+      'https://zwkwvvgjuqqtsvztsthm.supabase.co',
+      'gigmate_project_url'
+    );
 
-select vault.create_secret(
-  'PASTE_THE_SAME_RANDOM_INGEST_SECRET_HERE',
-  'gigmate_event_ingest_secret'
-);
-```
+    select vault.create_secret(
+      'PASTE_THE_SAME_RANDOM_INGEST_SECRET_HERE',
+      'gigmate_event_ingest_secret'
+    );
 
-The second value must match the Edge Function secret character-for-character. Do not store the AllEvents API key in Vault for this job; the importer reads that key from Edge Function Secrets.
+The second value must match the Edge Function secret character-for-character. Do not store the JamBase API key in Vault for this cron job; the importer reads the key from Edge Function Secrets.
 
-### 3. Schedule the importer
+### 3. Schedule the JamBase importer
 
-Run this once in the SQL Editor after both Vault secrets exist:
+Only run this after the written commercial agreement and both JamBase secrets are in place. Run once:
 
-```sql
-select cron.schedule(
-  'gigmate-event-catalogue-sync',
-  '* * * * *',
-  $$
-  select net.http_post(
-    url := (select decrypted_secret
-            from vault.decrypted_secrets
-            where name = 'gigmate_project_url') || '/functions/v1/ingest-event-catalogue',
-    headers := jsonb_build_object(
-      'Content-Type', 'application/json',
-      'x-gigmate-ingest-secret',
-      (select decrypted_secret
-       from vault.decrypted_secrets
-       where name = 'gigmate_event_ingest_secret')
-    ),
-    body := '{}'::jsonb
-  );
-  $$
-);
-```
+    select cron.schedule(
+      'gigmate-jambase-event-sync',
+      '* * * * *',
+      $$
+      select net.http_post(
+        url := (select decrypted_secret
+                from vault.decrypted_secrets
+                where name = 'gigmate_project_url') || '/functions/v1/ingest-jambase-catalogue',
+        headers := jsonb_build_object(
+          'Content-Type', 'application/json',
+          'x-gigmate-ingest-secret',
+          (select decrypted_secret
+           from vault.decrypted_secrets
+           where name = 'gigmate_event_ingest_secret')
+        ),
+        body := '{}'::jsonb
+      );
+      $$
+    );
 
-The project has pg_cron and pg_net enabled. The job runs one provider batch per minute. Each batch can contain up to 1,000 events. AllEvents reports actual credits_used in its response; monitor the provider portal during the initial sync. Adjust the schedule to the contracted API limits if AllEvents specifies a different interval.
+The importer fetches up to five pages of 100 records per invocation during its initial import. It refreshes changed events twice daily after the initial import and does not call JamBase between those update windows. The one-minute cron frequency is suitable only if the Enterprise contract permits the initial-import request rate. Adjust it to the provider's written limits and the agreed quota.
 
-If the job already exists, do not create another copy. Check it with:
+If the cron job already exists, do not create another copy. Check it with:
 
-```sql
-select jobid, jobname, schedule, active
-from cron.job
-where jobname = 'gigmate-event-catalogue-sync';
-```
+    select jobid, jobname, schedule, active
+    from cron.job
+    where jobname = 'gigmate-jambase-event-sync';
 
-To stop it:
+### 4. Optional: schedule AllEvents as a second feed
 
-```sql
-select cron.unschedule('gigmate-event-catalogue-sync');
-```
+Only if AllEvents separately confirms global coverage and commercial storage/display rights, add ALL_EVENTS_API_KEY in Edge Function Secrets, then run once:
 
-### 4. Monitor the import
+    select cron.schedule(
+      'gigmate-allevents-event-sync',
+      '* * * * *',
+      $$
+      select net.http_post(
+        url := (select decrypted_secret
+                from vault.decrypted_secrets
+                where name = 'gigmate_project_url') || '/functions/v1/ingest-event-catalogue',
+        headers := jsonb_build_object(
+          'Content-Type', 'application/json',
+          'x-gigmate-ingest-secret',
+          (select decrypted_secret
+           from vault.decrypted_secrets
+           where name = 'gigmate_event_ingest_secret')
+        ),
+        body := '{}'::jsonb
+      );
+      $$
+    );
 
-Check the sync cursor and any provider error:
+This is a separate provider sync. Do not schedule it until its Enterprise coverage, rights and cost are agreed.
 
-```sql
-select provider, sync_mode, initial_sync_complete,
-       last_page_at, last_success_at, records_upserted, last_error
-from public.gigmate_event_sync_state
-where provider = 'allevents';
-```
+### 5. Monitor the import
 
-Check how many upcoming music records have been stored:
+Check provider sync state and errors:
 
-```sql
-select count(*) as upcoming_music_events,
-       count(distinct country) as countries,
-       count(distinct city) as cities,
-       min(event_date) as first_event_date,
-       max(event_date) as last_event_date
-from public.gigmate_event_catalogue
-where is_music = true and status = 'active'
-  and event_date >= current_date;
-```
+    select provider, sync_mode, initial_sync_complete, initial_total_pages,
+           last_page_at, last_success_at, records_upserted, last_error
+    from public.gigmate_event_sync_state
+    order by provider;
 
-Discover switches to the central catalogue when initial_sync_complete becomes true. Until then, it uses the temporary provider fallback. Check **Edge Functions → ingest-event-catalogue → Logs** if last_error is populated.
+Check upcoming event volume and locations:
 
-## How to add more providers later
+    select count(*) as upcoming_music_events,
+           count(distinct country) as countries,
+           count(distinct city) as cities,
+           min(event_date) as first_event_date,
+           max(event_date) as last_event_date
+    from public.gigmate_event_catalogue
+    where is_music = true and status = 'active'
+      and event_date >= current_date;
 
-Each additional provider needs its own approved API access and importer adapter. The adapter must map approved records into gigmate_event_catalogue with:
+Discover switches to the central catalogue after at least one approved provider's initial import completes. Verify real searches in Melbourne, Brisbane, a regional Australian city, London and Singapore. A completed sync does not prove every show in those places is covered.
 
-- a stable provider name and string provider_event_id;
-- the same date, city, artist, venue and title fields;
-- a normalized dedupe_key so duplicate listings collapse into one search result;
-- provider_updated_at and last_seen_at for update tracking.
+### 6. Stop a schedule
 
-The search function already supports provider-neutral rows and selects the preferred provider record when duplicate events are found. The AllEvents adapter is the only production ingestion adapter deployed today; Bandsintown and Songkick are not connected until their data-use permissions are approved.
+    select cron.unschedule('gigmate-jambase-event-sync');
+    select cron.unschedule('gigmate-allevents-event-sync');
 
-## Important limits
+## Multiple providers and deduplication
 
-- **One million users is an application scaling target, not a capacity promise from an event API.** Central ingestion removes per-user upstream API calls. It does not by itself prove that the current Supabase plan can serve one million users or a particular concurrent search load. That needs representative load testing and, as usage grows, upgraded database compute, pooling/caching and potentially a dedicated search service.
-- **Every event cannot be guaranteed.** Events absent from the upstream feeds will be absent from the catalogue. Small pub gigs, local bands and free shows often need direct venue/organizer feeds and Gigmate's own public event submissions.
-- **Do not scrape sites that forbid commercial reuse.** A feed must permit storage, caching and public display in Gigmate.
-- **Do not remove TICKETS_DEV_API_KEY yet.** It remains a temporary fallback until the AllEvents initial import has completed and has been tested in multiple cities.
+Each approved source gets a separate importer and its own secret. The importer maps events into the same catalogue while preserving provider event IDs. The deduplication key groups listings using normalized title, artist, venue, city and date. The search function chooses the preferred source and the event card retains attribution / ticket links.
+
+Bandsintown, Songkick and direct venue/promoter feeds can be added only when the provider approves the multi-artist commercial use and stored-copy rights. Gigmate Host submissions should cover independent local shows that no upstream feed indexes.
+
+## One million users and completeness
+
+Central ingestion means visitor searches do not multiply the provider API bill. It does not guarantee that the current Supabase deployment can handle one million users or any particular concurrent search load. Measure realistic searches and concurrent traffic, then size database compute, pooling, cache/CDN and potentially a dedicated search service.
+
+No one provider can guarantee every small pub gig or independent show. Multiple licensed feeds plus direct venue/promoter feeds and moderated Gigmate submissions are needed to improve coverage.
