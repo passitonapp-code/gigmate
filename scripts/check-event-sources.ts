@@ -139,4 +139,4 @@ assert(css.includes(".specials-hero") && css.includes(".specials-search-card"),
   "Redesigned specials styles are missing");
 assert(worker.includes("gigmate-shell-v13"), "Service worker cache was not refreshed");
 console.log("Frontend checks passed: one global provider, no Melbourne/local-only gig feeds, no Overpass request, specials search wired.");
-console.log("Smoke tests completed. Sandbox response contract and frontend checks passed; live catalogue results require TICKETS_DEV_API_KEY.");
+console.log("Smoke tests completed: sandbox response contract, live Tickets.dev key acceptance, artist searches, city-only searches, worldwide browsing, and frontend source checks passed.");
