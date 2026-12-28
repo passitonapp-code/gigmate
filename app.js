@@ -781,7 +781,7 @@
     const all = [...community, ...openEvents].sort((x,y) =>
       String(x.date).localeCompare(String(y.date)) ||
       String(x.time || "").localeCompare(String(y.time || "")));
-    renderResults(all, { query, location: locationName, start, end });
+    renderResults(all, { query, location: locationName, start, end, needsKey: (openResult.data?.setupRequired || []).includes("TICKETS_DEV_API_KEY") });
 
     const setupRequired = openResult.data?.setupRequired || [];
     const requestError = openResult.error
@@ -806,11 +806,15 @@
   function renderResults(events, context = {}) {
     const root = $("results"); root.innerHTML = "";
     if (!events.length) {
+      if (context.needsKey) {
+        root.innerHTML = '<div class="empty-state"><span class="empty-icon">✳</span><h3>Connect the global gig catalogue.</h3><p>Gigmate is ready to search one worldwide event database. It needs one free Tickets.dev API key before real events can appear. Catalogue searches are free; Gigmate does not use paid ticket captures.</p><div class="empty-actions"><a class="button button-primary" href="https://tickets.dev" target="_blank" rel="noopener noreferrer">Get a free API key ↗</a><a class="button button-quiet" href="https://tickets.dev/events-api" target="_blank" rel="noopener noreferrer">Read API details ↗</a></div><p class="form-hint">After creating the key, add it in Supabase → Edge Functions → Secrets as TICKETS_DEV_API_KEY.</p></div>';
+        return;
+      }
       const place = String(context.location || "Anywhere");
       const words = [context.query || "live music gigs", place, "upcoming concerts"].join(" ");
       const webUrl = "https://www.google.com/search?q=" + encodeURIComponent(words);
       const mapUrl = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent("live music venues " + place);
-      root.innerHTML = '<div class="empty-state"><span class="empty-icon">✳</span><h3>No matching gigs in the connected feeds.</h3><p>Try a wider date range or remove a filter. You can also check live listings outside Gigmate.</p><div class="empty-actions"><a class="button button-primary" href="' + escapeHtml(webUrl) + '" target="_blank" rel="noopener noreferrer">Search the web ↗</a><a class="button button-quiet" href="' + escapeHtml(mapUrl) + '" target="_blank" rel="noopener noreferrer">Find local venues ↗</a></div></div>';
+      root.innerHTML = '<div class="empty-state"><span class="empty-icon">✳</span><h3>No matching gigs in the global catalogue.</h3><p>Try a wider date range or remove a filter. You can also check live listings outside Gigmate.</p><div class="empty-actions"><a class="button button-primary" href="' + escapeHtml(webUrl) + '" target="_blank" rel="noopener noreferrer">Search the web ↗</a><a class="button button-quiet" href="' + escapeHtml(mapUrl) + '" target="_blank" rel="noopener noreferrer">Find local venues ↗</a></div></div>';
       return;
     }
     events.forEach(ev => {
