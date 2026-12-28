@@ -86,6 +86,46 @@ assert(brisbaneSpecials.offers.length > 0, "Brisbane returned no official venue 
 assert(melbourneSpecials.offers.length > 0, "Melbourne returned no official venue offers");
 
 
+
+console.log("\nHeadliner free global city-feed probes");
+async function probeHeadliner(site: string, label: string, genre: string, daysAhead: number) {
+  const from = new Date().toISOString().slice(0, 10);
+  const to = new Date(Date.now() + daysAhead * 86400000).toISOString().slice(0, 10);
+  const url = new URL("https://headliner.guide/api/feeds/v1/" + site + "/events.json");
+  url.searchParams.set("from", from);
+  url.searchParams.set("to", to);
+  url.searchParams.set("type", "Music");
+  if (genre) url.searchParams.set("genre", genre);
+  url.searchParams.set("limit", "200");
+  url.searchParams.set("page", "1");
+  const response = await fetch(url, { headers: { "Accept": "application/json" }, signal: AbortSignal.timeout(30000) });
+  const body = await response.text();
+  let payload: any;
+  try { payload = JSON.parse(body); } catch (_) {
+    throw new Error("Headliner " + label + " returned non-JSON HTTP " + response.status + ": " + body.slice(0, 500));
+  }
+  assert(response.ok, "Headliner " + label + " returned HTTP " + response.status + ": " + body.slice(0, 500));
+  const events = Array.isArray(payload) ? payload : Array.isArray(payload.events) ? payload.events :
+    Array.isArray(payload.data) ? payload.data : [];
+  console.log("Headliner " + label + ": HTTP " + response.status +
+    " · responseKeys=" + Object.keys(payload || {}).join(",") +
+    " · events=" + events.length +
+    " · pagination=" + JSON.stringify(payload.pagination || payload.meta || {}) +
+    " · sample=" + JSON.stringify(events.slice(0, 3).map((e: any) => ({
+      title: e.title, headline: e.headline, performers: e.performers, genre: e.genre,
+      starts_on: e.starts_on, url: e.url, venue: e.venue?.name,
+      city: e.venue?.city, country: e.venue?.country
+    }))));
+  return { events, payload, url: url.toString() };
+}
+const headlinerMelbourneRock = await probeHeadliner("headliner-melbourne", "Melbourne Rock · 90 days", "rock", 90);
+const headlinerLondonRock = await probeHeadliner("headliner-london-uk", "London Rock · 90 days", "rock", 90);
+const headlinerMelbourneYear = await probeHeadliner("headliner-melbourne", "Melbourne Music · 365 days", "", 365);
+console.log("Headliner artist matching probe: Melbourne 365-day events containing Metallica = " +
+  headlinerMelbourneYear.events.filter((e: any) =>
+    JSON.stringify([e.title, e.headline, e.performers, e.description]).toLowerCase().includes("metallica")
+  ).length);
+
 console.log("Tickets.dev public sandbox integration test");
 const globalBrowseUrl = new URL("https://api.tickets.dev/v1/events");
 globalBrowseUrl.searchParams.set("from", "2027-04-18");
