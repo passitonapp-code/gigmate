@@ -33,7 +33,7 @@
     const haystack = [event.genre, event.title, event.artist, event.description].join(" ").toLowerCase().replace(/[^a-z0-9]/g, "");
     return (aliases[key] || [key]).some(term => haystack.includes(term));
   }
-  let supabase = null, session = null, isSignup = false, toastTimer = null, avatarUrl = "";
+  let supabase = null, session = null, isSignup = false, toastTimer = null, avatarUrl = "", activeConversationId = null, activeConversationPartner = null, messagePollTimer = null;
   const pendingInvite = new URLSearchParams(location.search);
 
   function notify(message) {
@@ -52,8 +52,18 @@
     $("profile-form").querySelectorAll("input,textarea,button").forEach(el => el.disabled = !session);
     $("my-events-section").classList.toggle("hidden", !session);
     if (!session) setMessage("profile-message", "Sign in to edit your profile.");
-    if (session) { loadProfile(); loadMyEvents(); }
-    loadCommunity();
+    if (session) {
+      loadProfile().then(() => { loadCommunity(); loadInbox(); }).catch(() => { loadCommunity(); loadInbox(); });
+      loadMyEvents();
+    } else {
+      if (messagePollTimer) clearInterval(messagePollTimer);
+      messagePollTimer = null; activeConversationId = null; activeConversationPartner = null;
+      loadCommunity(); loadInbox();
+      $("dm-chat-heading").textContent = "Sign in to message other members";
+      $("dm-chat-subtitle").textContent = "Your messages are private to the conversation participants.";
+      $("dm-input").disabled = true; $("dm-send").disabled = true;
+      $("dm-messages").innerHTML = '<p class="chat-empty">Your private conversations will appear here.</p>';
+    }
   }
   function currentSearchDates() {
     const start = $("search-start").value || todayISO();
@@ -72,7 +82,6 @@
     bindUi();
     const { data } = await supabase.auth.getSession();
     session = data.session; setAuthUi();
-    loadCommunity();
     supabase.auth.onAuthStateChange((_event, nextSession) => {
       session = nextSession; setAuthUi();
       if (session) setTimeout(() => redeemInviteFromUrl(), 0);
@@ -104,6 +113,7 @@
     $("profile-form").addEventListener("submit", saveProfile);
     $("profile-avatar-file").addEventListener("change", handleAvatarUpload);
     $("community-search-form").addEventListener("submit", (e) => { e.preventDefault(); loadCommunity(); });
+    $("dm-form").addEventListener("submit", sendPrivateMessage);
     $("event-form").addEventListener("submit", saveEvent);
     $("cancel-edit-btn").addEventListener("click", resetEventForm);
   }
@@ -174,9 +184,8 @@
     const root = $("community-people");
     $("community-message").textContent = "Finding music people…";
     const term = $("community-search").value.trim().replace(/[%,()]/g, " ").slice(0, 50);
-    let request = supabase.from("gigmate_profiles").select("id,display_name,bio,avatar_url").neq("display_name", "").order("display_name").limit(30);
+    let request = supabase.from("gigmate_profiles").select("id,display_name,bio,avatar_url").neq("display_name", "").order("display_name").limit(60);
     if (term) request = request.ilike("display_name", "%" + term + "%");
-    if (session) request = request.neq("id", session.user.id);
     const [{ data: people, error }, { data: following, error: followError }] = await Promise.all([
       request,
       session ? supabase.from("gigmate_follows").select("following_id").eq("follower_id", session.user.id) : Promise.resolve({ data: [], error: null })
@@ -191,17 +200,27 @@
     }
     $("community-message").textContent = people.length + " music fan" + (people.length === 1 ? "" : "s") + " in the community.";
     people.forEach(person => {
-      const card = document.createElement("article"); card.className = "community-card";
+      const isYou = !!session && person.id === session.user.id;
+      const card = document.createElement("article"); card.className = "community-card" + (isYou ? " community-card-you" : "");
       const avatar = person.avatar_url
         ? '<img class="community-avatar" src="' + escapeHtml(safeUrl(person.avatar_url)) + '" alt="">'
         : '<div class="community-avatar community-avatar-empty" aria-hidden="true">G</div>';
-      card.innerHTML = '<div class="community-card-head">' + avatar + '<div><h3>' + escapeHtml(person.display_name || "Gigmate member") + '</h3><p class="community-bio">' + escapeHtml(person.bio || "Here for the live music.") + '</p></div></div>';
-      const action = document.createElement("button"); action.type = "button";
-      action.className = "button " + (followed.has(person.id) ? "button-outline" : "button-primary") + " small";
-      action.textContent = session ? (followed.has(person.id) ? "Following ✓" : "Follow +") : "Sign in to follow";
-      action.disabled = !session;
-      action.addEventListener("click", () => toggleFollow(person.id, followed.has(person.id)));
-      card.append(action); root.append(card);
+      card.innerHTML = '<div class="community-card-head">' + avatar + '<div><h3>' + escapeHtml(person.display_name || "Gigmate member") + (isYou ? ' <span class="you-label">YOU</span>' : '') + '</h3><p class="community-bio">' + escapeHtml(person.bio || (isYou ? "This is your public Gigmate profile." : "Here for the live music.")) + '</p></div></div>';
+      if (isYou) {
+        const own = document.createElement("a"); own.href = "#account"; own.className = "button button-outline small"; own.textContent = "Edit your profile"; card.append(own);
+      } else {
+        const actions = document.createElement("div"); actions.className = "community-card-actions";
+        const follow = document.createElement("button"); follow.type = "button";
+        follow.className = "button " + (followed.has(person.id) ? "button-outline" : "button-primary") + " small";
+        follow.textContent = session ? (followed.has(person.id) ? "Following ✓" : "Follow +") : "Sign in to follow";
+        follow.disabled = !session;
+        follow.addEventListener("click", () => toggleFollow(person.id, followed.has(person.id)));
+        const message = document.createElement("button"); message.type = "button"; message.className = "button button-quiet small";
+        message.textContent = "Message"; message.disabled = !session;
+        message.addEventListener("click", () => startConversation(person));
+        actions.append(follow, message); card.append(actions);
+      }
+      root.append(card);
     });
   }
   async function toggleFollow(userId, isFollowing) {
@@ -212,6 +231,97 @@
     if (result.error) return notify("Could not update follow: " + result.error.message);
     notify(isFollowing ? "You unfollowed this member." : "You're now following this member.");
     loadCommunity();
+  }
+  async function startConversation(person) {
+    if (!session) return notify("Sign in to send private messages.");
+    const { data, error } = await supabase.rpc("gigmate_start_conversation", { p_other_user_id: person.id });
+    if (error) return notify("Could not start a conversation: " + error.message);
+    await openConversation(data, person);
+    await loadInbox();
+    $("messages").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  async function loadInbox() {
+    const root = $("dm-inbox");
+    if (!root || !supabase) return;
+    if (!session) { root.innerHTML = '<p class="muted">Sign in to see your private messages.</p>'; return; }
+    const userId = session.user.id;
+    const { data: conversations, error } = await supabase.from("gigmate_conversations")
+      .select("id,member_one,member_two,last_message_at,created_at")
+      .or("member_one.eq." + userId + ",member_two.eq." + userId)
+      .order("last_message_at", { ascending: false }).limit(50);
+    if (error) { root.textContent = "Could not load inbox: " + error.message; return; }
+    root.innerHTML = "";
+    if (!conversations?.length) { root.innerHTML = '<p class="muted">No messages yet. Choose Message on a member profile to start a conversation.</p>'; return; }
+    const partnerIds = conversations.map(row => row.member_one === userId ? row.member_two : row.member_one);
+    const ids = conversations.map(row => row.id);
+    const [{ data: profiles }, { data: recentMessages }] = await Promise.all([
+      supabase.from("gigmate_profiles").select("id,display_name,avatar_url").in("id", partnerIds),
+      supabase.from("gigmate_messages").select("conversation_id,body,sender_id,created_at").in("conversation_id", ids).order("created_at", { ascending: false }).limit(250)
+    ]);
+    const profileMap = new Map((profiles || []).map(row => [row.id, row]));
+    const latestByConversation = new Map();
+    (recentMessages || []).forEach(message => { if (!latestByConversation.has(message.conversation_id)) latestByConversation.set(message.conversation_id, message); });
+    conversations.forEach(conversation => {
+      const partnerId = conversation.member_one === userId ? conversation.member_two : conversation.member_one;
+      const person = profileMap.get(partnerId) || { id: partnerId, display_name: "Gigmate member", avatar_url: "" };
+      const latest = latestByConversation.get(conversation.id);
+      const item = document.createElement("button"); item.type = "button";
+      item.className = "inbox-item" + (activeConversationId === conversation.id ? " active" : "");
+      const avatar = person.avatar_url
+        ? '<img src="' + escapeHtml(safeUrl(person.avatar_url)) + '" alt="">'
+        : '<span class="inbox-avatar-empty">G</span>';
+      item.innerHTML = '<span class="inbox-avatar">' + avatar + '</span><span class="inbox-copy"><strong>' + escapeHtml(person.display_name || "Gigmate member") + '</strong><small>' + escapeHtml(latest ? latest.body.slice(0, 58) : "Conversation started") + '</small></span>';
+      item.addEventListener("click", () => openConversation(conversation.id, person));
+      root.append(item);
+    });
+  }
+  async function openConversation(conversationId, person) {
+    if (!session) return;
+    activeConversationId = conversationId;
+    activeConversationPartner = person;
+    $("dm-chat-heading").textContent = person.display_name || "Private conversation";
+    $("dm-chat-subtitle").textContent = "Private between you and this member";
+    $("dm-input").disabled = false; $("dm-send").disabled = false;
+    await loadMessages(true);
+    loadInbox();
+    if (messagePollTimer) clearInterval(messagePollTimer);
+    messagePollTimer = setInterval(() => { if (session && activeConversationId === conversationId) loadMessages(false); }, 5000);
+  }
+  async function loadMessages(scrollToBottom = false) {
+    if (!session || !activeConversationId) return;
+    const root = $("dm-messages");
+    const wasNearBottom = root.scrollHeight - root.scrollTop - root.clientHeight < 80;
+    const { data, error } = await supabase.from("gigmate_messages")
+      .select("id,sender_id,body,created_at")
+      .eq("conversation_id", activeConversationId)
+      .order("created_at", { ascending: true }).limit(300);
+    if (error) { root.textContent = "Could not load messages: " + error.message; return; }
+    root.innerHTML = "";
+    if (!data?.length) root.innerHTML = '<p class="chat-empty">This is the beginning of your conversation. Say hello.</p>';
+    (data || []).forEach(message => {
+      const bubble = document.createElement("div");
+      bubble.className = "chat-bubble" + (message.sender_id === session.user.id ? " mine" : " theirs");
+      const when = new Date(message.created_at).toLocaleString();
+      bubble.innerHTML = '<p>' + escapeHtml(message.body) + '</p><time>' + escapeHtml(when) + '</time>';
+      root.append(bubble);
+    });
+    if (scrollToBottom || wasNearBottom) root.scrollTop = root.scrollHeight;
+  }
+  async function sendPrivateMessage(e) {
+    e.preventDefault();
+    if (!session || !activeConversationId) return notify("Choose a member to message first.");
+    const body = $("dm-input").value.trim();
+    if (!body) return;
+    if (body.length > 2000) return notify("Messages must be 2,000 characters or less.");
+    $("dm-send").disabled = true;
+    const { error } = await supabase.from("gigmate_messages").insert({
+      conversation_id: activeConversationId, sender_id: session.user.id, body
+    });
+    $("dm-send").disabled = false;
+    if (error) return notify("Message could not be sent: " + error.message);
+    $("dm-form").reset();
+    await loadMessages(true);
+    loadInbox();
   }
   function eventPayload() {
     return {
@@ -325,6 +435,11 @@
     const all = [...community, ...openEvents].sort((a,b) => String(a.date).localeCompare(String(b.date)) || String(a.time || "").localeCompare(String(b.time || "")));
     renderResults(all);
     const errors = openResult.error ? openResult.error.message : (openResult.data?.errors || []).join(" ");
+    const diagnostics = openResult.data?.providerDiagnostics || [];
+    if (diagnostics.length) {
+      const checks = diagnostics.map(source => source.name + ": " + (source.matchedCount ?? 0) + " matches" + (source.rawCount != null ? " from " + source.rawCount + " raw records" : "") + (source.error ? " (" + source.error + ")" : "")).join(" · ");
+      msg += " Source checks: " + checks + ".";
+    }
     let msg = all.length + " event" + (all.length === 1 ? "" : "s") + " found (" + start + " to " + end + ").";
     const activeFilters = [locationName.toLowerCase() !== "anywhere" ? locationName : "", genreName].filter(Boolean);
     if (activeFilters.length) msg += " Filters: " + activeFilters.join(" · ") + ".";
