@@ -430,7 +430,7 @@ async function searchCommusic(query: string, location: string, genre: string, st
     const first = parts[0];
     if (first && !countryCodeFor(first)) {
       requestedCity = first;
-      base.searchParams.set("city", first);
+      base.searchParams.set("city", normalText(first).replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, ""));
     }
   }
 
