@@ -35,6 +35,8 @@ jobs:
         run: |
           deno check supabase/functions/search-open-events/index.ts
           deno check supabase/functions/search-nearby-specials/index.ts
+      - name: Probe public event feeds
+        run: deno run --allow-net scripts/check-event-sources.ts
       - name: Set up Pages
         uses: actions/configure-pages@v5
       - name: Upload website
