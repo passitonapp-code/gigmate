@@ -179,6 +179,26 @@ async function fetchJson(url: URL, timeoutMs = 15000, cacheTtlMs = 300000): Prom
   return payload;
 }
 
+function isLikelyMusicPerformance(event: GigmateEvent, query: string): boolean {
+  const genreText = normalText(event.genre);
+  // Generic data labels such as "Music" are not evidence that an event is a gig.
+  const specificGenre = /^(music|live music|event|events)$/i.test(genreText) ? "" : event.genre;
+  const text = normalText([
+    event.title, event.artist, specificGenre, event.description, event.venue
+  ].join(" "));
+
+  // Exclude classes, children's activities, talks and audiovisual screenings.
+  if (/\b(workshop|masterclass|lesson|lessons|training|course|class|classes|storytime|story time|baby rhyme|babies|baby|toddler|infants?|first 5 forever|cheeky monkey|kids? groups?|rhymes?|weaving|painting|paint and sip|craft|retreat|yoga|volunteer|walking tour|museum tour|guided tour|talk|panel|lecture|book launch|heritage stories|planetarium|skydome|astronomy|screening|film|movie|cinema|immersive experience|projection|exhibition|sound and light show|fitness|workout|exercise|climb(?:ing)?|zumba|running club|cycling class)\b/i.test(text)) {
+    return false;
+  }
+
+  // For a specific artist search, a verified artist/title match is sufficient.
+  if (query && eventMatchesQuery(event, query)) return true;
+
+  const performanceTerms = /\b(music|concert|gig|live music|live performance|band|festival|dj set|tour|tribute|singer|songwriter|orchestra|symphony|opera|jazz|rock|metal|punk|hip.?hop|rap|blues|classical|electronic|techno|house|drum.?and.?bass|country|folk|reggae|choir|ensemble|musician|vocalist)\b/i;
+  return performanceTerms.test(text);
+}
+
 function normaliseOneTicket(item: any, requestedLocation: string): GigmateEvent | null {
   const rawDate = item.start_at || item.startAt || item.start || item.starts_at || item.startsAt ||
     item.start_datetime || item.startDate || item.starts_on || item.event_date || item.date || item.datetime || "";
