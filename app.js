@@ -380,7 +380,7 @@
     const radiusMeters = Number($("venue-radius").value || 3000);
     const button = $("use-my-location");
     button.disabled = true;
-    message.textContent = "Finding nearby venues and mapped happy-hour information…";
+    message.textContent = "Finding published food and drink specials near you…";
     root.innerHTML = "";
     navigator.geolocation.getCurrentPosition(async position => {
       try {
@@ -390,44 +390,57 @@
         });
         if (error) throw error;
         const venues = data?.venues || [];
-        const specialCount = Number(data?.specialsCount || 0);
-        const mapsSearch = document.createElement("a");
-        mapsSearch.className = "nearby-maps-search";
-        mapsSearch.href = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent("happy hour food drink specials near " + latitude + "," + longitude);
-        mapsSearch.target = "_blank";
-        mapsSearch.rel = "noopener noreferrer";
-        mapsSearch.textContent = "Search live local offers in Google Maps ↗";
-        root.append(mapsSearch);
         message.textContent = venues.length
-          ? specialCount + " venue" + (specialCount === 1 ? "" : "s") + " with mapped happy-hour information found; " +
-            venues.length + " nearby venue" + (venues.length === 1 ? "" : "s") + " listed within " + (radiusMeters / 1000) + " km."
-          : "No pubs, bars, restaurants or cafes were found in that radius. Try a larger radius.";
+          ? venues.length + " venue" + (venues.length === 1 ? "" : "s") +
+            " with a mapped food or drink special found within " + (radiusMeters / 1000) + " km."
+          : "No food or drink specials with published schedules were found in this radius. Try a larger radius or check the live local search below.";
+
         if (!venues.length) {
-          root.innerHTML += '<p class="muted">No nearby venues were returned by OpenStreetMap for this search. Use the Google Maps search above to check current local offers.</p>';
+          const nearbySearch = document.createElement("a");
+          nearbySearch.className = "nearby-maps-search";
+          nearbySearch.href = "https://www.google.com/maps/search/?api=1&query=" +
+            encodeURIComponent("food specials happy hour drink specials near " + latitude + "," + longitude);
+          nearbySearch.target = "_blank";
+          nearbySearch.rel = "noopener noreferrer";
+          nearbySearch.textContent = "Search current local food & drink offers ↗";
+          root.append(nearbySearch);
           return;
         }
+
         venues.forEach(venue => {
           const card = document.createElement("article");
           card.className = "venue-special-card";
-          const hasDeal = !!(venue.happyHours || venue.foodHappyHours);
-          const locationText = venue.address || (venue.distanceKm + " km away");
+          const deals = Array.isArray(venue.deals) ? venue.deals : [];
+          const dealHtml = deals.map(deal =>
+            '<div class="special-deal">' +
+              '<strong class="special-offer">' + escapeHtml(deal.label || "Venue special") + '</strong>' +
+              (deal.details ? '<p class="event-detail">' + escapeHtml(deal.details) + '</p>' : '') +
+              (deal.schedule
+                ? '<p class="special-schedule"><span>WHEN</span> ' + escapeHtml(deal.schedule) + '</p>'
+                : '<p class="special-schedule"><span>WHEN</span> Schedule not recorded</p>') +
+            '</div>'
+          ).join("");
+          const address = venue.address || (venue.distanceKm + " km away");
           const website = safeUrl(venue.website);
-          card.innerHTML = '<div class="special-kicker">' + (hasDeal ? "MAPPED VENUE SPECIAL" : "NEARBY VENUE") + '</div>' +
+          const mapUrl = safeUrl(venue.mapUrl);
+          const searchUrl = safeUrl(venue.searchUrl);
+          card.innerHTML =
+            '<div class="special-kicker">PUBLISHED VENUE SPECIAL</div>' +
             '<h4>' + escapeHtml(venue.name) + '</h4>' +
             '<strong>' + escapeHtml(venue.category) + '</strong>' +
-            '<p class="event-detail">' + escapeHtml(locationText) + ' · ' + escapeHtml(venue.distanceKm) + ' km away</p>' +
-            (venue.happyHours ? '<p class="special-offer">DRINKS · ' + escapeHtml(venue.happyHours) + '</p>' : '') +
-            (venue.foodHappyHours ? '<p class="special-offer">FOOD · ' + escapeHtml(venue.foodHappyHours) + '</p>' : '') +
-            (!hasDeal ? '<p class="event-detail">No happy-hour details are currently mapped for this venue. Search for current offers before visiting.</p>' : '') +
-            (venue.openingHours ? '<p class="event-detail">OPENING HOURS · ' + escapeHtml(venue.openingHours) + '</p>' : '') +
+            dealHtml +
+            '<p class="event-detail">' + escapeHtml(address) + ' · ' +
+              escapeHtml(venue.distanceKm) + ' km away</p>' +
+            '<p class="special-source-note">Offer details are limited to what the venue has published in OpenStreetMap. Exact menu items or prices may not be recorded.</p>' +
             '<div class="community-event-footer">' +
-            '<a class="text-link" href="' + escapeHtml(venue.searchUrl) + '" target="_blank" rel="noopener noreferrer">Search current specials ↗</a>' +
-            (website ? '<a class="text-link" href="' + escapeHtml(website) + '" target="_blank" rel="noopener noreferrer">Website ↗</a>' : '') +
+              (mapUrl ? '<a class="text-link" href="' + escapeHtml(mapUrl) + '" target="_blank" rel="noopener noreferrer">View place ↗</a>' : '') +
+              (website ? '<a class="text-link" href="' + escapeHtml(website) + '" target="_blank" rel="noopener noreferrer">Venue website ↗</a>' : '') +
+              (searchUrl ? '<a class="text-link" href="' + escapeHtml(searchUrl) + '" target="_blank" rel="noopener noreferrer">Check current menu ↗</a>' : '') +
             '</div>';
           root.append(card);
         });
       } catch (err) {
-        message.textContent = "Nearby venue search failed: " + (err?.message || "The open map service is temporarily unavailable.");
+        message.textContent = "Nearby specials search failed: " + (err?.message || "The open map service is temporarily unavailable.");
         root.innerHTML = '<p class="muted">Please try again in a little while.</p>';
       } finally {
         button.disabled = false;
