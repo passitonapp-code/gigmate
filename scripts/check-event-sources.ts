@@ -124,4 +124,36 @@ try {
   console.log("Gigmate live Edge Function smoke test ERROR: " + String(error));
 }
 
+for (const genre of ["Rock", "Jazz", "Electronic"]) {
+  try {
+    const response = await fetch(supabaseUrl + "/functions/v1/search-open-events", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "apikey": publicKey,
+        "Authorization": "Bearer " + publicKey
+      },
+      body: JSON.stringify({
+        query: "",
+        location: "Brisbane",
+        genre,
+        startDate: today,
+        endDate: end
+      }),
+      signal: AbortSignal.timeout(60000)
+    });
+    const payload = await response.json();
+    const events = Array.isArray(payload.events) ? payload.events : [];
+    console.log("Gigmate Brisbane " + genre + " search: HTTP " + response.status +
+      "; events=" + events.length + "; samples=" + events.slice(0, 5).map((event: any) =>
+        String(event.title || "Untitled") + " [" + String(event.genre || "") + "]"
+      ).join(" | "));
+    if ((payload.providerDiagnostics || []).some((item: any) => item.name === "Classical Concert Map")) {
+      console.log("ERROR: Classical Concert Map ran for non-classical genre " + genre);
+    }
+  } catch (error) {
+    console.log("Gigmate Brisbane " + genre + " smoke test ERROR: " + String(error));
+  }
+}
+
 console.log("Gigmate public-feed smoke test completed. Empty catalogues and source restrictions are reported above; they do not stop deployment.");
