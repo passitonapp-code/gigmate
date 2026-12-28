@@ -28,6 +28,8 @@ type OSMVenue = {
 };
 
 const cache = new Map<string, { expiresAt: number; data: OSMVenue[] }>();
+let overpassRateLimitedUntil = 0;
+let overpassRateLimitMessage = "";
 
 function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const radians = (value: number) => value * Math.PI / 180;
@@ -137,6 +139,9 @@ function normaliseVenue(element: any, userLat: number, userLon: number): OSMVenu
 }
 
 async function searchOpenStreetMap(latitude: number, longitude: number, radiusMeters: number): Promise<OSMVenue[]> {
+  if (Date.now() < overpassRateLimitedUntil) {
+    throw new Error(overpassRateLimitMessage || "The OpenStreetMap offers service is temporarily rate-limited.");
+  }
   const cacheKey = [latitude.toFixed(3), longitude.toFixed(3), radiusMeters].join("|");
   const existing = cache.get(cacheKey);
   if (existing && existing.expiresAt > Date.now()) return existing.data;
@@ -176,6 +181,19 @@ out center tags;`;
       });
       if (!response.ok) {
         const detail = (await response.text()).slice(0, 160);
+        if (response.status === 429) {
+          const retryHeader = response.headers.get("Retry-After") || "";
+          const retryDate = Date.parse(retryHeader);
+          let delayMs = /^\\d+$/.test(retryHeader)
+            ? Number(retryHeader) * 1000
+            : (Number.isFinite(retryDate) ? retryDate - Date.now() : 300000);
+          delayMs = Math.min(3600000, Math.max(60000, delayMs));
+          overpassRateLimitedUntil = Date.now() + delayMs;
+          overpassRateLimitMessage = "OpenStreetMap is rate-limiting nearby specials (HTTP 429). Retry in about " +
+            Math.ceil(delayMs / 60000) + " minutes.";
+          // Respect the rate-limit signal. Do not send the same query to more mirrors.
+          throw new Error("RATE_LIMITED: " + overpassRateLimitMessage);
+        }
         throw new Error("HTTP " + response.status + (detail ? " " + detail : ""));
       }
       const payload = await response.json();
@@ -192,7 +210,9 @@ out center tags;`;
       cache.set(cacheKey, { expiresAt: Date.now() + 600000, data: venues });
       return venues;
     } catch (error) {
-      failures.push(new URL(endpoint).host + ": " + String((error as Error)?.message || error));
+      const message = String((error as Error)?.message || error);
+      if (message.startsWith("RATE_LIMITED:")) throw new Error(message.slice("RATE_LIMITED:".length).trim());
+      failures.push(new URL(endpoint).host + ": " + message);
     }
   }
   throw new Error("Nearby venue data services are temporarily unavailable. " + failures.join(" | "));
