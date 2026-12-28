@@ -640,9 +640,12 @@ async function searchCentralEventCatalogue(
     const result = await response.json();
     const events = Array.isArray(result.events) ? result.events : [];
     const total = Number(result.total || 0);
-    // A partial set of previously discovered events is still useful. A database
-    // miss must fall through to the free provider so new artists can be added.
-    if (events.length === 0) return null;
+    const oldestSeenAt = Date.parse(String(result.oldestSeenAt || ""));
+    const catalogueFresh = Number.isFinite(oldestSeenAt) &&
+      Date.now() - oldestSeenAt < 12 * 60 * 60 * 1000;
+    // Use saved records while they are fresh. Once older than 12 hours, refresh
+    // from the free catalogue so newly announced/cancelled events can be reflected.
+    if (events.length === 0 || !catalogueFresh) return null;
     return json({
       events,
       errors: [],
@@ -652,6 +655,7 @@ async function searchCentralEventCatalogue(
         total,
         page,
         pageSize: 100,
+        oldestSeenAt: new Date(oldestSeenAt).toISOString(),
         providers: [...new Set(events.map((event: any) => String(event?.source || "")))].filter(Boolean)
       }],
       pagination: {
