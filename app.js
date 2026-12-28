@@ -445,7 +445,7 @@
     list.innerHTML = "";
     if (error) { message.textContent = "Could not load enquiries: " + error.message; return; }
     if (!data?.length) { message.textContent = "No advertising enquiries yet. New enquiries will appear here."; return; }
-    message.textContent = data.length + " advertising enquiry" + (data.length === 1 ? "" : "ies") + ". Only the Gigmate owner can see this inbox.";
+    message.textContent = data.length + (data.length === 1 ? " advertising enquiry" : " advertising enquiries") + ". Only the Gigmate owner can see this inbox.";
     data.forEach(item => {
       const card = document.createElement("article");
       card.className = "ad-enquiry-card";
