@@ -46,7 +46,7 @@ try { sandboxPayload = JSON.parse(sandboxBody); }
 catch { throw new Error("Tickets.dev sandbox did not return JSON: " + sandboxBody.slice(0, 500)); }
 assert(sandboxResponse.ok, "Tickets.dev sandbox returned HTTP " + sandboxResponse.status + ": " + sandboxBody.slice(0, 500));
 assert(Array.isArray(sandboxPayload.events), "Tickets.dev sandbox response does not contain events[]");
-assert(typeof sandboxPayload.page === "number" && typeof sandboxPayload.total === "number", "Tickets.dev response is missing page/total catalogue metadata");
+assert(typeof sandboxPayload.page === "number" && typeof sandboxPayload.pageSize === "number", "Tickets.dev response is missing page/pageSize metadata");
 console.log("Tickets.dev sandbox: HTTP " + sandboxResponse.status +
   " · events field=" + Array.isArray(sandboxPayload.events) +
   " · page=" + sandboxPayload.page + " · total=" + sandboxPayload.total +
