@@ -12,7 +12,7 @@ The live flow is:
 - When a search has no matching saved events, use Tickets.dev's free `GET /v1/events` event catalogue.
 - Filter the results in the Edge Function by artist/event, location, genre and date.
 - Store matching music events in `gigmate_event_catalogue`.
-- Serve future matching searches from Gigmate's database.
+- Serve matching searches from Gigmate's database for 12 hours; refresh them from the free catalogue after that window.
 - Keep provider query pages in the shared cache for 12 hours.
 
 This means a first search for a previously unseen band can call the external free catalogue. Once the event results are stored, later matching searches can use Gigmate's own database instead.
