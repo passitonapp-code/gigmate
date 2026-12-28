@@ -729,124 +729,6 @@
     notify("Invitation created. The password and separate link are visible under this event.");
   }
 
-  function commusicRows(payload) {
-    if (Array.isArray(payload)) return payload;
-    const candidates = [
-      payload?.events,
-      payload?.data?.events,
-      payload?.data?.items,
-      payload?.data?.results,
-      payload?.results?.events,
-      payload?.result?.events,
-      payload?.items,
-      payload?.data,
-      payload?.results,
-      payload?._embedded?.events
-    ];
-    return candidates.find(Array.isArray) || [];
-  }
-
-  function commusicArtistText(value) {
-    if (Array.isArray(value)) return value.map(item =>
-      typeof item === "string" ? item : (item?.name || item?.title || "")
-    ).filter(Boolean).join(", ");
-    if (value && typeof value === "object") return value.name || value.title || "";
-    return String(value || "");
-  }
-
-  async function searchCommusicBrowser(query, locationName, genreName, start, end, globalFallback = false) {
-    const normalLocation = String(locationName || "anywhere").trim();
-    const isAnywhere = !normalLocation || normalLocation.toLowerCase() === "anywhere";
-    const parts = normalLocation.split(",").map(part => part.trim()).filter(Boolean);
-    const first = parts[0] || "";
-    const countryOnly = /^(australia|new zealand|united states|usa|us|united kingdom|uk|canada|japan|singapore|germany|france|ireland|netherlands|italy|spain|brazil|south africa|india|mexico|uae|united arab emirates)$/i.test(normalLocation);
-    const city = !isAnywhere && !countryOnly ? first : "";
-    // Commusic is a browser-accessible, CORS-enabled, no-key global event feed.
-    // It has no artist parameter, so artist matching is performed on the cached
-    // global event pages in the browser.
-    const pageCount = city ? (query ? 8 : 6) : (query ? 14 : 10);
-    const cacheKey = "gigmate_commusic_v2_" + (city || "global") + "_" + pageCount;
-    let raw = [];
-    try {
-      const cached = JSON.parse(sessionStorage.getItem(cacheKey) || "null");
-      if (cached && cached.expiresAt > Date.now() && Array.isArray(cached.events)) raw = cached.events;
-    } catch (_) {}
-
-    if (!raw.length) {
-      const collected = [];
-      for (let page = 0; page < pageCount; page++) {
-        const url = new URL("https://commusicenter.com/api/v1/events");
-        url.searchParams.set("limit", "50");
-        url.searchParams.set("offset", String(page * 50));
-        if (city) url.searchParams.set("city", city.toLowerCase());
-        const response = await fetch(url.toString(), { method: "GET", mode: "cors", credentials: "omit" });
-        if (!response.ok) throw new Error("Commusic HTTP " + response.status + " " + response.statusText);
-        const payload = await response.json();
-        const rows = commusicRows(payload);
-        collected.push(...rows);
-        if (rows.length < 50) break;
-      }
-      raw = collected;
-      try {
-        sessionStorage.setItem(cacheKey, JSON.stringify({ expiresAt: Date.now() + 5 * 60 * 1000, events: raw }));
-      } catch (_) {}
-    }
-
-    const normalise = (item, index) => {
-      const venue = item?.venue && typeof item.venue === "object" ? item.venue : {};
-      const place = item?.place && typeof item.place === "object" ? item.place : {};
-      const rawDate = item.start_at || item.startAt || item.starts_at || item.start_datetime ||
-        item.start_date || item.event_date || item.date || item.datetime || item.start;
-      const date = String(rawDate || "").slice(0, 10);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
-      const artist = commusicArtistText(item.artists || item.performers || item.lineup || item.artist || item.headliners);
-      const cityName = item.city || item.city_name || venue.city || place.city || item.suburb || "";
-      const requestedCountry = parts.length > 1 ? parts[parts.length - 1] : "";
-      const countryName = item.country || item.country_name || venue.country || place.country || requestedCountry;
-      const venueName = [
-        venue.name || item.venue_name || (typeof item.venue === "string" ? item.venue : ""),
-        venue.address || place.address || item.location || item.address
-      ].filter(Boolean).join(" · ");
-      const time = item.start_time || item.time || (String(rawDate).includes("T") ? String(rawDate).slice(11, 16) : "");
-      return {
-        id: "commusic-" + String(item.id || item.slug || [item.title || item.name, date, cityName, index].join("-")),
-        source: "commusic",
-        title: item.title || item.name || item.event_name || "Live music event",
-        artist,
-        genre: commusicArtistText(item.genres || item.genre || item.tags),
-        venue: venueName,
-        city: cityName,
-        region: item.region || item.state || venue.region || "",
-        country: countryName,
-        date,
-        time,
-        price: item.price_text || item.price || "",
-        url: item.ticket_url || item.event_url || item.url || "",
-        description: item.description || item.summary || ""
-      };
-    };
-
-    const queryTokens = String(query || "").toLowerCase().normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "").split(/[^a-z0-9]+/).filter(Boolean);
-    const events = raw.map(normalise).filter(Boolean).filter(event => {
-      if (event.date < start || event.date > end) return false;
-      const haystack = [event.title,event.artist,event.genre,event.venue,event.city,event.region,event.country,event.description]
-        .join(" ").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-      if (queryTokens.length && !queryTokens.every(token => haystack.includes(token))) return false;
-      if (genreName && !matchesGenreFilter(event, genreName)) return false;
-      if (!matchesLocationFilter(event, locationName)) return false;
-      return true;
-    });
-    if (!events.length && city && !globalFallback) {
-      // A provider city filter can omit listings that are still present in its
-      // global feed. Retry globally, then apply Gigmate's location matcher.
-      const global = await searchCommusicBrowser(query, "anywhere", genreName, start, end, true);
-      const recovered = global.events.filter(event => matchesLocationFilter(event, locationName));
-      return { events: recovered, rawCount: global.rawCount, pages: global.pages, usedGlobalFallback: true };
-    }
-    return { events, rawCount: raw.length, pages: pageCount };
-  }
-
   async function invokeErrorMessage(error) {
     const response = error?.context;
     if (response && typeof response.clone === "function") {
@@ -867,8 +749,8 @@
     const genreName = $("search-genre").value.trim();
     if (end < start) return notify("The end date must be on or after the start date.");
 
-    $("result-summary").textContent = "Searching free live-music feeds and Gigmate events…";
-    $("results").innerHTML = '<div class="empty-state"><h3>Looking for good noise…</h3><p>Checking shared public gig feeds.</p></div>';
+    $("result-summary").textContent = "Searching the global live-music catalogue and Gigmate events…";
+    $("results").innerHTML = '<div class="empty-state"><h3>Looking for good noise…</h3><p>Searching a single shared global event catalogue.</p></div>';
     const openPromise = supabase.functions.invoke("search-open-events", {
       body: { query, location: locationName, genre: genreName, startDate: start, endDate: end }
     });
@@ -901,7 +783,7 @@
       String(x.time || "").localeCompare(String(y.time || "")));
     renderResults(all, { query, location: locationName, start, end });
 
-    const providerErrors = openResult.data?.errors || [];
+    const setupRequired = openResult.data?.setupRequired || [];
     const requestError = openResult.error
       ? await invokeErrorMessage(openResult.error)
       : String(openResult.data?.error || "");
@@ -909,19 +791,16 @@
     const activeFilters = [locationName.toLowerCase() !== "anywhere" ? locationName : "", genreName, query].filter(Boolean);
     let msg = all.length
       ? all.length + " gig" + (all.length === 1 ? "" : "s") + " found · " + start + " to " + end + "."
-      : requestError
-        ? "Gig search couldn't complete: " + requestError
-        : "No matching gigs were returned for these filters and dates.";
+      : setupRequired.includes("TICKETS_DEV_API_KEY")
+        ? "One setup step remains: create a free Tickets.dev API key and save it in Supabase as TICKETS_DEV_API_KEY. The website is ready; live catalogue results will appear once the key is added."
+        : requestError
+          ? "Global gig search couldn't complete: " + requestError
+          : "No matching gigs were returned for these filters and dates.";
     if (activeFilters.length) msg += " Filters: " + activeFilters.join(" · ") + ".";
-    if (providerErrors.length) msg += " Some public feeds are temporarily unavailable.";
     if (communityError) msg += " Community listings couldn't be loaded: " + communityError + ".";
-    const feedSummary = diagnostics.map(item => {
-      if (item.skipped) return "";
-      if (item.error) return item.name + " unavailable";
-      return item.name + " " + String(item.matchedCount ?? 0);
-    }).filter(Boolean);
-    if (feedSummary.length) msg += " Feeds: " + feedSummary.join(" · ") + ".";
-    msg += " Feed results are cached and reused across searches.";
+    const diagnostic = diagnostics[0];
+    if (diagnostic?.cached) msg += " Shared global results reused from cache.";
+    else if (diagnostic?.error) msg += " The global catalogue is temporarily unavailable.";
     $("result-summary").textContent = msg;
   }
   function renderResults(events, context = {}) {
@@ -936,14 +815,10 @@
     }
     events.forEach(ev => {
       const card = document.createElement("article"); card.className = "event-card"; card.dataset.source = ev.source;
-      const sourceName = ev.source === "headliner" ? "Headliner" : ev.source === "commusic" ? "Commusic Center" : ev.source === "oneticket" ? "One Ticket" : ev.source === "brisbane-council" ? "Brisbane City Council" : ev.source === "classical" ? "Classical Concert Map" : ev.source === "lml" ? "Live Music Locator · Victoria" : "Gigmate community";
-      const sourceTag = ev.source === "headliner"
-        ? '<a class="source-tag" href="https://headliner.guide/" target="_blank" rel="noopener noreferrer">Headliner ↗</a>'
-        : ev.source === "commusic"
-          ? '<a class="source-tag" href="https://commusicenter.com/data" target="_blank" rel="noopener noreferrer">Commusic Center ↗</a>'
-          : ev.source === "oneticket"
-            ? '<a class="source-tag" href="https://oneticket.com.au/developers" target="_blank" rel="noopener noreferrer">One Ticket ↗</a>'
-            : '<span class="source-tag">' + escapeHtml(sourceName) + '</span>';
+      const sourceName = ev.source === "ticketsdev" ? "Global event catalogue · Tickets.dev" : "Gigmate community";
+      const sourceTag = ev.source === "ticketsdev"
+        ? '<a class="source-tag" href="https://tickets.dev/events-api" target="_blank" rel="noopener noreferrer">Global music events ↗</a>'
+        : '<span class="source-tag">' + escapeHtml(sourceName) + '</span>';
       const location = [ev.venue, ev.city, ev.region, ev.country].filter(Boolean).join(" · ");
       const dateText = ev.date ? new Date(ev.date + "T12:00:00").toLocaleDateString(undefined, { weekday:"short", day:"numeric", month:"short", year:"numeric" }) : "Date TBA";
       const link = safeUrl(ev.url);
