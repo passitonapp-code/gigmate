@@ -6,7 +6,7 @@ const corsHeaders = {
 
 type GigmateEvent = {
   id: string;
-  source: "malro" | "lml" | "commusic" | "classical" | "ticketmaster" | "seatgeek" | "oneticket" | "brisbane-council";
+  source: "malro" | "lml" | "classical" | "ticketmaster" | "seatgeek" | "oneticket" | "brisbane-council";
   title: string;
   artist?: string;
   genre?: string;
@@ -402,109 +402,6 @@ async function searchMalro(query: string, location: string, startDate: string, e
   diagnostic.normalisedCount = normalised.length;
   diagnostic.matchedCount = matched.length;
   return matched;
-}
-
-function normaliseCommusic(record: any): GigmateEvent | null {
-  const item = record?.event && typeof record.event === "object" ? record.event : record;
-  const venue = item.venue && typeof item.venue === "object"
-    ? item.venue
-    : (record?.venue && typeof record.venue === "object" ? record.venue : {});
-  const place = item.place && typeof item.place === "object" ? item.place : {};
-  const rawDate = item.start_at || item.startAt || item.starts_at || item.start_date || item.date_start ||
-    item.start_datetime || item.startDateTime || item.start_utc || item.event_start || item.event_start_at ||
-    item.event_date || item.date || item.datetime || item.start || record?.date || record?.start;
-  const date = safeIsoDate(rawDate);
-  if (!date) return null;
-  const artists = item.artists || item.lineup || item.performers || item.artist || item.headliners;
-  const city = item.city || item.city_name || venue.city || place.city || record?.city || record?.city_name;
-  const venueName = venue.name || item.venue_name || (typeof item.venue === "string" ? item.venue : undefined) ||
-    (typeof record?.venue === "string" ? record.venue : undefined);
-  return {
-    id: "commusic-" + String(item.id || record?.id || item.slug || [item.title || item.name, date, city].join("-")),
-    source: "commusic",
-    title: item.title || item.name || item.event_name || item.headline || record?.title || "Live music event",
-    artist: listText(artists) || undefined,
-    genre: listText(item.genres || item.genre || item.tags || record?.genre) || undefined,
-    venue: venueName,
-    city: city || undefined,
-    region: item.region || item.state || venue.region || record?.region || undefined,
-    country: item.country || item.country_name || venue.country || place.country || record?.country || undefined,
-    date,
-    time: String(rawDate).includes("T") ? String(rawDate).slice(11, 16) : (item.time || record?.time || undefined),
-    price: item.price_text || item.price || record?.price || undefined,
-    url: item.ticket_url || item.url || item.event_url || record?.url || record?.event_url || undefined,
-    description: item.description || item.summary || record?.description || ""
-  };
-}
-
-async function searchCommusic(query: string, location: string, genre: string, startDate: string, endDate: string, diagnostic: Record<string, unknown> = {}): Promise<GigmateEvent[]> {
-  const requestedCity = location && normalText(location) !== "anywhere" &&
-    !countryCodeFor(location.trim()) ? location.split(",")[0].trim() : "";
-  const safeCity = requestedCity
-    ? normalText(requestedCity).replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "")
-    : "";
-
-  async function fetchPages(city: string, maxPages: number): Promise<any[]> {
-    const base = new URL("https://commusicenter.com/api/v1/events");
-    base.searchParams.set("limit", "50");
-    if (city) base.searchParams.set("city", city);
-    const collected: any[] = [];
-    for (let page = 0; page < maxPages; page++) {
-      const url = new URL(base.toString());
-      url.searchParams.set("offset", String(page * 50));
-      const payload = await fetchJson(url, 15000, 600000);
-      const rows = extractEvents(payload);
-      collected.push(...rows);
-      if (rows.length < 50) break;
-    }
-    return collected;
-  }
-
-  // Commusic's API returns 50 rows per page. Pull up to 500 for any search;
-  // its public cache and Gigmate's 10-minute response cache reduce repeat cost.
-  let raw = await fetchPages(safeCity, 10);
-  let fallbackRows = 0;
-  let normalised = raw.map(normaliseCommusic).filter((event: GigmateEvent | null): event is GigmateEvent => !!event);
-  let matched = normalised.filter(event => eventInRange(event, startDate, endDate) &&
-    eventMatchesQuery(event, query) && eventMatchesGenre(event, genre) && eventMatchesLocation(event, location));
-
-  // Some city filters can be incomplete or use provider-specific city slugs.
-  // If no city-filtered result survives, run the unfiltered global feed and
-  // apply exact location/date matching locally before returning a false zero.
-  if (safeCity && matched.length === 0) {
-    const globalRaw = await fetchPages("", 10);
-    fallbackRows = globalRaw.length;
-    const merged = new Map<string, any>();
-    [...raw, ...globalRaw].forEach((item: any, index: number) => {
-      const key = String(item.id || item.slug || [item.title || item.name, item.start_at || item.date, item.city, index].join("|"));
-      merged.set(key, item);
-    });
-    raw = [...merged.values()];
-    normalised = raw.map(normaliseCommusic).filter((event: GigmateEvent | null): event is GigmateEvent => !!event);
-    matched = normalised.filter(event => eventInRange(event, startDate, endDate) &&
-      eventMatchesQuery(event, query) && eventMatchesGenre(event, genre) && eventMatchesLocation(event, location));
-  }
-
-  diagnostic.rawCount = raw.length;
-  diagnostic.normalisedCount = normalised.length;
-  diagnostic.matchedCount = matched.length;
-  diagnostic.requestedCity = requestedCity || "Anywhere";
-  diagnostic.globalFallbackRows = fallbackRows;
-  diagnostic.pagesRequested = Math.ceil(raw.length / 50);
-  diagnostic.note = safeCity ? "City-filtered with global fallback" : "Paginated global feed";
-  return matched;
-}
-
-function isLikelyMusicPerformance(event: GigmateEvent, query: string): boolean {
-  const text = normalText([
-    event.title, event.artist, event.genre, event.description, event.venue
-  ].join(" "));
-  // Exclude music-adjacent classes, workshops and non-performance activities.
-  if (/\\b(workshop|masterclass|lesson|lessons|training|course|class|classes|storytime|story time|baby rhyme|babies|weaving|painting|paint and sip|craft|retreat|yoga|volunteer|walking tour|museum tour)\\b/i.test(text)) {
-    return false;
-  }
-  const performanceTerms = /\\b(music|concert|gig|band|festival|live|dj|tour|tribute|singer|songwriter|orchestra|symphony|opera|jazz|rock|metal|punk|hip.?hop|rap|blues|classical|pop|electronic|techno|house|drum.?and.?bass|country|folk|reggae|choir|ensemble|performance|musician|vocalist)\\b/i;
-  return performanceTerms.test(text) || (!!query && eventMatchesQuery(event, query));
 }
 
 function normaliseOneTicket(item: any, requestedLocation: string): GigmateEvent | null {
