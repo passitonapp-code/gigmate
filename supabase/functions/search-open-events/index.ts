@@ -276,7 +276,7 @@ async function persistTicketsCatalogueEvents(events: GigmateEvent[]): Promise<nu
   }
   const records = Array.from(uniqueEvents.entries()).map(([providerEventId, event]) => {
       const dedupeParts = [event.title, event.artist || "", event.venue || "", event.city || "", event.date]
-        .map(value => normalText(value).replace(/\\s+/g, " ").trim());
+        .map(value => normalText(value).replace(/\s+/g, " ").trim());
       return {
         provider: "ticketsdev",
         provider_event_id: providerEventId,
