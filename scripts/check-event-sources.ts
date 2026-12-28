@@ -269,6 +269,12 @@ assert(edgeCode.includes("api.tickets.dev/v1/events"), "Global Tickets.dev catal
 assert(edgeCode.includes("TICKETS_DEV_API_KEY"), "Tickets.dev secret is not read by the function");
 assert(edgeCode.includes("gigmate_public_feed_cache") && edgeCode.includes("12 * 60 * 60 * 1000"),
   "12-hour shared Supabase cache is missing");
+assert(edgeCode.includes('const cacheKey = page === 1') && edgeCode.includes('":page:" + page'),
+  "Event cache is not shared by query/page across date filters");
+assert(edgeCode.includes("quotaLimited") && edgeCode.includes("catalogueScanned"),
+  "Partial genre scans do not preserve matches after quota exhaustion");
+assert(app.includes("partial genre scan") && app.includes("Genre scan paused at the daily limit"),
+  "Frontend does not explain incomplete genre scans caused by the daily quota");
 assert(app.includes('functions.invoke("search-nearby-specials"'),
   "Frontend is not calling the source-verified venue specials function");
 assert(app.includes("actual-special-card") && app.includes("Offer source"),
