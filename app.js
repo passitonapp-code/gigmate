@@ -894,82 +894,97 @@
 
   async function runSearch() {
     if (!supabase) return;
-    const { start, end } = currentSearchDates(), query = $("search-query").value.trim(), locationName = $("search-location").value.trim() || "anywhere", genreName = $("search-genre").value.trim();
+    const { start, end } = currentSearchDates();
+    const query = $("search-query").value.trim();
+    const locationName = $("search-location").value.trim() || "anywhere";
+    const genreName = $("search-genre").value.trim();
     if (end < start) return notify("The end date must be on or after the start date.");
-    $("result-summary").textContent = "Searching event listings and community gigs…";
-    $("results").innerHTML = '<div class="empty-state"><h3>Looking for good noise…</h3><p>Searching the selected sources.</p></div>';
-    const openPromise = supabase.functions.invoke("search-open-events", { body: { query, location: locationName, genre: genreName, startDate: start, endDate: end } });
-    const commusicPromise = searchCommusicBrowser(query, locationName, genreName, start, end)
-      .then(result => ({ ...result, error: "" }))
-      .catch(error => ({ events: [], rawCount: 0, pages: 0, error: error?.message || String(error) }));
+
+    $("result-summary").textContent = "Searching free live-music feeds and Gigmate events…";
+    $("results").innerHTML = '<div class="empty-state"><h3>Looking for good noise…</h3><p>Checking shared public gig feeds.</p></div>';
+    const openPromise = supabase.functions.invoke("search-open-events", {
+      body: { query, location: locationName, genre: genreName, startDate: start, endDate: end }
+    });
+    const dbPromise = supabase.from("gigmate_events")
+      .select("id,title,artist,genre,event_type,venue,city,region,country,event_date,start_time,price_text,ticket_url,description,visibility")
+      .eq("status", "published").eq("visibility", "public")
+      .gte("event_date", start).lte("event_date", end)
+      .order("event_date", { ascending: true }).limit(200);
+    const [openResult, dbResult] = await Promise.all([openPromise, dbPromise]);
+
     let community = [];
     let communityError = null;
-    const dbPromise = supabase.from("gigmate_events").select("id,title,artist,genre,event_type,venue,city,region,country,event_date,start_time,price_text,ticket_url,description,visibility")
-      .eq("status", "published").eq("visibility", "public").gte("event_date", start).lte("event_date", end).order("event_date", { ascending: true }).limit(100);
-    const [openResult, dbResult, commusicResult] = await Promise.all([openPromise, dbPromise, commusicPromise]);
-    if (dbResult.error) communityError = dbResult.error.message; else community = dbResult.data || [];
+    if (dbResult.error) communityError = dbResult.error.message;
+    else community = dbResult.data || [];
     const q = query.toLowerCase();
     community = community.filter(ev =>
-      (!q || [ev.title, ev.artist, ev.genre, ev.venue, ev.city, ev.description].some(v => String(v || "").toLowerCase().includes(q))) &&
+      (!q || [ev.title, ev.artist, ev.genre, ev.venue, ev.city, ev.description]
+        .some(v => String(v || "").toLowerCase().includes(q))) &&
       matchesGenreFilter(ev, genreName) && matchesLocationFilter(ev, locationName)
-    ).map(ev => ({ id: "community-" + ev.id, source: "community", title: ev.title, artist: ev.artist, genre: ev.genre, venue: ev.venue, city: ev.city, region: ev.region, country: ev.country, date: ev.event_date, time: ev.start_time, price: ev.price_text, url: ev.ticket_url, description: ev.description }));
-    const openEvents = (openResult.data?.events || []).filter(ev => matchesGenreFilter(ev, genreName) && matchesLocationFilter(ev, locationName));
-    const commusicEvents = commusicResult.events || [];
-    const all = [...community, ...openEvents, ...commusicEvents].sort((a,b) => String(a.date).localeCompare(String(b.date)) || String(a.time || "").localeCompare(String(b.time || "")));
-    renderResults(all);
+    ).map(ev => ({
+      id: "community-" + ev.id, source: "community", title: ev.title,
+      artist: ev.artist, genre: ev.genre, venue: ev.venue, city: ev.city,
+      region: ev.region, country: ev.country, date: ev.event_date,
+      time: ev.start_time, price: ev.price_text, url: ev.ticket_url,
+      description: ev.description
+    }));
+    const openEvents = Array.isArray(openResult.data?.events) ? openResult.data.events : [];
+    const all = [...community, ...openEvents].sort((x,y) =>
+      String(x.date).localeCompare(String(y.date)) ||
+      String(x.time || "").localeCompare(String(y.time || "")));
+    renderResults(all, { query, location: locationName, start, end });
+
     const providerErrors = openResult.data?.errors || [];
     const requestError = openResult.error
       ? await invokeErrorMessage(openResult.error)
       : String(openResult.data?.error || "");
-    const setupRequired = openResult.data?.setupRequired || [];
+    const diagnostics = openResult.data?.providerDiagnostics || [];
+    const activeFilters = [locationName.toLowerCase() !== "anywhere" ? locationName : "", genreName, query].filter(Boolean);
     let msg = all.length
-      ? all.length + " event" + (all.length === 1 ? "" : "s") + " found (" + start + " to " + end + ")."
+      ? all.length + " gig" + (all.length === 1 ? "" : "s") + " found · " + start + " to " + end + "."
       : requestError
-        ? "Gigmate's event search failed: " + requestError
-        : "No gigs matched the connected feeds (" + start + " to " + end + ").";
-    const activeFilters = [locationName.toLowerCase() !== "anywhere" ? locationName : "", genreName].filter(Boolean);
+        ? "Gig search couldn't complete: " + requestError
+        : "No matching gigs were returned for these filters and dates.";
     if (activeFilters.length) msg += " Filters: " + activeFilters.join(" · ") + ".";
-    if (providerErrors.length || requestError || communityError || commusicResult.error) {
-      msg += " Some event feeds failed; any results shown may be incomplete.";
-    }
-    if (providerErrors.length) msg += " Provider errors: " + providerErrors.join(" | ") + ".";
-    if (communityError) msg += " Community events: " + communityError + ".";
-    if (commusicResult.error) msg += " Commusic Center: " + commusicResult.error + ".";
-    if (setupRequired.includes("OpenWeb Ninja Events")) {
-      msg += " International event search is not connected: OpenWeb Ninja's API key must be saved as the Supabase Edge Function secret OPENWEBNINJA_API_KEY. It returns up to 10 Google Events cards per query, with country coverage varying.";
-    }
-    if (setupRequired.includes("Musick Australia")) {
-      msg += " Australian gig search is not connected: add a Musick RapidAPI key as the Supabase Edge Function secret MUSICK_RAPIDAPI_KEY. Its free plan allows 100 requests/month; the published 10,000-request plan is $9.99/month.";
-    }
-    const diagnostics = [...(openResult.data?.providerDiagnostics || []),
-      { name: "Commusic Center browser feed", matchedCount: commusicEvents.length, rawCount: commusicResult.rawCount, ...(commusicResult.error ? { error: commusicResult.error } : {}) }];
-    if (diagnostics.length) {
-      const feedSummary = diagnostics.map(item => {
-        if (item.skipped) return item.name + ": not used for this location";
-        if (item.error) return item.name + ": " + String(item.error);
-        return item.name + ": " + String(item.matchedCount ?? 0) + " found";
-      }).join(" · ");
-      msg += " Feed results: " + feedSummary + ".";
-    }
+    if (providerErrors.length) msg += " Some public feeds are temporarily unavailable.";
+    if (communityError) msg += " Community listings couldn't be loaded: " + communityError + ".";
+    const feedSummary = diagnostics.map(item => {
+      if (item.skipped) return "";
+      if (item.error) return item.name + " unavailable";
+      return item.name + " " + String(item.matchedCount ?? 0);
+    }).filter(Boolean);
+    if (feedSummary.length) msg += " Feeds: " + feedSummary.join(" · ") + ".";
+    msg += " Feed results are cached and reused across searches.";
     $("result-summary").textContent = msg;
   }
-  function renderResults(events) {
+  function renderResults(events, context = {}) {
     const root = $("results"); root.innerHTML = "";
-    if (!events.length) { root.innerHTML = '<div class="empty-state"><span class="empty-icon">✳</span><h3>No matching listings came back.</h3><p>Try another artist, city or date range. The free feeds do not contain every event.</p></div>'; return; }
+    if (!events.length) {
+      const place = String(context.location || "Anywhere");
+      const words = [context.query || "live music gigs", place, "upcoming concerts"].join(" ");
+      const webUrl = "https://www.google.com/search?q=" + encodeURIComponent(words);
+      const mapUrl = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent("live music venues " + place);
+      root.innerHTML = '<div class="empty-state"><span class="empty-icon">✳</span><h3>No matching gigs in the connected feeds.</h3><p>Try a wider date range or remove a filter. You can also check live listings outside Gigmate.</p><div class="empty-actions"><a class="button button-primary" href="' + escapeHtml(webUrl) + '" target="_blank" rel="noopener noreferrer">Search the web ↗</a><a class="button button-quiet" href="' + escapeHtml(mapUrl) + '" target="_blank" rel="noopener noreferrer">Find local venues ↗</a></div></div>';
+      return;
+    }
     events.forEach(ev => {
       const card = document.createElement("article"); card.className = "event-card"; card.dataset.source = ev.source;
-      const sourceName = ev.source === "headliner" ? "Events provided by Headliner.guide" : ev.source === "openwebninja" ? "Google Events via OpenWeb Ninja" : ev.source === "musick" ? "Musick Australia" : ev.source === "oneticket" ? "One Ticket" : ev.source === "brisbane-council" ? "Brisbane City Council" : ev.source === "commusic" ? "Commusic Center" : ev.source === "classical" ? "Classical Concert Map" : ev.source === "malro" ? "MALRO open data" : ev.source === "lml" ? "Live Music Locator · Victoria" : "Gigmate community";
+      const sourceName = ev.source === "headliner" ? "Headliner" : ev.source === "commusic" ? "Commusic Center" : ev.source === "oneticket" ? "One Ticket" : ev.source === "brisbane-council" ? "Brisbane City Council" : ev.source === "classical" ? "Classical Concert Map" : ev.source === "lml" ? "Live Music Locator · Victoria" : "Gigmate community";
       const sourceTag = ev.source === "headliner"
-        ? '<a class="source-tag" href="https://headliner.guide/" target="_blank" rel="noopener noreferrer">Events provided by Headliner.guide ↗</a>'
-        : ev.source === "openwebninja"
-          ? '<a class="source-tag" href="https://www.openwebninja.com/api/real-time-events-search" target="_blank" rel="noopener noreferrer">Google Events via OpenWeb Ninja ↗</a>'
-          : ev.source === "musick"
-            ? '<a class="source-tag" href="https://musick.com.au/" target="_blank" rel="noopener noreferrer">Australian gigs via Musick ↗</a>'
+        ? '<a class="source-tag" href="https://headliner.guide/" target="_blank" rel="noopener noreferrer">Headliner ↗</a>'
+        : ev.source === "commusic"
+          ? '<a class="source-tag" href="https://commusicenter.com/data" target="_blank" rel="noopener noreferrer">Commusic Center ↗</a>'
+          : ev.source === "oneticket"
+            ? '<a class="source-tag" href="https://oneticket.com.au/developers" target="_blank" rel="noopener noreferrer">One Ticket ↗</a>'
             : '<span class="source-tag">' + escapeHtml(sourceName) + '</span>';
       const location = [ev.venue, ev.city, ev.region, ev.country].filter(Boolean).join(" · ");
       const dateText = ev.date ? new Date(ev.date + "T12:00:00").toLocaleDateString(undefined, { weekday:"short", day:"numeric", month:"short", year:"numeric" }) : "Date TBA";
       const link = safeUrl(ev.url);
-      card.innerHTML = '<div class="event-card-top"></div><div class="event-card-body"><div class="event-meta"><span>' + escapeHtml(dateText + (ev.time ? " · " + ev.time : "")) + '</span>' + sourceTag + '</div><h3>' + escapeHtml(ev.title || "Untitled event") + '</h3>' + (ev.artist ? '<p class="event-artist">' + escapeHtml(ev.artist) + '</p>' : '') + (ev.genre ? '<p class="event-detail event-genre">GENRE · ' + escapeHtml(ev.genre) + '</p>' : '') + '<p class="event-detail">' + escapeHtml(location || "Location not supplied") + '</p><p class="event-detail">' + escapeHtml(ev.price || "") + '</p><div class="event-card-bottom"><span class="event-detail">' + escapeHtml((ev.description || "").slice(0, 95)) + '</span>' + (link ? '<a href="' + escapeHtml(link) + '" target="_blank" rel="noopener noreferrer">EVENT INFO ↗</a>' : '<span class="event-detail">No external link</span>') + '</div></div>';
+      const image = safeUrl(ev.image);
+      card.innerHTML = (image
+        ? '<div class="event-cover"><img src="' + escapeHtml(image) + '" alt="" loading="lazy" referrerpolicy="no-referrer"><span class="event-cover-date">' + escapeHtml(dateText) + '</span></div>'
+        : '<div class="event-card-top"></div>') +
+        '<div class="event-card-body"><div class="event-meta">' + (image ? '' : '<span>' + escapeHtml(dateText + (ev.time ? " · " + ev.time : "")) + '</span>') + sourceTag + '</div><h3>' + escapeHtml(ev.title || "Untitled event") + '</h3>' + (ev.artist ? '<p class="event-artist">' + escapeHtml(ev.artist) + '</p>' : '') + (ev.genre ? '<p class="event-detail event-genre">GENRE · ' + escapeHtml(ev.genre) + '</p>' : '') + '<p class="event-detail event-location">' + escapeHtml(location || "Location not supplied") + (ev.time ? ' · ' + escapeHtml(ev.time) : '') + '</p>' + (ev.price ? '<p class="event-price">' + escapeHtml(ev.price) + '</p>' : '') + (ev.description ? '<p class="event-detail event-description">' + escapeHtml(String(ev.description).slice(0, 150)) + '</p>' : '') + '<div class="event-card-bottom"><span class="event-detail">' + escapeHtml(sourceName) + '</span>' + (link ? '<a href="' + escapeHtml(link) + '" target="_blank" rel="noopener noreferrer">EVENT INFO ↗</a>' : '<span class="event-detail">No external link</span>') + '</div></div>';
       root.append(card);
     });
   }
