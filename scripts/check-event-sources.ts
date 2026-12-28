@@ -16,7 +16,10 @@ async function probe(label: string, url: URL): Promise<any[]> {
       signal: AbortSignal.timeout(20000)
     });
     if (!response.ok) {
-      console.log(label + ": HTTP " + response.status + " " + response.statusText);
+      const body = await response.text();
+      console.log(label + ": HTTP " + response.status + " " + response.statusText +
+        "; retry-after=" + (response.headers.get("retry-after") || "none") +
+        "; body=" + body.slice(0, 1200));
       return [];
     }
     const payload = await response.json();
@@ -57,10 +60,10 @@ if (commusicBrisbaneCount === 0) {
 }
 console.log("Commusic Brisbane records on probed page(s): " + commusicBrisbaneCount);
 
-const councilUrl = new URL("https://data.brisbane.qld.gov.au/api/explore/v2.1/catalog/datasets/music-events/records");
-councilUrl.searchParams.set("limit", "1000");
-councilUrl.searchParams.set("order_by", "start_datetime ASC");
-const councilRows = await probe("Brisbane City Council music-events", councilUrl);
+const councilBase = "https://data.brisbane.qld.gov.au/api/explore/v2.1/catalog/datasets/music-events/records";
+const councilRows = await probe("Brisbane Council basic limit 20", new URL(councilBase + "?limit=20"));
+await probe("Brisbane Council limit 100", new URL(councilBase + "?limit=100"));
+await probe("Brisbane Council limit 100 order start_datetime", new URL(councilBase + "?limit=100&order_by=start_datetime"));
 const councilUpcoming = councilRows.filter(row => {
   const date = dateOf(row);
   return date >= today && date <= end;
@@ -68,12 +71,15 @@ const councilUpcoming = councilRows.filter(row => {
 console.log("Brisbane Council records in next 180 days: " + councilUpcoming.length);
 console.log("Brisbane Council samples: " + councilUpcoming.slice(0, 8).map(row => String(row.subject || row.title || "Untitled") + " (" + dateOf(row) + ")").join(" | "));
 
-const oneTicketUrl = new URL("https://oneticket.com.au/api/v1/events");
-oneTicketUrl.searchParams.set("city", "brisbane");
-oneTicketUrl.searchParams.set("from", today);
-oneTicketUrl.searchParams.set("to", end);
-oneTicketUrl.searchParams.set("limit", "20");
-const oneTicketRows = await probe("One Ticket Brisbane", oneTicketUrl);
-console.log("One Ticket Brisbane samples: " + oneTicketRows.slice(0, 8).map(row => String(row.title || row.name || "Untitled") + " (" + dateOf(row) + ")").join(" | "));
+for (const term of ["music", "concert", "live music"]) {
+  const oneTicketUrl = new URL("https://oneticket.com.au/api/v1/events");
+  oneTicketUrl.searchParams.set("city", "brisbane");
+  oneTicketUrl.searchParams.set("from", today);
+  oneTicketUrl.searchParams.set("to", end);
+  oneTicketUrl.searchParams.set("limit", "20");
+  oneTicketUrl.searchParams.set("q", term);
+  const rows = await probe("One Ticket Brisbane q=" + term, oneTicketUrl);
+  console.log("One Ticket " + term + " samples: " + rows.slice(0, 8).map(row => String(row.title || row.name || "Untitled") + " (" + dateOf(row) + ")").join(" | "));
+}
 
 console.log("Gigmate public-feed smoke test completed. Empty catalogues are reported above; a feed error does not stop deployment.");
