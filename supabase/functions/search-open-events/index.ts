@@ -6,7 +6,7 @@ const corsHeaders = {
 
 type GigmateEvent = {
   id: string;
-  source: "headliner" | "malro" | "lml" | "classical" | "oneticket" | "brisbane-council" | "openwebninja" | "musick";
+  source: "commusic" | "headliner" | "malro" | "lml" | "classical" | "oneticket" | "brisbane-council" | "openwebninja" | "musick";
   title: string;
   artist?: string;
   genre?: string;
@@ -844,7 +844,7 @@ async function searchHeadliner(
   diagnostic.normalisedCount = normalised.length;
   diagnostic.matchedCount = matched.length;
   diagnostic.region = region.slug;
-  diagnostic.totalAvailable = payload?.total ?? rows.length;
+  diagnostic.totalAvailable = rows.length;
   return matched;
 }
 
