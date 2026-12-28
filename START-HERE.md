@@ -54,64 +54,30 @@ The old prototype tables may still be there. That is expected. The new website u
 
 Public visitors can read published public events. Event owners can manage their own events. Invite-only events can be read only by the owner and users who have redeemed a valid invitation. Private exact addresses are stored in a separate table and are never part of public search. Invitation codes are stored as cryptographic hashes rather than readable passwords.
 
-## Part C — Deploy the free event search function
+## Part C — Event search and the central event catalogue
 
-The website calls one Supabase function named **search-open-events**. It uses AllEvents for a selected city when ALL_EVENTS_API_KEY is configured, with Tickets.dev as a global/Anywhere fallback. Both sources use shared caching. The source code lives in GitHub at:
-https://github.com/passitonapp-code/gigmate/blob/main/supabase/functions/search-open-events/index.ts
+The two live Supabase event functions are already deployed. You do not need to create or redeploy them manually.
 
-Putting the source file in GitHub does not automatically deploy it to Supabase. Deploy it once using Supabase's dashboard editor:
+- search-open-events handles public Discover searches.
+- ingest-event-catalogue is the private server-side importer for AllEvents' bulk batch feed.
+- The new gigmate_event_catalogue database table is the shared searchable catalogue. Discover uses it automatically after the first AllEvents import is complete.
+- Until that initial import is complete, the old Tickets.dev / city-search fallback remains available.
 
-1. Open your Supabase project.
-2. In the left menu click **Edge Functions**.
-3. Click **Deploy a new function**.
-4. Choose **Via Editor**.
-5. Name the function exactly `search-open-events`.
-6. Select the Hello World template if Supabase asks you to choose one.
-7. Delete the template code from the browser editor.
-8. Open the GitHub source file above, click **Raw**, select all and copy it.
-9. Paste the complete TypeScript file into the Supabase editor.
-10. Make sure the function's **Verify JWT** setting is disabled. This particular function only searches public data, and public discovery must also work for visitors who are not signed in.
-11. Click **Deploy function**.
-12. Wait for Supabase to show deployment success.
+**Do not create an AllEvents free-trial key for the bulk importer.** The AllEvents Events in Batch endpoint is Enterprise-only. The free trial does not include it. Gigmate has not yet been given an Enterprise key or a worldwide coverage agreement.
 
-Supabase's dashboard supports creating, editing, deploying and testing Edge Functions directly in the browser. The dashboard editor does not provide the same source-control/version history as GitHub, so keep the GitHub source file as the master copy. See the [Supabase dashboard Edge Function guide](https://supabase.com/docs/guides/functions/quickstart-dashboard).
+To activate the central catalogue, first confirm an AllEvents Enterprise plan with worldwide coverage and written permission for Gigmate to cache and publicly display the data. Then follow the exact key and scheduled-sync instructions in [EVENT-CATALOGUE-SETUP.md](EVENT-CATALOGUE-SETUP.md). That file covers the two Supabase secrets, Vault and the cron schedule.
 
-### Add the city event-search API key
+The current Tickets.dev fallback has a 2,500-event-record daily allowance on the account previously tested. That is only a temporary fallback, not a production source for one million users. Keep its TICKETS_DEV_API_KEY secret in Supabase until the Enterprise catalogue has completed its first import and has been checked in multiple cities.
 
-Gigmate's city-specific searches use AllEvents when its key is configured. The advertised free developer trial includes 100 credits and does not require a credit card. City suggestions and city event listings are available in the trial; the global cross-city Events Search endpoint requires a paid plan.
+The AllEvents feed can still omit gigs that are never submitted to or indexed by that provider. More sources (for example, Bandsintown or Songkick) can be added only after their platform/commercial data-use permissions are approved. Venue and organizer feeds and public Gigmate submissions are important for smaller local shows.
 
-1. Open https://developer.allevents.in/ and create a developer account.
-2. Generate the free trial API key.
-3. In your Supabase project, open **Edge Functions → Secrets**.
-4. Add a secret named `ALL_EVENTS_API_KEY`.
-5. Paste the AllEvents key as its value and save.
-6. Do not paste this key into GitHub, app.js, index.html or supabase-config.js.
+## Part C1 — Search test
 
-The Edge Function calls AllEvents from Supabase, not from the visitor's browser. It resolves the entered city, searches music listings for the selected date range, and applies the artist/keyword. The 100 trial credits are for testing, not a production capacity guarantee.
-
-Keep the separate `TICKETS_DEV_API_KEY` configured for global/Anywhere fallback searches. Tickets.dev's free event-record allowance is limited per day, so it must not be treated as an unlimited worldwide feed.
-
-### Test the Edge Function
-
-1. In Supabase, open **Edge Functions → search-open-events**.
-2. Click **Test**.
-3. Set HTTP method to **POST**.
-4. Add header: `Content-Type: application/json`.
-5. In the request body paste:
-
-```json
-{
-  "query": "Metallica",
-  "location": "Sydney",
-  "genre": "",
-  "startDate": "2026-12-28",
-  "endDate": "2027-01-31"
-}
-```
-
-6. Click **Send Request**.
-
-Change the query, city and dates when testing another search. A successful response contains an events array and an AllEvents or Tickets.dev provider diagnostic, depending on the key and search location. If the key is missing, the function returns a clear TICKETS_DEV_API_KEY setup message. The GitHub Actions workflow also tests Tickets.dev's public sandbox response shape; sandbox events are fixtures, not real gig listings.
+1. Open the live Gigmate website: https://passitonapp-code.github.io/gigmate/
+2. Search for a band name and choose a city such as Melbourne, Sydney, London or Singapore.
+3. Try the Anywhere option and a date range within the next year.
+4. Remember that current results come from the temporary provider fallback until the Enterprise initial import is complete; a successful search today does not mean every event source is connected.
+5. Once the AllEvents initial import is complete, use the sync-status SQL queries in EVENT-CATALOGUE-SETUP.md to confirm the catalogue is populated before judging coverage.
 
 ## Part D — Configure account confirmation links
 
@@ -174,15 +140,17 @@ The website should now show your email in the header. You can edit your display 
 
 1. Scroll to **What's happening?**
 2. Enter a band/artist, venue or event name in Search.
-3. In Location, leave `anywhere` to search globally, or enter a city or country to narrow the global results.
+3. In Location, leave anywhere to search globally, or enter any city or country to narrow the results.
 4. Enter a genre such as Rock, Metal, Punk, Indie, Electronic, Techno, Drum & Bass, Hip-Hop, Jazz or Country.
 5. Choose the date range and click **Search gigs**.
 
-Gigmate now uses **one global provider only: Tickets.dev**. It indexes upcoming events from multiple major ticket marketplaces. Event query/date/page results are cached in Supabase for 12 hours and shared by all visitors. Genre searches scan up to 20 pages (2,000 events) for the selected city/date range before matching event and performer names. The API does not supply official genre tags, so genre classification is best-effort rather than guaranteed.
+The target architecture is one centrally synced, provider-neutral Gigmate catalogue. Once AllEvents' Enterprise batch feed has completed its initial import, searches for any city and Anywhere will query Gigmate's own indexed database rather than making a separate event-provider request for each visitor. The importer keeps the stored catalogue updated with provider cursors and changed-event refreshes.
 
-This is not a complete index of every pub gig, independent venue or free community show. It is a unified global catalogue of events appearing on the supported ticket marketplaces.
+Until the Enterprise provider is licensed and its first sync completes, Discover keeps the previous Tickets.dev/AllEvents search fallback. The Tickets.dev account previously tested for Gigmate allowed 2,500 catalogue event-record reads per day, so this is not the final scalable setup.
 
-You do not need Ticketmaster, OpenWeb Ninja, Musick RapidAPI, Commusic, Headliner or a Melbourne-only API key. No paid capture endpoint is used.
+No feed can promise every gig in every city. Unlisted pub shows, small independent bands and community gigs need direct venue/organizer partnerships and public event submissions. Additional API sources can be connected to the same catalogue after their licensing terms approve storage and public display.
+
+See [EVENT-CATALOGUE-SETUP.md](EVENT-CATALOGUE-SETUP.md) for the provider requirements and one-time Enterprise activation steps.
 
 ## Part H — Create and manage your own event
 
