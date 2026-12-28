@@ -611,15 +611,15 @@ function normaliseOpenWebNinja(item: any): GigmateEvent | null {
   const venue = item?.venue && typeof item.venue === "object" ? item.venue : {};
   const rawStart = item?.start_time_utc || item?.start_time || "";
   let date = safeIsoDate(rawStart);
-  if (!date && /\\b20\\d{2}\\b/.test(String(item?.date_human_readable || ""))) {
+  if (!date && /\b20\d{2}\b/.test(String(item?.date_human_readable || ""))) {
     const parsed = new Date(String(item.date_human_readable));
     if (!Number.isNaN(parsed.getTime())) date = parsed.toISOString().slice(0, 10);
   }
   if (!date) return null;
 
   const timeSource = String(item?.start_time || item?.start_time_utc || "");
-  const clock = timeSource.match(/(?:T|\\s)(\\d{1,2}:\\d{2}(?:\\s?[AP]M)?)/i);
-  const time = clock?.[1] || (/\\b\\d{1,2}:\\d{2}\\s?[AP]M\\b/i.test(timeSource) ? timeSource : undefined);
+  const clock = timeSource.match(/(?:T|\s)(\d{1,2}:\d{2}(?:\s?[AP]M)?)/i);
+  const time = clock?.[1] || (/\b\d{1,2}:\d{2}\s?[AP]M\b/i.test(timeSource) ? timeSource : undefined);
   const tickets = Array.isArray(item?.ticket_links) ? item.ticket_links : [];
   const information = Array.isArray(item?.info_links) ? item.info_links : [];
   const eventUrl = item?.link || tickets.find((entry: any) => typeof entry?.link === "string")?.link ||
@@ -642,9 +642,9 @@ function normaliseOpenWebNinja(item: any): GigmateEvent | null {
     date,
     time,
     price,
-    url: typeof eventUrl === "string" && /^https?:\\/\\//i.test(eventUrl) ? eventUrl : undefined,
+    url: typeof eventUrl === "string" && /^https?:\/\//i.test(eventUrl) ? eventUrl : undefined,
     description: typeof item?.description === "string" ? item.description : "",
-    image: typeof item?.thumbnail === "string" && /^https:\\/\\//i.test(item.thumbnail) ? item.thumbnail : undefined
+    image: typeof item?.thumbnail === "string" && /^https:\/\//i.test(item.thumbnail) ? item.thumbnail : undefined
   };
 }
 
