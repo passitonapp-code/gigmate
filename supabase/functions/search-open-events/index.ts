@@ -24,6 +24,23 @@ type GigmateEvent = {
 
 const memoryCache = new Map<string, { expiresAt: number; payload: any }>();
 const cacheFlights = new Map<string, Promise<any>>();
+let usageCache: { expiresAt: number; payload: any } | null = null;
+
+async function ticketsUsage(apiKey: string): Promise<any | null> {
+  if (usageCache && usageCache.expiresAt > Date.now()) return usageCache.payload;
+  try {
+    const response = await fetch("https://api.tickets.dev/v1/usage", {
+      headers: { "x-api-key": apiKey, "Accept": "application/json" },
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!response.ok) return null;
+    const payload = await response.json();
+    usageCache = { expiresAt: Date.now() + 30000, payload };
+    return payload;
+  } catch (_) {
+    return null;
+  }
+}
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
   status,
   headers: {
@@ -357,6 +374,15 @@ async function searchGlobalCatalogue(
     ? "ticketsdev:global-query:" + normalQuery
     : "ticketsdev:global-query:" + normalQuery + ":page:" + page;
   const payload = await fetchSharedPayload(cacheKey, async () => {
+    const usage = await ticketsUsage(apiKey);
+    const remaining = Number(usage?.eventsRemainingToday);
+    if (Number.isFinite(remaining) && remaining < 100) {
+      throw new Error(
+        "TICKETS_DAILY_LIMIT: Only " + remaining.toLocaleString() +
+        " free catalogue event reads remain today, fewer than one full 100-event page. " +
+        "Gigmate will keep serving saved and cached searches; new uncached searches can resume after the UTC daily reset."
+      );
+    }
     const pageSize = 100;
     const url = new URL("https://api.tickets.dev/v1/events");
     if (query) url.searchParams.set("query", query);
