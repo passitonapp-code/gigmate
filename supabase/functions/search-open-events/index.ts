@@ -820,7 +820,11 @@ async function searchClassicalMap(genre: string, location: string, startDate: st
 
 function lmlLocationFor(location: string): string | null {
   const value = normalText(location).trim();
-  if (!value || value === "anywhere" || value === "australia" || value === "victoria") return "anywhere";
+  // Live Music Locator covers Victoria only. Never use it as a fallback for
+  // "Anywhere" or Australia-wide searches, which would mislabel local events
+  // as a global search result.
+  if (!value || value === "anywhere" || value === "australia") return null;
+  if (value === "victoria") return "anywhere";
   const first = value.split(",")[0].trim();
   const key = first.replace(/[^a-z0-9]+/g, " ").trim();
   const regions: Record<string, string> = {
