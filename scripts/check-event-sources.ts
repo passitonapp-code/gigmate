@@ -81,7 +81,7 @@ console.log("Tickets.dev sandbox: HTTP " + sandboxResponse.status +
   " (the public sandbox may return empty catalogue fixtures; live matching requires a live key).");
 
 console.log("\nGigmate live Edge Function smoke test");
-async function invokeGigmate(query: string, location: string, page = 1): Promise<any> {
+async function invokeGigmate(query: string, location: string, page = 1, genre = ""): Promise<any> {
   const response = await fetch(supabaseUrl + "/functions/v1/search-open-events", {
     method: "POST",
     headers: {
@@ -90,7 +90,7 @@ async function invokeGigmate(query: string, location: string, page = 1): Promise
       "Authorization": "Bearer " + publishableKey
     },
     body: JSON.stringify({
-      query, location, genre: "",
+      query, location, genre,
       startDate: today, endDate: end, page
     }),
     signal: AbortSignal.timeout(60000)
@@ -135,6 +135,13 @@ for (const location of ["Gold Coast", "Brisbane", "Sydney", "Anywhere"]) {
     "The API key was missing during the " + location + " city-only search");
   console.log("City-only search " + location + ": " + result.events.length + " matching events.");
 }
+
+console.log("\nRock genre search check");
+const rockWorld = await invokeGigmate("", "Anywhere", 1, "Rock");
+assert(rockWorld.providerDiagnostics?.[0]?.query === "Rock", "Genre search did not query Tickets.dev for Rock");
+console.log("Rock genre query sent to the global catalogue · matching results=" + rockWorld.events.length);
+const rockGoldCoast = await invokeGigmate("", "Gold Coast", 1, "Rock");
+console.log("Gold Coast rock search returned " + rockGoldCoast.events.length + " locally matching ticketed events.");
 
 console.log("\nPagination checks");
 const worldPage1 = await invokeGigmate("", "Anywhere", 1);
