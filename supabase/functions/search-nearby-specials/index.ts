@@ -18,6 +18,7 @@ type OSMVenue = {
   distanceKm: number;
   address: string;
   website?: string;
+  menuUrl?: string;
   happyHours?: string;
   foodHappyHours?: string;
   openingHours?: string;
@@ -70,6 +71,15 @@ function normaliseVenue(element: any, userLat: number, userLon: number): OSMVenu
   const foodDetails = clean(tags["happy_hours:food:description"] || tags["specials:food"] ||
     tags.food_specials, 300);
   const genericSpecials = clean(tags.daily_specials || tags.specials, 300);
+  const lunchSpecialValue = clean(tags["lunch:specials"], 100).toLowerCase();
+  const lunchSpecialEnabled = !!lunchSpecialValue && !["no", "false", "0"].includes(lunchSpecialValue);
+  const lunchMenuSchedule = clean(tags["lunch:menu"], 300);
+  const lunchService = clean(tags.lunch, 300);
+  const lunchSchedule = /\\d{1,2}:\\d{2}/.test(lunchMenuSchedule)
+    ? lunchMenuSchedule
+    : (/\\d{1,2}:\\d{2}/.test(lunchService) ? lunchService : "");
+  const lunchDetails = clean(tags["lunch:specials:description"] || tags["lunch:menu:description"] ||
+    tags["specials:lunch"] || tags["lunch:menu:url"] || "", 300);
 
   const deals: OSMVenue["deals"] = [];
   if (drinkSchedule || drinkDetails) {
@@ -86,6 +96,14 @@ function normaliseVenue(element: any, userLat: number, userLon: number): OSMVenu
       label: "Food special",
       schedule: foodSchedule || undefined,
       details: foodDetails || undefined
+    });
+  }
+  if (lunchSpecialEnabled) {
+    deals.push({
+      kind: "food",
+      label: lunchSpecialValue !== "yes" ? "Lunch special · " + lunchSpecialValue : "Lunch special",
+      schedule: lunchSchedule || undefined,
+      details: lunchDetails || undefined
     });
   }
   if (!deals.length && genericSpecials) {
@@ -108,6 +126,7 @@ function normaliseVenue(element: any, userLat: number, userLon: number): OSMVenu
     distanceKm: Math.round(distanceKm * 100) / 100,
     address: addressParts.join(", ") || city,
     website: clean(tags.website || tags["contact:website"], 500) || undefined,
+    menuUrl: clean(tags["lunch:menu:url"] || tags["website:menu"] || tags.menu_url, 500) || undefined,
     happyHours: drinkSchedule || undefined,
     foodHappyHours: foodSchedule || undefined,
     openingHours: clean(tags.opening_hours, 300) || undefined,
@@ -131,6 +150,7 @@ async function searchOpenStreetMap(latitude: number, longitude: number, radiusMe
   nwr(around:${radiusMeters},${latitude},${longitude})["amenity"~"^(pub|bar|restaurant|cafe)$"]["happy_hours:drinks"];
   nwr(around:${radiusMeters},${latitude},${longitude})["amenity"~"^(pub|bar|restaurant|cafe)$"]["daily_specials"];
   nwr(around:${radiusMeters},${latitude},${longitude})["amenity"~"^(pub|bar|restaurant|cafe)$"]["specials"];
+  nwr(around:${radiusMeters},${latitude},${longitude})["amenity"~"^(pub|bar|restaurant|cafe)$"]["lunch:specials"];
 );
 out center tags;`;
 
