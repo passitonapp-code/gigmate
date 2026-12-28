@@ -268,10 +268,13 @@ async function persistTicketsCatalogueEvents(events: GigmateEvent[]): Promise<nu
   if (!credentials || !events.length) return 0;
 
   const now = new Date().toISOString();
-  const records = events
-    .filter(event => event.source === "ticketsdev" && event.date && event.title)
-    .map(event => {
-      const providerEventId = String(event.id || "").replace(/^ticketsdev-/, "").slice(0, 240);
+  const uniqueEvents = new Map<string, GigmateEvent>();
+  for (const event of events) {
+    if (event.source !== "ticketsdev" || !event.date || !event.title) continue;
+    const providerEventId = String(event.id || "").replace(/^ticketsdev-/, "").slice(0, 240);
+    if (providerEventId) uniqueEvents.set(providerEventId, event);
+  }
+  const records = Array.from(uniqueEvents.entries()).map(([providerEventId, event]) => {
       const dedupeParts = [event.title, event.artist || "", event.venue || "", event.city || "", event.date]
         .map(value => normalText(value).replace(/\\s+/g, " ").trim());
       return {
@@ -758,9 +761,11 @@ Deno.serve(async (request: Request) => {
               if (seen.has(key)) continue;
               seen.add(key);
               catalogueScanned++;
+              // Save the full artist/keyword result pages, not only this
+              // visitor's selected city, so later Anywhere searches can reuse them.
+              if (event.source === "ticketsdev") ticketsEventsToPersist.push(event);
               if (matchesLocation(event, location) && (!genre || matchesGenre(event, genre))) {
                 events.push(event);
-                if (event.source === "ticketsdev") ticketsEventsToPersist.push(event);
               }
             }
           }
@@ -790,10 +795,10 @@ Deno.serve(async (request: Request) => {
         } else {
           const primaryDiagnostic: Record<string, unknown> = {};
           const primaryPage = await searchGlobalCatalogue(apiQuery, startDate, endDate, requestedPage, apiKey, primaryDiagnostic);
+          ticketsEventsToPersist.push(...primaryPage.events.filter(event => event.source === "ticketsdev"));
           events = primaryPage.events.filter(event =>
             matchesLocation(event, location) && (!genre || matchesGenre(event, genre))
           );
-          ticketsEventsToPersist.push(...events.filter(event => event.source === "ticketsdev"));
           primaryDiagnostic.matchedCount = events.length;
           diagnostics.push(primaryDiagnostic);
           pagination = primaryPage.pagination;
