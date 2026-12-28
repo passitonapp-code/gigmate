@@ -164,12 +164,15 @@ The website should now show your email in the header. You can edit your display 
 4. Enter a genre such as Rock, Metal, Punk, Indie, Electronic, Techno, Drum & Bass, Hip-Hop, Jazz or Country. You can also type another genre or subgenre.
 5. Choose the date range and click **Search gigs**.
 
-Each card identifies its provider:
+Each card identifies its provider. Gigmate searches several independent sources:
+- **StungEvents** — international concerts and festivals. Public read endpoints need no API key.
+- **Commusic Center** — worldwide live-music listings through a no-key API; its attribution link is displayed on the site.
+- **Classical Concert Map** — specialist classical, orchestral, opera, chamber and choral listings.
 - **MALRO open data** — a global, free, no-auth cultural-event database. It contains events that organisers or publishers have actually entered. It is not a full commercial concert-tour database.
-- **Live Music Locator** — free, open live-music data. Its current public coverage is focused on selected Melbourne areas. It is a supplementary feed only; Gigmate is not restricted to Melbourne because worldwide searches also query MALRO and community events.
+- **Live Music Locator** — a regional supplementary feed; Gigmate only queries it when you search its described Victorian coverage.
 - **Gigmate community** — public listings created by Gigmate members.
 
-A missing event is not proof that the event does not exist. These free feeds are not exhaustive, and genre filters only work where an event's source data includes a genre or related description. For a major touring artist, check the artist's official tour page as well.
+A missing event is not proof that the event does not exist. These free feeds are not exhaustive, and genre filters only work where an event's source data includes a genre or related description. The search screen includes suggested cities; clicking one fills the location filter and starts a search. For a major touring artist, also check the artist's official tour page.
 
 ## Part H — Create and manage your own event
 
