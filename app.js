@@ -505,6 +505,9 @@
       : "No events were returned (" + start + " to " + end + ").";
     const activeFilters = [locationName.toLowerCase() !== "anywhere" ? locationName : "", genreName].filter(Boolean);
     if (activeFilters.length) msg += " Filters: " + activeFilters.join(" · ") + ".";
+    if (openResult.data?.setupRequired?.includes("Ticketmaster")) {
+      msg += " Major-band and international tour searches are waiting for a free Ticketmaster developer key.";
+    }
     if (providerErrors.length || requestError || communityError) {
       msg += " Some free event feeds are temporarily unavailable, so results may be incomplete.";
     }
@@ -515,7 +518,7 @@
     if (!events.length) { root.innerHTML = '<div class="empty-state"><span class="empty-icon">✳</span><h3>No matching listings came back.</h3><p>Try another artist, city or date range. The free feeds do not contain every event.</p></div>'; return; }
     events.forEach(ev => {
       const card = document.createElement("article"); card.className = "event-card"; card.dataset.source = ev.source;
-      const sourceName = ev.source === "stung" ? "StungEvents" : ev.source === "commusic" ? "Commusic Center" : ev.source === "classical" ? "Classical Concert Map" : ev.source === "malro" ? "MALRO open data" : ev.source === "lml" ? "Live Music Locator" : "Gigmate community";
+      const sourceName = ev.source === "ticketmaster" ? "Ticketmaster" : ev.source === "commusic" ? "Commusic Center" : ev.source === "classical" ? "Classical Concert Map" : ev.source === "malro" ? "MALRO open data" : ev.source === "lml" ? "Live Music Locator" : "Gigmate community";
       const location = [ev.venue, ev.city, ev.region, ev.country].filter(Boolean).join(" · ");
       const dateText = ev.date ? new Date(ev.date + "T12:00:00").toLocaleDateString(undefined, { weekday:"short", day:"numeric", month:"short", year:"numeric" }) : "Date TBA";
       const link = safeUrl(ev.url);
