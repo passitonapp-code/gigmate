@@ -158,7 +158,8 @@ out center tags;`;
   // Try the preferred no-key endpoint, then a separate global mirror.
   const endpoints = [
     "https://overpass.private.coffee/api/interpreter",
-    "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+    "https://overpass-api.de/api/interpreter"
   ];
   const failures: string[] = [];
   for (const endpoint of endpoints) {
@@ -171,7 +172,7 @@ out center tags;`;
           "User-Agent": "Gigmate/1.0 (https://passitonapp-code.github.io/gigmate/)"
         },
         body: "data=" + encodeURIComponent(query),
-        signal: AbortSignal.timeout(18000)
+        signal: AbortSignal.timeout(12000)
       });
       if (!response.ok) {
         const detail = (await response.text()).slice(0, 160);
