@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#111318">
   <meta name="description" content="Find live music, discover touring artists and share gigs with your people.">
   <title>Gigmate — find your next gig</title>
@@ -22,6 +22,13 @@
     </nav>
     <div class="header-right"><span id="session-label" class="session-label">Not signed in</span><button id="logout-btn" class="button button-quiet small hidden" type="button">Sign out</button></div>
   </header>
+  <nav class="mobile-tabbar" aria-label="App navigation">
+    <a href="#discover"><span class="tab-icon" aria-hidden="true">⌕</span><span>Discover</span></a>
+    <a href="#community"><span class="tab-icon" aria-hidden="true">♬</span><span>Community</span></a>
+    <a href="#create"><span class="tab-icon" aria-hidden="true">＋</span><span>Host</span></a>
+    <a href="#messages"><span class="tab-icon" aria-hidden="true">✉</span><span>Messages</span></a>
+    <a href="#account"><span class="tab-icon" aria-hidden="true">●</span><span>Account</span></a>
+  </nav>
 
   <aside class="ad-banner-wrap" aria-label="Gigmate advertising">
     <div class="ad-banner">
@@ -59,8 +66,8 @@
         <button class="button button-primary search-button" type="submit">Search gigs <span>↗</span></button>
       </form>
       <datalist id="genre-options">
-        <option value="Rock"></option><option value="Metal"></option><option value="Punk"></option><option value="Hardcore"></option>
-        <option value="Indie"></option><option value="Alternative"></option><option value="Pop"></option><option value="Electronic"></option>
+        <option value="Rock"></option><option value="Classic Rock"></option><option value="Hard Rock"></option><option value="Alternative Rock"></option><option value="Indie Rock"></option><option value="Punk Rock"></option><option value="Metal"></option><option value="Metalcore"></option><option value="Death Metal"></option><option value="Punk"></option><option value="Hardcore"></option><option value="Emo"></option>
+        <option value="Indie"></option><option value="Alternative"></option><option value="Grunge"></option><option value="Post-rock"></option><option value="Progressive Rock"></option><option value="Pop"></option><option value="Pop Punk"></option><option value="K-pop"></option><option value="Electronic"></option>
         <option value="Techno"></option><option value="House"></option><option value="Drum & Bass"></option><option value="DNB"></option>
         <option value="Trance"></option><option value="Hip-Hop"></option><option value="Rap"></option><option value="R&B"></option>
         <option value="Soul"></option><option value="Jazz"></option><option value="Blues"></option><option value="Country"></option>
@@ -181,7 +188,7 @@
           <div class="specials-hero-copy">
             <span class="specials-live-label"><span></span> FIND YOUR NEXT LOCAL DEAL</span>
             <h3>Good food.<br>Better prices.<br><em>Great nights.</em></h3>
-            <p>Search nearby happy hours, meal deals and venue specials without relying on broken map feeds.</p>
+            <p>See current, source-checked venue offers with the actual special, venue name and suburb shown right here.</p>
           </div>
           <form id="specials-search-form" class="specials-search-form">
             <label class="field"><span>YOUR CITY OR SUBURB</span><input id="specials-location" type="search" maxlength="100" placeholder="e.g. Southport, Brisbane, Melbourne" autocomplete="postal-code"></label>
@@ -191,7 +198,7 @@
             </div>
           </form>
         </div>
-        <p id="venue-specials-message" class="specials-message" role="status">Enter a suburb or city to open live searches for food and drink offers. Gigmate only labels a deal as confirmed when a venue or trusted source actually publishes it.</p>
+        <p id="venue-specials-message" class="specials-message" role="status">Enter a supported city or suburb to see current offers verified against venue menus and published sources. Only actual offers appear below.</p>
         <div id="venue-specials" class="venue-specials-grid"><div class="specials-start">Search your area to find current specials, happy hours and cheap eats.</div></div>
       </section>
 
