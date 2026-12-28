@@ -131,7 +131,9 @@ async function normalizeEvent(event: any): Promise<Record<string, unknown> | nul
   const modified = String(event?.dateModified || "").trim();
   const modifiedAt = modified && !Number.isNaN(Date.parse(modified))
     ? new Date(modified).toISOString() : null;
-  const startsAt = localIsoDateTime(start);
+  // JamBase dates/times are venue-local and have no UTC offset. Store the
+  // local date/time separately; only populate timestamptz when an offset exists.
+  const startsAt = /(?:Z|[+-]\\d{2}:\\d{2})$/i.test(start) ? localIsoDateTime(start) : null;
 
   return {
     provider: "jambase",
