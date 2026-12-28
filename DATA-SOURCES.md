@@ -2,12 +2,12 @@
 
 Gigmate merges public event listings from multiple sources. Search results are filtered by date, location, genre and (where available) artist/title. No single public feed is a complete worldwide gig database.
 
-## Commusic Center — browser-based global feed
+## Commusic Center — browser-based supplementary feed (unreliable)
 
 - Public endpoint: `GET https://commusicenter.com/api/v1/events`
 - The website requests paginated results directly from the visitor's browser, using the source's CORS-enabled public endpoint.
 - A city search first uses the city parameter. If that returns no matching events, Gigmate retries its global pages and applies the city filter locally.
-- Requests may still be unavailable or challenged by the provider. Gigmate catches provider failures and continues with its other sources.
+- The live endpoint has returned HTTP 429 anti-bot challenges during Gigmate checks. Gigmate catches provider failures and continues with its other sources; do not count this as a dependable global source.
 - This is a supplementary event feed, not a guarantee of complete worldwide coverage.
 
 ## One Ticket — public event listings
@@ -29,7 +29,7 @@ Gigmate merges public event listings from multiple sources. Search results are f
 - The music dataset is based on Trumba's next 1,000 events and is refreshed daily.
 - The full Council calendar is a wider event catalogue and can contain concerts, performances and festivals alongside non-music activities. Gigmate filters it for likely live-music performances.
 - Records are requested in 100-record pages. The music dataset is limited to ten pages; the full calendar to twenty pages.
-- Brisbane-only source, queried for Brisbane, Queensland and Australia searches.
+- Brisbane-only source, queried only when the search location names Brisbane. It is excluded from Anywhere and Australia searches.
 - Licence: Creative Commons Attribution 4.0.
 
 ## MALRO — temporarily disabled
@@ -54,7 +54,7 @@ Gigmate merges public event listings from multiple sources. Search results are f
 - Authentication: no API key for the public endpoint.
 - The public API limits each date window to seven days per request.
 - This is a Victorian gig guide, not a worldwide source. Its covered regions include Melbourne, Geelong/Bellarine, Goldfields, Great Ocean Road, High Country, Murray, Grampians, Gippsland, Phillip Island, Daylesford/Macedon Ranges, Mornington Peninsula and Yarra Valley/Dandenong Ranges.
-- Gigmate includes the feed in Anywhere searches for the events it publishes; this does not mean LML covers the world.
+- Gigmate only includes this feed for searches in its Victorian coverage. It is excluded from Anywhere and Australia searches.
 
 ## Headliner — venue-calendar music feeds
 
