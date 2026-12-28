@@ -54,7 +54,7 @@
 
     <section id="discover" class="section discover-section app-view">
       <div class="section-heading">
-        <div><p class="eyebrow">THE GIG GUIDE</p><h2>What's happening?</h2><p class="muted">Search artists, bands, venues or events across cities and countries.</p></div>
+        <div><p class="eyebrow">THE GIG GUIDE</p><h2>What's happening?</h2><p class="muted">Search artists, bands, venues or events worldwide. Genre searches check the selected city across multiple catalogue pages.</p></div>
         <span class="section-index">01 / DISCOVER</span>
       </div>
       <form id="search-form" class="search-panel">
@@ -66,13 +66,19 @@
         <button class="button button-primary search-button" type="submit">Search gigs <span>↗</span></button>
       </form>
       <datalist id="genre-options">
-        <option value="Rock"></option><option value="Classic Rock"></option><option value="Hard Rock"></option><option value="Alternative Rock"></option><option value="Indie Rock"></option><option value="Punk Rock"></option><option value="Metal"></option><option value="Metalcore"></option><option value="Death Metal"></option><option value="Punk"></option><option value="Hardcore"></option><option value="Emo"></option>
-        <option value="Indie"></option><option value="Alternative"></option><option value="Grunge"></option><option value="Post-rock"></option><option value="Progressive Rock"></option><option value="Pop"></option><option value="Pop Punk"></option><option value="K-pop"></option><option value="Electronic"></option>
-        <option value="Techno"></option><option value="House"></option><option value="Drum & Bass"></option><option value="DNB"></option>
-        <option value="Trance"></option><option value="Hip-Hop"></option><option value="Rap"></option><option value="R&B"></option>
-        <option value="Soul"></option><option value="Jazz"></option><option value="Blues"></option><option value="Country"></option>
-        <option value="Folk"></option><option value="Reggae"></option><option value="Ska"></option><option value="Classical"></option>
-        <option value="World"></option><option value="Acoustic"></option>
+        <option value="Rock"></option>
+        <option value="Classic Rock"></option>
+        <option value="Metal"></option>
+        <option value="Punk"></option>
+        <option value="Hardcore"></option>
+        <option value="Indie / Alternative"></option>
+        <option value="Pop"></option>
+        <option value="Electronic / Dance"></option>
+        <option value="Hip-Hop / Rap"></option>
+        <option value="R&B / Soul"></option>
+        <option value="Jazz / Blues"></option>
+        <option value="Country / Folk"></option>
+        <option value="Reggae / Ska"></option>
       </datalist>
       <div class="city-suggestions" aria-label="Recommended city searches">
         <span class="city-suggestions-label">TRY A CITY</span>
@@ -103,7 +109,7 @@
       <p class="microcopy">Search the worldwide sources by default. Choose a city shortcut or enter any city, region or country.</p>
       <div class="results-toolbar"><div id="result-summary" class="result-summary">Choose your dates and search to discover events.</div></div>
       <div id="results" class="results-grid"><div class="empty-state"><span class="empty-icon">✳</span><h3>Your next favourite gig is out there.</h3><p>Search a band or a place to get started.</p></div></div>
-      <p id="source-note" class="source-note">Gigmate searches one global ticketed-event catalogue alongside public events posted by the community. The provider does not supply official genre tags, so genre matching is best-effort against event and performer text.</p>
+      <p id="source-note" class="source-note">Gigmate searches the global ticketed-event catalogue alongside community gigs. Genre searches scan multiple pages for the selected city; genres are inferred from event and performer names because the provider does not supply official genre tags.</p>
     </section>
 
     <section id="create" class="section host-section app-view">
@@ -183,7 +189,7 @@
       </section>
 
       <section class="community-block venue-specials-block">
-        <div class="subsection-heading"><h3>Food & drink specials</h3><span class="eyebrow">LOCAL OFFERS · LIVE SEARCH</span></div>
+        <div class="subsection-heading"><h3>Food & drink specials</h3><span class="eyebrow">CURRENT DEALS · OFFICIAL VENUE SOURCES</span></div>
         <div class="specials-hero">
           <div class="specials-hero-copy">
             <span class="specials-live-label"><span></span> FIND YOUR NEXT LOCAL DEAL</span>
