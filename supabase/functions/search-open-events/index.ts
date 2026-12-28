@@ -293,7 +293,7 @@ async function searchGlobalCatalogue(
   // filters reuse the same shared page instead of spending quota twice.
   // Tickets.dev's "to" parameter is exclusive.
   const apiStart = new Date().toISOString().slice(0, 10);
-  const apiEnd = addDays(apiStart, 365);
+  const apiEnd = addDays(apiStart, 366);
   const normalQuery = normalText(query).replace(/\s+/g, " ").trim() || "__global_browse__";
   // Preserve page-one cache keys created by earlier Gigmate versions.
   const cacheKey = page === 1
@@ -543,7 +543,7 @@ Deno.serve(async (request: Request) => {
     if (!validDate(startDate) || !validDate(endDate)) return json({ error: "Choose valid start and end dates." }, 400);
     if (endDate < startDate) [startDate, endDate] = [endDate, startDate];
     const days = Math.round((Date.parse(endDate + "T00:00:00Z") - Date.parse(startDate + "T00:00:00Z")) / 86400000) + 1;
-    if (days > 365) return json({ error: "Choose a date range of 365 days or less." }, 400);
+    if (days > 366) return json({ error: "Choose a date range of 366 calendar days or less (one year ahead)." }, 400);
 
     const apiKey = Deno.env.get("TICKETS_DEV_API_KEY")?.trim() || "";
     const allEventsApiKey = Deno.env.get("ALL_EVENTS_API_KEY")?.trim() || "";
