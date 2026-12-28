@@ -437,9 +437,11 @@ async function searchCommusic(query: string, location: string, genre: string, st
   // Global event search needs pagination. The API returns at most 50 rows per
   // request, so fetching only offset=0 biases Anywhere results toward the first
   // city in the feed. Each page is cached for ten minutes by fetchJson().
-  const pageCount = requestedCity ? 1 : (query ? 5 : 3);
+  const pageCount = query ? 5 : (requestedCity ? 1 : 3);
   const raw: any[] = [];
+  let pagesRequested = 0;
   for (let page = 0; page < pageCount; page++) {
+    pagesRequested++;
     const url = new URL(base.toString());
     url.searchParams.set("offset", String(page * 50));
     const payload = await fetchJson(url, 15000, 600000);
@@ -456,7 +458,7 @@ async function searchCommusic(query: string, location: string, genre: string, st
   diagnostic.normalisedCount = normalised.length;
   diagnostic.matchedCount = matched.length;
   diagnostic.requestedCity = location;
-  diagnostic.pagesRequested = raw.length ? Math.ceil(raw.length / 50) : 0;
+  diagnostic.pagesRequested = pagesRequested;
   diagnostic.note = requestedCity ? "City-filtered request" : "Paginated global feed";
   return matched;
 }
