@@ -32,16 +32,12 @@ Gigmate merges public event listings from multiple sources. Search results are f
 - Brisbane-only source, queried for Brisbane, Queensland and Australia searches.
 - Licence: Creative Commons Attribution 4.0.
 
-## MALRO — open cultural-event data
+## MALRO — temporarily disabled
 
 - Website: https://malro.org/
 - Source/API documentation: https://github.com/charnould/MALRO
-- Public SQLite query endpoint: https://malro.org/sql/query?format=json
-- Authentication: no API key.
-- Gigmate uses a read-only query joining the `calendar` and `events` tables, with a capped result set.
-- The query is URL-encoded with percent-encoded spaces as required by MALRO's SQLite endpoint.
-- Event data may include descriptions, featured acts, schedules, city/country and booking links.
-- MALRO contains only events entered by participating organisers and publishers; it is not a complete concert catalogue.
+- Gigmate's documented public SQL query returned HTTP 400 during live checks, so this source has been removed from the active provider list until its API accepts the query again.
+- It is not counted as a working event source and currently contributes no events.
 
 ## Classical Concert Map — classical and opera
 
