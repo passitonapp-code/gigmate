@@ -1022,13 +1022,17 @@
     } else {
       events.forEach(ev => {
         const card = document.createElement("article"); card.className = "event-card"; card.dataset.source = ev.source;
-        const sourceName = ev.source === "ticketsdev" ? "Tickets.dev event catalogue" :
-          ev.source === "allevents" ? "AllEvents event catalogue" : "Gigmate community";
-        const sourceTag = ev.source === "ticketsdev"
-          ? '<a class="source-tag" href="https://tickets.dev/events-api" target="_blank" rel="noopener noreferrer">Tickets.dev ↗</a>'
-          : ev.source === "allevents"
-            ? '<a class="source-tag" href="https://developer.allevents.in/docs" target="_blank" rel="noopener noreferrer">AllEvents ↗</a>'
-            : '<span class="source-tag">' + escapeHtml(sourceName) + '</span>';
+        const sourceName = ev.sourceName || (ev.source === "ticketsdev" ? "Tickets.dev event catalogue" :
+          ev.source === "allevents" ? "AllEvents event catalogue" :
+          ev.source === "community" ? "Gigmate community" : String(ev.source || "Event source"));
+        const sourceUrl = ev.sourceInfoUrl || (ev.source === "ticketsdev" ? "https://tickets.dev/events-api" :
+          ev.source === "allevents" ? "https://allevents.in" :
+          ev.source === "bandsintown" ? "https://www.bandsintown.com" :
+          ev.source === "songkick" ? "https://www.songkick.com" : "");
+        const sourceLabel = ev.source === "allevents" ? "Data from AllEvents" : sourceName;
+        const sourceTag = sourceUrl
+          ? '<a class="source-tag" href="' + escapeHtml(sourceUrl) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(sourceLabel) + ' ↗</a>'
+          : '<span class="source-tag">' + escapeHtml(sourceName) + '</span>';
         const location = [ev.venue, ev.city, ev.region, ev.country].filter(Boolean).join(" · ");
         const dateText = ev.date ? new Date(ev.date + "T12:00:00").toLocaleDateString(undefined, { weekday:"short", day:"numeric", month:"short", year:"numeric" }) : "Date TBA";
         const link = safeUrl(ev.url);
