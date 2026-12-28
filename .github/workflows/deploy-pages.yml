@@ -36,7 +36,14 @@ jobs:
           deno check supabase/functions/search-open-events/index.ts
           deno check supabase/functions/search-nearby-specials/index.ts
       - name: Probe public event feeds
-        run: deno run --allow-net --allow-read scripts/check-event-sources.ts
+        run: deno run --allow-net --allow-read --allow-write scripts/check-event-sources.ts
+      - name: Save Headliner probe report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: headliner-probe-summary
+          path: headliner-probe-summary.json
+          if-no-files-found: ignore
       - name: Set up Pages
         uses: actions/configure-pages@v5
       - name: Upload website
