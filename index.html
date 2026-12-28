@@ -74,6 +74,10 @@
           <button type="button" class="city-chip" data-city="Sydney">Sydney</button>
           <button type="button" class="city-chip" data-city="Melbourne">Melbourne</button>
           <button type="button" class="city-chip" data-city="Brisbane">Brisbane</button>
+          <button type="button" class="city-chip" data-city="Gold Coast">Gold Coast</button>
+          <button type="button" class="city-chip" data-city="Adelaide">Adelaide</button>
+          <button type="button" class="city-chip" data-city="Cairns">Cairns</button>
+          <button type="button" class="city-chip" data-city="Darwin">Darwin</button>
           <button type="button" class="city-chip" data-city="Perth">Perth</button>
           <button type="button" class="city-chip" data-city="Auckland">Auckland</button>
           <button type="button" class="city-chip" data-city="Singapore">Singapore</button>
@@ -172,14 +176,23 @@
       </section>
 
       <section class="community-block venue-specials-block">
-        <div class="subsection-heading"><h3>Food & drink specials</h3><span class="eyebrow">OFFERS FROM VENUES</span></div>
-        <p class="muted">See actual food and drink offers only when a venue has published a special or happy-hour schedule in OpenStreetMap. Results include the time and place where available; exact menu items and prices are not always recorded.</p>
-        <div class="nearby-specials-controls">
-          <label class="field"><span>SEARCH RADIUS</span><select id="venue-radius"><option value="1500">1.5 km</option><option value="3000" selected>3 km</option><option value="5000">5 km</option><option value="10000">10 km</option></select></label>
-          <button id="use-my-location" type="button" class="button button-primary">◎ Use my location</button>
+        <div class="subsection-heading"><h3>Food & drink specials</h3><span class="eyebrow">LOCAL OFFERS · LIVE SEARCH</span></div>
+        <div class="specials-hero">
+          <div class="specials-hero-copy">
+            <span class="specials-live-label"><span></span> FIND YOUR NEXT LOCAL DEAL</span>
+            <h3>Good food.<br>Better prices.<br><em>Great nights.</em></h3>
+            <p>Search nearby happy hours, meal deals and venue specials without relying on broken map feeds.</p>
+          </div>
+          <form id="specials-search-form" class="specials-search-form">
+            <label class="field"><span>YOUR CITY OR SUBURB</span><input id="specials-location" type="search" maxlength="100" placeholder="e.g. Southport, Brisbane, Melbourne" autocomplete="postal-code"></label>
+            <div class="specials-search-actions">
+              <button type="submit" class="button button-primary">Find specials ↗</button>
+              <button id="use-my-location" type="button" class="button button-quiet">◎ Use my location</button>
+            </div>
+          </form>
         </div>
-        <p id="venue-specials-message" class="form-message" role="status">Choose “Use my location” to find published food and drink specials, including their scheduled days and times where recorded. Your coordinates are used for this search and are not saved by Gigmate.</p>
-        <div id="venue-specials" class="venue-specials-grid"></div>
+        <p id="venue-specials-message" class="specials-message" role="status">Enter a suburb or city to open live searches for food and drink offers. Gigmate only labels a deal as confirmed when a venue or trusted source actually publishes it.</p>
+        <div id="venue-specials" class="venue-specials-grid"><div class="specials-start">Search your area to find current specials, happy hours and cheap eats.</div></div>
       </section>
 
       <section class="community-block">
