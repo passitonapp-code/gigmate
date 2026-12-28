@@ -294,4 +294,6 @@ assert(edgeCode.includes("classicRockActs") && edgeCode.includes("catalogueScann
 assert(specialsCode.includes("https://happyhouralmanac.com/api") && specialsCode.includes('verification !== "official"'),
   "Happy Hour Almanac source-verified offers integration is missing");
 console.log("Frontend checks passed: one global provider, no Melbourne/local-only gig feeds, no Overpass request, specials search wired.");
-console.log("Smoke tests completed: live event search, multi-page Rock and Classic Rock genre filtering, official Brisbane/Melbourne specials, mobile app navigation, pagination and frontend checks passed.");
+console.log(ticketsDevRateLimited
+  ? "Smoke tests completed: official Brisbane/Melbourne venue specials and mobile app navigation passed; live event genre/pagination tests were skipped because the Tickets.dev daily limit is exhausted."
+  : "Smoke tests completed: live event search, multi-page Rock and Classic Rock genre filtering, official Brisbane/Melbourne specials, mobile app navigation, pagination and frontend checks passed.");
