@@ -433,6 +433,7 @@
           ).join("");
           const address = venue.address || (venue.distanceKm + " km away");
           const website = safeUrl(venue.website);
+          const menuUrl = safeUrl(venue.menuUrl);
           const mapUrl = safeUrl(venue.mapUrl);
           const searchUrl = safeUrl(venue.searchUrl);
           card.innerHTML =
@@ -445,6 +446,7 @@
             '<p class="special-source-note">Offer details are limited to what the venue has published in OpenStreetMap. Exact menu items or prices may not be recorded.</p>' +
             '<div class="community-event-footer">' +
               (mapUrl ? '<a class="text-link" href="' + escapeHtml(mapUrl) + '" target="_blank" rel="noopener noreferrer">View place ↗</a>' : '') +
+              (menuUrl ? '<a class="text-link" href="' + escapeHtml(menuUrl) + '" target="_blank" rel="noopener noreferrer">Published menu ↗</a>' : '') +
               (website ? '<a class="text-link" href="' + escapeHtml(website) + '" target="_blank" rel="noopener noreferrer">Venue website ↗</a>' : '') +
               (searchUrl ? '<a class="text-link" href="' + escapeHtml(searchUrl) + '" target="_blank" rel="noopener noreferrer">Check current menu ↗</a>' : '') +
             '</div>';
