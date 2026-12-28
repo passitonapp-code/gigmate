@@ -6,7 +6,7 @@ const corsHeaders = {
 
 type GigmateEvent = {
   id: string;
-  source: "malro" | "lml" | "stung" | "commusic" | "classical";
+  source: "malro" | "lml" | "commusic" | "classical";
   title: string;
   artist?: string;
   genre?: string;
@@ -164,11 +164,15 @@ async function fetchJson(url: URL, timeoutMs = 15000, cacheTtlMs = 300000): Prom
 
 function normaliseMalro(row: any, startDate: string, endDate: string): GigmateEvent | null {
   const calendar = parseJsonField(row.calendar);
-  const occurrence = Array.isArray(calendar) ? calendar.find((item: any) => {
-    const date = String(item?.start || "").slice(0, 10);
-    return date >= startDate && date <= endDate;
-  }) : null;
+  const occurrence = row.calendar_start
+    ? { start: row.calendar_start, adult_fee: row.calendar_adult_fee }
+    : (Array.isArray(calendar) ? calendar.find((item: any) => {
+      const date = String(item?.start || "").slice(0, 10);
+      return date >= startDate && date <= endDate;
+    }) : null);
   if (!occurrence) return null;
+  const date = safeIsoDate(occurrence.start);
+  if (!date || date < startDate || date > endDate) return null;
   const featured = parseJsonField(row.featuring);
   const artist = Array.isArray(featured)
     ? featured.map((person: any) => [person.firstname, person.lastname].filter(Boolean).join(" ")).filter(Boolean).join(", ")
@@ -180,13 +184,13 @@ function normaliseMalro(row: any, startDate: string, endDate: string): GigmateEv
   const url = Array.isArray(booking) ? booking.find((item: any) => item.type === "url")?.data : "";
   const type = parseJsonField(row.type);
   return {
-    id: "malro-" + row.id, source: "malro",
-    title: desc?.title || artist || "Cultural event",
+    id: "malro-" + row.id + "-" + date, source: "malro",
+    title: desc?.title || artist || "Live music event",
     artist: artist || undefined,
     genre: listText(type) || undefined,
     venue: row.street || undefined, city: row.city || undefined, country: row.country || undefined,
-    date: String(occurrence.start).slice(0, 10),
-    time: String(occurrence.start).slice(11, 16) || undefined,
+    date,
+    time: String(occurrence.start).includes("T") ? String(occurrence.start).slice(11, 16) : undefined,
     price: occurrence.adult_fee === 0 ? "Free" : (occurrence.adult_fee != null ? row.currency + " " + occurrence.adult_fee : ""),
     url: desc?.url || url || "https://malro.org/",
     description: desc?.content || desc?.detail || "",
@@ -195,93 +199,35 @@ function normaliseMalro(row: any, startDate: string, endDate: string): GigmateEv
 }
 async function searchMalro(query: string, location: string, startDate: string, endDate: string): Promise<GigmateEvent[]> {
   const endExclusive = addDays(endDate, 1);
-  const escaped = query.replace(/'/g, "''").replace(/[%_]/g, " ");
-  const searchClause = escaped
-    ? " AND (LOWER(city) LIKE '%" + escaped.toLowerCase() + "%' OR LOWER(street) LIKE '%" + escaped.toLowerCase() + "%' OR LOWER(featuring) LIKE '%" + escaped.toLowerCase() + "%' OR LOWER(description) LIKE '%" + escaped.toLowerCase() + "%' OR LOWER(type) LIKE '%" + escaped.toLowerCase() + "%')"
+  const safeLike = (value: string) => value.replace(/'/g, "''").replace(/[%_]/g, " ");
+  const escapedQuery = safeLike(query).toLowerCase();
+  const searchClause = escapedQuery
+    ? " AND (LOWER(CAST(events.city AS TEXT)) LIKE '%" + escapedQuery + "%' OR LOWER(CAST(events.street AS TEXT)) LIKE '%" + escapedQuery + "%' OR LOWER(CAST(events.featuring AS TEXT)) LIKE '%" + escapedQuery + "%' OR LOWER(CAST(events.description AS TEXT)) LIKE '%" + escapedQuery + "%' OR LOWER(CAST(events.type AS TEXT)) LIKE '%" + escapedQuery + "%')"
     : "";
-  const locationTerms = normalText(location).trim() === "anywhere" ? [] : normalText(location).split(/[,\s]+/).filter(Boolean);
+  const locationTerms = normalText(location).trim() === "anywhere" ? [] : normalText(location).split(/[,\\s]+/).filter(Boolean);
   const locationClause = locationTerms.map(term => {
-    const safeTerm = term.replace(/'/g, "''").replace(/[%_]/g, " ");
-    return "(LOWER(COALESCE(city,'')) LIKE '%" + safeTerm + "%' OR LOWER(COALESCE(street,'')) LIKE '%" + safeTerm + "%' OR LOWER(COALESCE(country,'')) LIKE '%" + safeTerm + "%' OR LOWER(COALESCE(description,'')) LIKE '%" + safeTerm + "%')";
+    const safeTerm = safeLike(term);
+    return "(LOWER(COALESCE(events.city,'')) LIKE '%" + safeTerm + "%' OR LOWER(COALESCE(events.street,'')) LIKE '%" + safeTerm + "%' OR LOWER(COALESCE(events.country,'')) LIKE '%" + safeTerm + "%')";
   }).map(clause => " AND " + clause).join("");
-  const sql = "SELECT id,status,updated_at,city,country,street,type,featuring,description,currency,calendar,booking_medium,image_url FROM events WHERE status='published' AND EXISTS (SELECT 1 FROM json_each(events.calendar) AS item WHERE json_extract(item.value,'$.start') >= '" + startDate + "T00:00' AND json_extract(item.value,'$.start') < '" + endExclusive + "T00:00')" + searchClause + locationClause + " ORDER BY updated_at DESC LIMIT 150";
+  const musicTypes = [
+    "concert", "opera", "classical", "lyrical_singing", "songs+varieties", "world_music",
+    "hard_rock", "electro", "hip_hop", "country", "reggae", "gospel", "metal", "blues",
+    "rock", "funk", "jazz", "soul", "folk", "punk", "rap", "rnb", "pop", "musical_comedy"
+  ];
+  const musicClause = musicTypes.map(type =>
+    "LOWER(CAST(events.type AS TEXT)) LIKE '%" + safeLike(type) + "%'"
+  ).join(" OR ");
+  const sql = "SELECT events.id,events.status,events.updated_at,events.city,events.country,events.street,events.type,events.featuring,events.description,events.currency,events.booking_medium,events.image_url,calendar.start AS calendar_start,calendar.adult_fee AS calendar_adult_fee FROM calendar INNER JOIN events USING(id) WHERE events.status='published' AND calendar.start >= '" + startDate + "T00:00' AND calendar.start < '" + endExclusive + "T00:00' AND (" + musicClause + ")" + searchClause + locationClause + " ORDER BY calendar.start ASC LIMIT 150";
   const url = new URL("https://malro.org/sql/query");
   url.searchParams.set("format", "json");
   url.searchParams.set("query", sql);
-  const body = await fetchJson(url);
+  const body = await fetchJson(url, 15000, 600000);
   const rows = extractEvents(body);
   return rows.map((row: any) => normaliseMalro(row, startDate, endDate))
     .filter((event: GigmateEvent | null): event is GigmateEvent => !!event &&
       eventMatchesQuery(event, query) && eventMatchesLocation(event, location));
 }
 
-function normaliseStung(item: any): GigmateEvent | null {
-  const rawDate = item.start_utc || item.start_at || item.start_date || item.starts_at || item.date || item.event_date;
-  const date = safeIsoDate(rawDate);
-  if (!date) return null;
-  const venueObject = item.venue && typeof item.venue === "object" ? item.venue : {};
-  const artists = item.artists || item.lineup || item.performers || item.artist;
-  const artist = listText(artists);
-  const genres = item.genres || item.genre || item.tags;
-  const slug = item.slug || item.id;
-  const url = item.ticket_url || item.event_url || item.url || (slug ? "https://stungevents.com/event/" + encodeURIComponent(String(slug)) : "");
-  const category = normalText(item.category || item.event_type || "");
-  if (category && !["concert", "concerts", "music", "music event", "festival", "festivals"].some(v => category.includes(v))) return null;
-  return {
-    id: "stung-" + String(slug || [item.title, date, item.city].join("-")),
-    source: "stung",
-    title: item.title || item.name || item.event_name || "Live music event",
-    artist: artist || undefined,
-    genre: listText(genres) || undefined,
-    venue: item.venue_name || venueObject.name || item.venue || undefined,
-    city: item.city || venueObject.city || undefined,
-    region: item.region || item.state || undefined,
-    country: item.country || venueObject.country || undefined,
-    date,
-    time: String(rawDate).includes("T") ? String(rawDate).slice(11, 16) : (item.local_time || item.time || undefined),
-    price: item.price_text || item.price || undefined,
-    url,
-    description: item.description || item.summary || ""
-  };
-}
-async function searchStung(query: string, location: string, genre: string, startDate: string, endDate: string, diagnostic: Record<string, unknown> = {}): Promise<GigmateEvent[]> {
-  const eventsUrl = new URL("https://api.stungevents.com/events");
-  eventsUrl.searchParams.set("category", "concerts");
-  eventsUrl.searchParams.set("from", startDate);
-  eventsUrl.searchParams.set("to", endDate);
-  eventsUrl.searchParams.set("limit", "100");
-  eventsUrl.searchParams.set("offset", "0");
-  if (location && normalText(location) !== "anywhere") {
-    const parts = location.split(",").map((v: string) => v.trim());
-    const city = parts[0];
-    const code = parts.length === 1 ? countryCodeFor(city) : countryCodeFor(parts[parts.length - 1]);
-    if (code && parts.length === 1) eventsUrl.searchParams.set("country", code);
-    else {
-      eventsUrl.searchParams.set("city", city);
-      if (code) eventsUrl.searchParams.set("country", code);
-    }
-  }
-  const urls = [eventsUrl];
-  if (query) {
-    const searchUrl = new URL("https://api.stungevents.com/search");
-    searchUrl.searchParams.set("q", query);
-    urls.push(searchUrl);
-  }
-  const payloads = await Promise.all(urls.map(url => fetchJson(url)));
-  const rows = payloads.flatMap(extractEvents);
-  const uniqueRows = new Map<string, any>();
-  rows.forEach((item: any, index: number) => uniqueRows.set(String(item.slug || item.id || [item.title, item.start_utc, item.city, index].join("|")), item));
-  const raw = [...uniqueRows.values()];
-  const normalised = raw.map(normaliseStung).filter((event: GigmateEvent | null): event is GigmateEvent => !!event);
-  const matched = normalised.filter(event => eventInRange(event, startDate, endDate) &&
-    eventMatchesQuery(event, query) && eventMatchesGenre(event, genre) && eventMatchesLocation(event, location));
-  diagnostic.rawCount = raw.length;
-  diagnostic.normalisedCount = normalised.length;
-  diagnostic.matchedCount = matched.length;
-  diagnostic.sampleFields = raw[0] ? Object.keys(raw[0]).slice(0, 18) : [];
-  diagnostic.requestedCity = location;
-  return matched;
-}
 function normaliseCommusic(item: any): GigmateEvent | null {
   const venue = item.venue && typeof item.venue === "object" ? item.venue : {};
   const rawDate = item.start_at || item.startAt || item.starts_at || item.start_date || item.date_start || item.start_datetime || item.startDateTime || item.start_utc || item.event_start || item.event_start_at || item.event_date || item.date || item.datetime || item.start;
@@ -306,34 +252,29 @@ function normaliseCommusic(item: any): GigmateEvent | null {
   };
 }
 async function searchCommusic(query: string, location: string, genre: string, startDate: string, endDate: string, diagnostic: Record<string, unknown> = {}): Promise<GigmateEvent[]> {
-  const pages = location && normalText(location) !== "anywhere" ? 3 : 2;
-  const urls: URL[] = [];
-  for (let page = 0; page < pages; page++) {
-    const url = new URL("https://commusicenter.com/api/v1/events");
-    url.searchParams.set("limit", "50");
-    url.searchParams.set("offset", String(page * 50));
-    if (location && normalText(location) !== "anywhere") {
-      const parts = location.split(",").map((v: string) => v.trim());
-      const first = parts[0];
-      if (!countryCodeFor(first)) url.searchParams.set("city", first);
-    }
-    urls.push(url);
+  const url = new URL("https://commusicenter.com/api/v1/events");
+  url.searchParams.set("limit", "50");
+  url.searchParams.set("offset", "0");
+  if (location && normalText(location) !== "anywhere") {
+    const parts = location.split(",").map((v: string) => v.trim());
+    const city = parts[0];
+    if (!countryCodeFor(city)) url.searchParams.set("city", city);
+    else if (parts.length > 1) url.searchParams.set("country", countryCodeFor(parts[parts.length - 1]));
   }
-  const payloads = await Promise.all(urls.map(url => fetchJson(url)));
-  const rows = payloads.flatMap(extractEvents);
+  const payload = await fetchJson(url, 15000, 600000);
+  const raw = extractEvents(payload);
   const seen = new Map<string, any>();
-  rows.forEach((item: any, index: number) => seen.set(String(item.id || item.slug || [item.title, item.start_at || item.date, item.city, index].join("|")), item));
-  const raw = [...seen.values()];
-  const normalised = raw.map(normaliseCommusic).filter((event: GigmateEvent | null): event is GigmateEvent => !!event);
+  raw.forEach((item: any, index: number) => seen.set(String(item.id || item.slug || [item.title, item.start_at || item.date, item.city, index].join("|")), item));
+  const normalised = [...seen.values()].map(normaliseCommusic).filter((event: GigmateEvent | null): event is GigmateEvent => !!event);
   const matched = normalised.filter(event => eventInRange(event, startDate, endDate) &&
     eventMatchesQuery(event, query) && eventMatchesGenre(event, genre) && eventMatchesLocation(event, location));
   diagnostic.rawCount = raw.length;
   diagnostic.normalisedCount = normalised.length;
   diagnostic.matchedCount = matched.length;
-  diagnostic.sampleFields = raw[0] ? Object.keys(raw[0]).slice(0, 18) : [];
   diagnostic.requestedCity = location;
   return matched;
 }
+
 function isClassicalGenre(genre: string): boolean {
   return /classical|opera|orchestral|orchestra|chamber|choral|symphony|keyboard/i.test(genre);
 }
@@ -484,7 +425,6 @@ Deno.serve(async (request: Request) => {
     const providerDiagnostics: Record<string, unknown>[] = [];
     const providers = [
       { name: "MALRO", run: (detail: Record<string, unknown>) => searchMalro(query, location, startDate, endDate) },
-      { name: "StungEvents", run: (detail: Record<string, unknown>) => searchStung(query, location, genre, startDate, endDate, detail) },
       { name: "Commusic Center", run: (detail: Record<string, unknown>) => searchCommusic(query, location, genre, startDate, endDate, detail) },
       { name: "Classical Concert Map", run: (detail: Record<string, unknown>) => searchClassicalMap(genre, location, startDate, endDate) },
       ...(shouldSearchLml(location) ? [{ name: "Live Music Locator", run: (detail: Record<string, unknown>) => searchLml(query, location, genre, startDate, endDate) }] : [])
@@ -513,7 +453,6 @@ Deno.serve(async (request: Request) => {
       errors,
       providerDiagnostics,
       sources: [
-        { id: "stung", name: "StungEvents", attribution: "Event data courtesy of StungEvents", url: "https://stungevents.com/" },
         { id: "commusic", name: "Commusic Center", attribution: "Music event data courtesy of Commusic Center", url: "https://commusicenter.com/data" },
         { id: "classical", name: "Classical Concert Map", attribution: "Concert listings courtesy of Classical Concert Map", url: "https://classicalconcertmap.com/" },
         { id: "malro", name: "MALRO", attribution: "Open cultural event data", url: "https://malro.org/" },
