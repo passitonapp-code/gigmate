@@ -64,15 +64,22 @@ Gigmate merges public event listings from multiple sources. Search results are f
 - The structured JSON feed contains shows from venues' own calendars, which can be fewer than Headliner's full website embed. Headliner requires visible credit and a link on each event; Gigmate links to the Headliner event page.
 - The provider refreshes feeds every few hours. It is a regional supplement, not a universal worldwide concert database.
 
-## Optional international integration — Ticketmaster Discovery API
+## OpenWeb Ninja — optional international event search
 
-- Developer portal: https://developer.ticketmaster.com/products-and-docs/apis/discovery-api/
-- Endpoint: `GET https://app.ticketmaster.com/discovery/v2/events.json`
-- Requires a Ticketmaster developer API key stored as the Supabase Edge Function secret `TICKETMASTER_API_KEY`.
-- Gigmate's integration supports music events and city/country searches. The provider documents a default allowance of 5,000 requests per day.
-- A key is not currently configured in Gigmate. The app reports this to the user because it is the broad international source needed for genuinely global searches. The developer portal documents a default quota of 5,000 API calls per day and 5 requests per second. Do not put the key in website JavaScript or a public GitHub file.
+- API: https://www.openwebninja.com/api/real-time-events-search
+- Endpoint: `GET https://api.openwebninja.com/realtime-events-data/search-events`
+- Authentication: API key sent in the `x-api-key` request header. Store it only as the Supabase Edge Function secret `OPENWEBNINJA_API_KEY`; never put it in browser JavaScript or GitHub.
+- Gigmate builds an event-style search query from the selected artist/keyword, genre, location and date range, then enforces the selected dates and filters locally.
+- This API reads Google's Events feature. Since August 2026 the Google Events carousel is capped at 10 cards per query, has no pagination, and does not render in every country. Search wording also affects whether Google returns the carousel. It is therefore a supplementary search source, not a complete worldwide gig catalogue.
+- Current published pricing: Free Basic is US$0 with 50 requests per month and a hard limit; Pro is US$25/month for 10,000 requests, with metered overage. Prices and limits can change. The free tier is suitable for testing, not high-volume public use.
+- The API provider's terms permit commercial use of API data subject to the scope of its rights, but also make the app operator responsible for complying with the original source's terms and third-party rights. Review the terms before monetising or redistributing event content.
+- The API requires an OpenWeb Ninja account and key. This is a separate provider and is not a Ticketmaster integration.
 
-SeatGeek is also retained as an optional integration but is not required for the no-key feeds.
+## Ticketmaster / SeatGeek
+
+- Neither provider is enabled in Gigmate's active event-search configuration.
+- Ticketmaster is not a setup requirement. Do not create a Ticketmaster developer account or add a `TICKETMASTER_API_KEY` for this project.
+- SeatGeek is not enabled because it needs separate credentials and is not a suitable worldwide catalogue.
 
 ## Nearby food and drink offers — OpenStreetMap
 
