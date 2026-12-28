@@ -427,7 +427,8 @@ function isLikelyMusicPerformance(event: GigmateEvent, query: string): boolean {
 }
 
 function normaliseOneTicket(item: any, requestedLocation: string): GigmateEvent | null {
-  const rawDate = item.start || item.startAt || item.date || item.startsAt || "";
+  const rawDate = item.start_at || item.startAt || item.start || item.starts_at || item.startsAt ||
+    item.start_datetime || item.startDate || item.starts_on || item.event_date || item.date || item.datetime || "";
   const date = safeIsoDate(rawDate);
   if (!date) return null;
   const venue = item.venue && typeof item.venue === "object" ? item.venue : {};
@@ -563,6 +564,56 @@ async function searchBrisbaneCouncil(query: string, location: string, startDate:
   diagnostic.pagesRequested = pagesRequested;
   diagnostic.dataset = "Brisbane City Council Music Events (CC BY 4.0)";
   diagnostic.note = "Paginated in 100-record pages; music workshops/classes excluded";
+  return matched;
+}
+
+async function searchBrisbaneCouncilCalendar(
+  query: string,
+  location: string,
+  startDate: string,
+  endDate: string,
+  diagnostic: Record<string, unknown> = {}
+): Promise<GigmateEvent[]> {
+  const loc = normalText(location).trim();
+  if (!/brisbane|queensland|australia/.test(loc)) {
+    diagnostic.skipped = "Brisbane City Council regional calendar";
+    diagnostic.rawCount = 0;
+    diagnostic.matchedCount = 0;
+    return [];
+  }
+
+  // The dedicated music-only catalogue can have an empty future date window.
+  // The full Council calendar is updated daily and includes concerts, bands,
+  // festivals and live performances alongside other activities. Keep only
+  // genuine performance listings after normalising the event records.
+  const rows: any[] = [];
+  let pagesRequested = 0;
+  for (let page = 0; page < 20; page++) {
+    const url = new URL("https://data.brisbane.qld.gov.au/api/explore/v2.1/catalog/datasets/brisbane-city-council-events/records");
+    url.searchParams.set("limit", "100");
+    url.searchParams.set("offset", String(page * 100));
+    url.searchParams.set("order_by", "start_datetime");
+    const payload = await fetchJson(url, 18000, 86400000);
+    const pageRows = extractEvents(payload);
+    rows.push(...pageRows);
+    pagesRequested++;
+    if (pageRows.length < 100) break;
+  }
+
+  const normalised = rows.map(normaliseBrisbaneCouncil)
+    .filter((event: GigmateEvent | null): event is GigmateEvent => !!event);
+  const matched = normalised.filter(event =>
+    eventInRange(event, startDate, endDate) &&
+    eventMatchesQuery(event, query) &&
+    eventMatchesLocation(event, location) &&
+    isLikelyMusicPerformance(event, query)
+  );
+  diagnostic.rawCount = rows.length;
+  diagnostic.normalisedCount = normalised.length;
+  diagnostic.matchedCount = matched.length;
+  diagnostic.pagesRequested = pagesRequested;
+  diagnostic.dataset = "Brisbane City Council Events (CC BY 4.0)";
+  diagnostic.note = "Full regional calendar; non-music activities excluded";
   return matched;
 }
 
@@ -745,7 +796,8 @@ Deno.serve(async (request: Request) => {
       }] : []),
       { name: "MALRO", run: (detail: Record<string, unknown>) => searchMalro(query, location, startDate, endDate, detail) },
       { name: "One Ticket", run: (detail: Record<string, unknown>) => searchOneTicket(query, location, startDate, endDate, detail) },
-      { name: "Brisbane City Council", run: (detail: Record<string, unknown>) => searchBrisbaneCouncil(query, location, startDate, endDate, detail) },
+      { name: "Brisbane City Council music", run: (detail: Record<string, unknown>) => searchBrisbaneCouncil(query, location, startDate, endDate, detail) },
+      { name: "Brisbane City Council full calendar", run: (detail: Record<string, unknown>) => searchBrisbaneCouncilCalendar(query, location, startDate, endDate, detail) },
       { name: "Classical Concert Map", run: (detail: Record<string, unknown>) => searchClassicalMap(genre, location, startDate, endDate) },
       ...(shouldSearchLml(location) ? [{ name: "Live Music Locator", run: (detail: Record<string, unknown>) => searchLml(query, location, genre, startDate, endDate < addDays(startDate, 179) ? endDate : addDays(startDate, 179)) }] : [])
     ];
