@@ -439,7 +439,7 @@ assert(css.includes(".specials-hero") && css.includes(".actual-special-card"),
 assert(html.includes('class="mobile-tabbar"'), "Mobile app tab bar is missing");
 assert(app.includes('document.querySelectorAll(".main-nav a, .mobile-tabbar a")'),
   "Mobile app tab bar does not track the active page");
-assert(worker.includes("gigmate-shell-v15"), "Service worker cache was not refreshed");
+assert(worker.includes("gigmate-shell-v16"), "Service worker cache was not refreshed");
 assert(edgeCode.includes("classicRockActs") && edgeCode.includes("catalogueScanned"),
   "Multi-page rock genre matching is missing");
 assert(edgeCode.includes('const apiQuery = userQuery || scopedLocation || genre || "concert"'),
