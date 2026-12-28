@@ -13,7 +13,7 @@ The live search flow is:
 5. Save matching music results into `gigmate_event_catalogue` using the provider event ID. Matching saved searches use Gigmate's database for 12 hours, then the next search refreshes the results from the free catalogue.
 6. The raw provider query pages are also shared in `gigmate_public_feed_cache` for 12 hours, so visitors making the same new search reuse the same result page.
 
-This is a growing on-demand catalogue. It is not a full bulk import of every event in the world. The first search for a band may need a provider lookup; later matching searches use Gigmate's database.
+This is a growing on-demand catalogue. It is not a full bulk import of every event in the world. The first search for a band may need a provider lookup; matching saved searches use Gigmate's database for 12 hours, then refresh from the free catalogue.
 
 ## Tickets.dev — current source and cost
 
