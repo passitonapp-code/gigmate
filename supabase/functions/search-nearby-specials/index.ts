@@ -245,6 +245,14 @@ Deno.serve(async (request: Request) => {
       coverageNote: "Only venues with an actual mapped special or happy-hour schedule are returned. OSM commonly stores the type of offer and its days/times, but many records do not include exact menu items or prices. Confirm details with the venue."
     });
   } catch (error) {
-    return json({ error: String((error as Error)?.message || error) }, 502);
+    // Upstream map providers can be rate-limited. Return a structured service
+    // response so the browser can display the real reason and local fallbacks.
+    return json({
+      venues: [],
+      specialsCount: 0,
+      error: String((error as Error)?.message || error),
+      retryable: true,
+      attribution: "© OpenStreetMap contributors"
+    });
   }
 });
