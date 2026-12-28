@@ -1024,12 +1024,15 @@
         const card = document.createElement("article"); card.className = "event-card"; card.dataset.source = ev.source;
         const sourceName = ev.sourceName || (ev.source === "ticketsdev" ? "Tickets.dev event catalogue" :
           ev.source === "allevents" ? "AllEvents event catalogue" :
+          ev.source === "jambase" ? "JamBase concert catalogue" :
           ev.source === "community" ? "Gigmate community" : String(ev.source || "Event source"));
         const sourceUrl = ev.sourceInfoUrl || (ev.source === "ticketsdev" ? "https://tickets.dev/events-api" :
           ev.source === "allevents" ? "https://allevents.in" :
+          ev.source === "jambase" ? "https://www.jambase.com" :
           ev.source === "bandsintown" ? "https://www.bandsintown.com" :
           ev.source === "songkick" ? "https://www.songkick.com" : "");
-        const sourceLabel = ev.source === "allevents" ? "Data from AllEvents" : sourceName;
+        const sourceLabel = ev.source === "allevents" ? "Data from AllEvents" :
+          ev.source === "jambase" ? "Data from JamBase" : sourceName;
         const sourceTag = sourceUrl
           ? '<a class="source-tag" href="' + escapeHtml(sourceUrl) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(sourceLabel) + ' ↗</a>'
           : '<span class="source-tag">' + escapeHtml(sourceName) + '</span>';
