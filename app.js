@@ -481,7 +481,7 @@
     if (!supabase) return;
     const { start, end } = currentSearchDates(), query = $("search-query").value.trim(), locationName = $("search-location").value.trim() || "anywhere", genreName = $("search-genre").value.trim();
     if (end < start) return notify("The end date must be on or after the start date.");
-    $("result-summary").textContent = "Searching free event feeds and community listings…";
+    $("result-summary").textContent = "Searching event listings and community gigs…";
     $("results").innerHTML = '<div class="empty-state"><h3>Looking for good noise…</h3><p>Searching the selected sources.</p></div>';
     const openPromise = supabase.functions.invoke("search-open-events", { body: { query, location: locationName, genre: genreName, startDate: start, endDate: end } });
     let community = [];
