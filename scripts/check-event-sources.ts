@@ -278,6 +278,24 @@ for (const [label, endpoint] of [
   }
 }
 
+console.log("\n=== Musick RapidAPI gateway probe (no credentials) ===");
+try {
+  const response = await fetch("https://tsn.p.rapidapi.com/v1/gigs?city=Melbourne&limit=1", {
+    headers: {
+      "Accept": "application/json",
+      "X-RapidAPI-Host": "tsn.p.rapidapi.com",
+      "User-Agent": "Gigmate/1.0"
+    },
+    signal: AbortSignal.timeout(15000)
+  });
+  const body = await response.text();
+  console.log("Musick RapidAPI gateway: HTTP " + response.status +
+    "; content-type=" + String(response.headers.get("content-type") || "") +
+    "; body=" + body.slice(0, 600));
+} catch (error) {
+  console.log("Musick RapidAPI gateway ERROR: " + String(error));
+}
+
 console.log("\n=== Headliner 60-day music catalogue test ===");
 const headlinerEnd = new Date(Date.now() + 59 * 86400000).toISOString().slice(0, 10);
 for (const city of ["brisbane", "melbourne", "sydney", "perth", "auckland"]) {
