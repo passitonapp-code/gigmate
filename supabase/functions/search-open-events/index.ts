@@ -640,9 +640,9 @@ async function searchCentralEventCatalogue(
     const result = await response.json();
     const events = Array.isArray(result.events) ? result.events : [];
     const total = Number(result.total || 0);
-    const oldestSeenAt = Date.parse(String(result.oldestSeenAt || ""));
-    const catalogueFresh = Number.isFinite(oldestSeenAt) &&
-      Date.now() - oldestSeenAt < 12 * 60 * 60 * 1000;
+    const newestSeenAt = Date.parse(String(result.newestSeenAt || ""));
+    const catalogueFresh = Number.isFinite(newestSeenAt) &&
+      Date.now() - newestSeenAt < 12 * 60 * 60 * 1000;
     // Use saved records while they are fresh. Once older than 12 hours, refresh
     // from the free catalogue so newly announced/cancelled events can be reflected.
     if (events.length === 0 || !catalogueFresh) return null;
@@ -655,7 +655,7 @@ async function searchCentralEventCatalogue(
         total,
         page,
         pageSize: 100,
-        oldestSeenAt: new Date(oldestSeenAt).toISOString(),
+        newestSeenAt: new Date(newestSeenAt).toISOString(),
         providers: [...new Set(events.map((event: any) => String(event?.source || "")))].filter(Boolean)
       }],
       pagination: {
