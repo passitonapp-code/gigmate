@@ -664,9 +664,12 @@
     const result = Array.isArray(data) ? data[0] : data;
     const link = location.origin + location.pathname + "?invite_event=" + encodeURIComponent(eventId) + "#invite-event-panel";
     const shareText = "Gigmate event invitation\n\nOpen this link:\n" + link + "\n\nThen sign in and enter this event password:\n" + result.code + "\n\nKeep the link and password private.";
-    try { await navigator.clipboard.writeText(link); } catch (_) {}
+    let linkCopied = false;
+    try { await navigator.clipboard.writeText(link); linkCopied = true; } catch (_) {}
     window.prompt("Your event password is shown below. Send BOTH the invitation link and this password to your guests. The password is not embedded in the link.", shareText);
-    notify("New invitation created. Link copied; the password is displayed for you to share.");
+    notify(linkCopied
+      ? "Invitation created. The link is copied and the password is displayed for you to share."
+      : "Invitation created. Copy the link and password from the open dialog and send both to your guests.");
   }
   async function runSearch() {
     if (!supabase) return;
