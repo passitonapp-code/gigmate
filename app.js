@@ -317,7 +317,7 @@
     if (!root || !supabase) return;
     const columns = "id,owner_id,title,artist,genre,event_type,venue,city,region,country,event_date,start_time,price_text,ticket_url,description,visibility";
     const { data, error } = await supabase.from("gigmate_events").select(columns)
-      .eq("status", "published").gte("event_date", todayISO())
+      .eq("status", "published").eq("visibility", "public").gte("event_date", todayISO())
       .order("event_date", { ascending: true }).limit(100);
     if (error) {
       $("community-events-message").textContent = "Community events could not be loaded: " + error.message;
@@ -467,13 +467,32 @@
       budget: $("ad-budget").value.trim() || null,
       message: $("ad-message").value.trim() || null
     };
-    setMessage("advertiser-form-message","Sending your enquiry…");
-    const { error } = await supabase.from("gigmate_ad_enquiries").insert(payload);
-    if (error) return setMessage("advertiser-form-message","Could not send enquiry: " + error.message,"error");
+    const subject = "Gigmate advertising enquiry — " + payload.business_name;
+    const body = [
+      "New Gigmate advertising enquiry",
+      "",
+      "Business: " + payload.business_name,
+      "Contact email: " + payload.contact_email,
+      "Website: " + (payload.website_url || "Not supplied"),
+      "Placement: " + payload.placement,
+      "Monthly budget: " + (payload.budget || "Not supplied"),
+      "",
+      "Campaign details:",
+      payload.message || "Not supplied"
+    ].join("\\n");
+    const composeUrl = "https://mail.google.com/mail/?view=cm&fs=1&to=passitonapp%40gmail.com&su=" +
+      encodeURIComponent(subject) + "&body=" + encodeURIComponent(body);
+    // Open Gmail directly from the form-submit gesture. Visitors do not need
+    // a Gigmate account; they press Send in Gmail to deliver the message.
+    const emailWindow = window.open(composeUrl, "_blank", "noopener,noreferrer");
+    if (!emailWindow) window.location.href = composeUrl;
+    setMessage("advertiser-form-message","A Gmail draft addressed to passitonapp@gmail.com has been opened. Press Send in Gmail to deliver it.","success");
+    if (session && supabase) {
+      const { error } = await supabase.from("gigmate_ad_enquiries").insert(payload);
+      if (!error && session.user.id === GIGMATE_OWNER_ID) loadAdvertiserInbox();
+      if (error) setMessage("advertiser-form-message","Gmail draft opened. The private inbox copy could not be saved: " + error.message,"error");
+    }
     $("advertiser-form").reset();
-    setMessage("advertiser-form-message","Thanks — your advertising enquiry has been received. We'll follow up using the email you supplied.","success");
-    notify("Advertising enquiry sent.");
-    if (session?.user?.id === GIGMATE_OWNER_ID) loadAdvertiserInbox();
   }
 
   async function toggleFollow(userId, isFollowing) {
@@ -687,7 +706,7 @@
     return String(value || "");
   }
 
-  async function searchCommusicBrowser(query, locationName, genreName, start, end) {
+  async function searchCommusicBrowser(query, locationName, genreName, start, end, globalFallback = false) {
     const normalLocation = String(locationName || "anywhere").trim();
     const isAnywhere = !normalLocation || normalLocation.toLowerCase() === "anywhere";
     const parts = normalLocation.split(",").map(part => part.trim()).filter(Boolean);
@@ -697,7 +716,7 @@
     // Commusic is a browser-accessible, CORS-enabled, no-key global event feed.
     // It has no artist parameter, so artist matching is performed on the cached
     // global event pages in the browser.
-    const pageCount = city ? (query ? 5 : 3) : (query ? 10 : 6);
+    const pageCount = city ? (query ? 8 : 6) : (query ? 14 : 10);
     const cacheKey = "gigmate_commusic_v2_" + (city || "global") + "_" + pageCount;
     let raw = [];
     try {
@@ -736,7 +755,10 @@
       const cityName = item.city || item.city_name || venue.city || place.city || item.suburb || "";
       const requestedCountry = parts.length > 1 ? parts[parts.length - 1] : "";
       const countryName = item.country || item.country_name || venue.country || place.country || requestedCountry;
-      const venueName = venue.name || item.venue_name || (typeof item.venue === "string" ? item.venue : "");
+      const venueName = [
+        venue.name || item.venue_name || (typeof item.venue === "string" ? item.venue : ""),
+        venue.address || place.address || item.location || item.address
+      ].filter(Boolean).join(" · ");
       const time = item.start_time || item.time || (String(rawDate).includes("T") ? String(rawDate).slice(11, 16) : "");
       return {
         id: "commusic-" + String(item.id || item.slug || [item.title || item.name, date, cityName, index].join("-")),
@@ -767,6 +789,13 @@
       if (!matchesLocationFilter(event, locationName)) return false;
       return true;
     });
+    if (!events.length && city && !globalFallback) {
+      // A provider city filter can omit listings that are still present in its
+      // global feed. Retry globally, then apply Gigmate's location matcher.
+      const global = await searchCommusicBrowser(query, "anywhere", genreName, start, end, true);
+      const recovered = global.events.filter(event => matchesLocationFilter(event, locationName));
+      return { events: recovered, rawCount: global.rawCount, pages: global.pages, usedGlobalFallback: true };
+    }
     return { events, rawCount: raw.length, pages: pageCount };
   }
 
@@ -783,7 +812,7 @@
     let community = [];
     let communityError = null;
     const dbPromise = supabase.from("gigmate_events").select("id,title,artist,genre,event_type,venue,city,region,country,event_date,start_time,price_text,ticket_url,description,visibility")
-      .eq("status", "published").gte("event_date", start).lte("event_date", end).order("event_date", { ascending: true }).limit(100);
+      .eq("status", "published").eq("visibility", "public").gte("event_date", start).lte("event_date", end).order("event_date", { ascending: true }).limit(100);
     const [openResult, dbResult, commusicResult] = await Promise.all([openPromise, dbPromise, commusicPromise]);
     if (dbResult.error) communityError = dbResult.error.message; else community = dbResult.data || [];
     const q = query.toLowerCase();
