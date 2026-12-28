@@ -1,0 +1,13 @@
+{
+  "name": "Gigmate — Live Music Discovery",
+  "short_name": "Gigmate",
+  "description": "Discover live music and share gigs with your people.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f1e9",
+  "theme_color": "#111318",
+  "icons": [
+    { "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
