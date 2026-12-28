@@ -155,6 +155,10 @@ async function invokeGigmate(query: string, location: string, page = 1, genre = 
   catch { throw new Error("Gigmate event function returned non-JSON HTTP " + response.status + ": " + body.slice(0, 500)); }
   assert(response.ok, "Gigmate event function returned HTTP " + response.status);
   assert(Array.isArray(payload.events), "Gigmate response is missing events[]");
+  if (payload.rateLimited || payload.pagination?.quotaLimited) {
+    ticketsDevRateLimited = true;
+    console.log("Gigmate search returned cached/partial results because today's Tickets.dev free daily allowance is exhausted.");
+  }
   if ((payload.setupRequired || []).includes("TICKETS_DEV_API_KEY")) {
     console.log("Gigmate live endpoint: key is NOT configured in Supabase yet.");
     return payload;
@@ -201,15 +205,29 @@ for (const location of ["Gold Coast", "Brisbane", "Sydney", "Anywhere"]) {
 console.log("\nRock genre search check");
 if (!ticketsDevRateLimited) {
   const rockWorld = await invokeGigmate("", "Anywhere", 1, "Rock");
-  if (!ticketsDevRateLimited) {
+  if (rockWorld.pagination?.quotaLimited) {
+    assert(Number(rockWorld.pagination.catalogueScanned) >= 100,
+      "Quota-limited global Rock search did not preserve the cached first page");
+    console.log("Global Rock search returned a labelled partial scan: " +
+      String(rockWorld.pagination.catalogueScanned) + " of " +
+      String(rockWorld.pagination.catalogueTotal) + " catalogue events checked.");
+  } else if (!ticketsDevRateLimited) {
     assert(rockWorld.pagination?.mode === "genre-filtered", "Worldwide genre search did not use multi-page genre filtering");
+    assert(Number(rockWorld.pagination?.catalogueScanned || 0) > 100,
+      "Worldwide Rock search only scanned the first 100 events without a quota warning");
     console.log("Worldwide Rock genre search · " + rockWorld.events.length + " matches · scanned " +
       String(rockWorld.pagination?.catalogueScanned) + " of " + String(rockWorld.pagination?.catalogueTotal) + " catalogue events.");
   }
 }
 if (!ticketsDevRateLimited) {
   const rockBrisbane = await invokeGigmate("", "Brisbane", 1, "Rock");
-  if (!ticketsDevRateLimited) {
+  if (rockBrisbane.pagination?.quotaLimited) {
+    assert(Number(rockBrisbane.pagination.catalogueScanned) >= 100,
+      "Quota-limited Brisbane Rock search did not preserve the cached first page");
+    console.log("Brisbane Rock search returned a labelled partial scan: " +
+      String(rockBrisbane.pagination.catalogueScanned) + " of " +
+      String(rockBrisbane.pagination.catalogueTotal) + " catalogue events checked.");
+  } else if (!ticketsDevRateLimited) {
     assert(rockBrisbane.pagination?.mode === "genre-filtered", "Brisbane Rock search did not use multi-page genre filtering");
     assert(Number(rockBrisbane.pagination?.catalogueScanned || 0) > 100,
       "Brisbane Rock search only scanned the first 100 catalogue events");
@@ -219,7 +237,13 @@ if (!ticketsDevRateLimited) {
 }
 if (!ticketsDevRateLimited) {
   const classicRockBrisbane = await invokeGigmate("", "Brisbane", 1, "Classic Rock");
-  if (!ticketsDevRateLimited) {
+  if (classicRockBrisbane.pagination?.quotaLimited) {
+    assert(Number(classicRockBrisbane.pagination.catalogueScanned) >= 100,
+      "Quota-limited Brisbane Classic Rock search did not preserve the cached first page");
+    console.log("Brisbane Classic Rock search returned a labelled partial scan: " +
+      String(classicRockBrisbane.pagination.catalogueScanned) + " of " +
+      String(classicRockBrisbane.pagination.catalogueTotal) + " catalogue events checked.");
+  } else if (!ticketsDevRateLimited) {
     assert(classicRockBrisbane.pagination?.mode === "genre-filtered", "Classic Rock search did not use multi-page genre filtering");
     assert(Number(classicRockBrisbane.pagination?.catalogueScanned || 0) > 100,
       "Classic Rock search only scanned the first 100 catalogue events");
@@ -228,7 +252,7 @@ if (!ticketsDevRateLimited) {
   }
 }
 if (ticketsDevRateLimited) {
-  console.log("Skipped remaining live genre checks because the free daily catalogue allowance is exhausted.");
+  console.log("Skipped live genre checks beyond the cached partial pages because the free daily catalogue allowance is exhausted.");
 }
 
 console.log("\nPagination checks");
@@ -244,7 +268,7 @@ if (!ticketsDevRateLimited) {
       const pageOneIds = new Set(worldPage1.events.map((event: any) => event.id));
       assert(!worldPage2.events.some((event: any) => pageOneIds.has(event.id)),
         "Worldwide page 2 repeated an event from page 1");
-      console.log("Pagination passed: two distinct live pages returned, with date-window filtering applied.");
+      console.log("Pagination passed: two distinct live pages returned, with date filtering applied.");
     }
   }
 } else {
