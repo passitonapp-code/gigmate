@@ -405,15 +405,23 @@ async function searchMalro(query: string, location: string, startDate: string, e
 }
 
 function isLikelyMusicPerformance(event: GigmateEvent, query: string): boolean {
+  const genreText = normalText(event.genre);
+  // Generic data labels such as "Music" are not evidence that an event is a gig.
+  const specificGenre = /^(music|live music|event|events)$/i.test(genreText) ? "" : event.genre;
   const text = normalText([
-    event.title, event.artist, event.genre, event.description, event.venue
+    event.title, event.artist, specificGenre, event.description, event.venue
   ].join(" "));
-  // Do not mistake music classes, workshops or hobby activities for gigs.
-  if (/\b(workshop|masterclass|lesson|lessons|training|course|class|classes|storytime|story time|baby rhyme|babies|baby|toddler|infants?|first 5 forever|cheeky monkey|rhymes?|weaving|painting|paint and sip|craft|retreat|yoga|volunteer|walking tour|museum tour|guided tour|talk|panel|lecture|book launch|heritage stories)\b/i.test(text)) {
+
+  // Exclude classes, children's activities, talks and audiovisual screenings.
+  if (/\b(workshop|masterclass|lesson|lessons|training|course|class|classes|storytime|story time|baby rhyme|babies|baby|toddler|infants?|first 5 forever|cheeky monkey|kids? groups?|rhymes?|weaving|painting|paint and sip|craft|retreat|yoga|volunteer|walking tour|museum tour|guided tour|talk|panel|lecture|book launch|heritage stories|planetarium|skydome|astronomy|screening|film|movie|cinema|immersive experience|projection|exhibition|sound and light show)\b/i.test(text)) {
     return false;
   }
-  const performanceTerms = /\b(music|concert|gig|band|festival|live|dj|tour|tribute|singer|songwriter|orchestra|symphony|opera|jazz|rock|metal|punk|hip.?hop|rap|blues|classical|pop|electronic|techno|house|drum.?and.?bass|country|folk|reggae|choir|ensemble|performance|musician|vocalist)\b/i;
-  return performanceTerms.test(text) || (!!query && eventMatchesQuery(event, query));
+
+  // For a specific artist search, a verified artist/title match is sufficient.
+  if (query && eventMatchesQuery(event, query)) return true;
+
+  const performanceTerms = /\b(concert|gig|live music|live performance|band|festival|dj set|tour|tribute|singer|songwriter|orchestra|symphony|opera|jazz|rock|metal|punk|hip.?hop|rap|blues|classical|electronic|techno|house|drum.?and.?bass|country|folk|reggae|choir|ensemble|musician|vocalist)\b/i;
+  return performanceTerms.test(text);
 }
 
 function normaliseOneTicket(item: any, requestedLocation: string): GigmateEvent | null {
