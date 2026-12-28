@@ -60,13 +60,21 @@ Gigmate merges public event listings from multiple sources. Search results are f
 - This is a Victorian gig guide, not a worldwide source. Its covered regions include Melbourne, Geelong/Bellarine, Goldfields, Great Ocean Road, High Country, Murray, Grampians, Gippsland, Phillip Island, Daylesford/Macedon Ranges, Mornington Peninsula and Yarra Valley/Dandenong Ranges.
 - Gigmate includes the feed in Anywhere searches for the events it publishes; this does not mean LML covers the world.
 
+## Headliner — venue-calendar music feeds
+
+- Feed documentation: https://headliner.guide/melbourne/feeds
+- The JSON feed is free to use without an API key and supports city, date, music type and genre filters.
+- Gigmate queries the regional feed for supported cities including Brisbane, Melbourne, Sydney, Perth, Auckland, London, Dublin, Oslo, Berlin, Amsterdam, Prague, Hamburg, Toronto, Montreal, Vancouver, Brussels, Stockholm, Munich, Vienna, Atlanta, Paris and selected other listed cities.
+- The structured JSON feed contains shows from venues' own calendars, which can be fewer than Headliner's full website embed. Headliner requires visible credit and a link on each event; Gigmate links to the Headliner event page.
+- The provider refreshes feeds every few hours. It is a regional supplement, not a universal worldwide concert database.
+
 ## Optional international integration — Ticketmaster Discovery API
 
 - Developer portal: https://developer.ticketmaster.com/products-and-docs/apis/discovery-api/
 - Endpoint: `GET https://app.ticketmaster.com/discovery/v2/events.json`
 - Requires a Ticketmaster developer API key stored as the Supabase Edge Function secret `TICKETMASTER_API_KEY`.
 - Gigmate's integration supports music events and city/country searches. The provider documents a default allowance of 5,000 requests per day.
-- A key is not currently configured in Gigmate. The app reports this to the signed-in owner. Do not put the key in website JavaScript or a public GitHub file.
+- A key is not currently configured in Gigmate. The app reports this to the user because it is the broad international source needed for genuinely global searches. The developer portal documents a default quota of 5,000 API calls per day and 5 requests per second. Do not put the key in website JavaScript or a public GitHub file.
 
 SeatGeek is also retained as an optional integration but is not required for the no-key feeds.
 
