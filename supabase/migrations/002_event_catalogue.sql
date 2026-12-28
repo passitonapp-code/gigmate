@@ -45,6 +45,9 @@ create index if not exists gigmate_event_catalogue_dedupe_idx
   on public.gigmate_event_catalogue (dedupe_key);
 create index if not exists gigmate_event_catalogue_provider_date_idx
   on public.gigmate_event_catalogue (provider, event_date);
+create index if not exists gigmate_event_catalogue_artist_date_idx
+  on public.gigmate_event_catalogue (artist, event_date)
+  where is_music and status = 'active';
 create index if not exists gigmate_event_catalogue_title_trgm_idx
   on public.gigmate_event_catalogue using gin (lower(title) extensions.gin_trgm_ops);
 create index if not exists gigmate_event_catalogue_artist_trgm_idx
@@ -93,14 +96,18 @@ create table if not exists public.gigmate_event_sync_state (
   updated_cursor text,
   changes_since bigint,
   last_changes_sync_at timestamptz,
-  sync_lock_until timestamptz
+  sync_lock_until timestamptz,
+  initial_total_pages integer,
+  initial_checkpoint_at timestamptz
 );
 
 alter table public.gigmate_event_sync_state
   add column if not exists updated_cursor text,
   add column if not exists changes_since bigint,
   add column if not exists last_changes_sync_at timestamptz,
-  add column if not exists sync_lock_until timestamptz;
+  add column if not exists sync_lock_until timestamptz,
+  add column if not exists initial_total_pages integer,
+  add column if not exists initial_checkpoint_at timestamptz;
 
 alter table public.gigmate_event_catalogue enable row level security;
 alter table public.gigmate_event_sync_state enable row level security;
@@ -174,7 +181,7 @@ ranked as (
     row_number() over (
       partition by m.dedupe_key
       order by
-        case m.provider when 'allevents' then 1 when 'bandsintown' then 2 when 'songkick' then 3 else 10 end,
+        case m.provider when 'jambase' then 1 when 'bandsintown' then 2 when 'songkick' then 3 when 'allevents' then 4 else 10 end,
         m.provider_updated_at desc nulls last,
         m.updated_at desc
     ) as duplicate_rank
@@ -193,7 +200,7 @@ select jsonb_build_object(
   'ready', coalesce((
     select bool_or(initial_sync_complete)
     from public.gigmate_event_sync_state
-    where provider = 'allevents'
+    where provider in ('allevents', 'jambase', 'bandsintown', 'songkick')
   ), false),
   'total', (select count(*) from deduped),
   'events', coalesce((
