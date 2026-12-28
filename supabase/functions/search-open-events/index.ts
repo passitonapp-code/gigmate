@@ -753,8 +753,8 @@ async function searchHeadliner(
 
 async function searchBrisbaneCouncil(query: string, location: string, startDate: string, endDate: string, diagnostic: Record<string, unknown> = {}): Promise<GigmateEvent[]> {
   const loc = normalText(location).trim();
-  if (loc !== "anywhere" && !/brisbane|queensland|australia/.test(loc)) {
-    diagnostic.skipped = "Brisbane-only music dataset";
+  if (!/brisbane/.test(loc)) {
+    diagnostic.skipped = "Brisbane-only music dataset is not used for Anywhere, Australia or other locations";
     diagnostic.rawCount = 0;
     diagnostic.matchedCount = 0;
     return [];
@@ -803,8 +803,8 @@ async function searchBrisbaneCouncilCalendar(
   diagnostic: Record<string, unknown> = {}
 ): Promise<GigmateEvent[]> {
   const loc = normalText(location).trim();
-  if (!/brisbane|queensland|australia/.test(loc)) {
-    diagnostic.skipped = "Brisbane City Council regional calendar";
+  if (!/brisbane/.test(loc)) {
+    diagnostic.skipped = "Brisbane City Council calendar is only used for Brisbane searches";
     diagnostic.rawCount = 0;
     diagnostic.matchedCount = 0;
     return [];
