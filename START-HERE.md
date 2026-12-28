@@ -56,27 +56,33 @@ Public visitors can read published public events. Event owners can manage their 
 
 ## Part C — Event search and the central event catalogue
 
-The central event catalogue and search layer are already deployed in Supabase. You do not need to create these database tables manually.
+Gigmate already has its event-search key saved in Supabase. The current setup uses the free Tickets.dev event catalogue; no JamBase contact, paid JamBase plan, AllEvents Enterprise plan or paid Tickets.dev capture plan is needed.
 
-- search-open-events handles Discover searches.
-- ingest-jambase-catalogue is the JamBase concert/festival importer. It is deployed but disabled until Gigmate has written commercial approval and a production API key.
-- ingest-event-catalogue is the AllEvents batch importer. It is waiting for an approved Enterprise key.
-- gigmate_event_catalogue is the shared database that will hold approved provider feeds.
-- The app searches this central catalogue after an approved provider completes its initial import. Until then, it keeps the existing temporary fallback.
+The search works like this:
 
-The new catalogue is not populated yet. There is no active JamBase or AllEvents key/licence in this project. Do not buy a JamBase plan or AllEvents Enterprise plan yet. JamBase's terms restrict competing concert/event data services, which may apply to Gigmate. Get written permission for this exact app before activating the connector.
+1. Gigmate searches its own Supabase event database first.
+2. When matching saved gigs exist, it returns those results without another provider lookup.
+3. When no matching gigs have been saved yet, Gigmate searches Tickets.dev's free `GET /v1/events` catalogue.
+4. Matching results are saved into Gigmate's central event table.
+5. Later searches for those saved events can use Gigmate's database.
 
-Read EVENT-CATALOGUE-SETUP.md before activating any provider. It explains the licence questions, provider limitations, API keys, Vault and scheduled import.
+The raw provider search pages are also shared between visitors in a 12-hour cache. The first search for an unseen band may need an external catalogue lookup; subsequent matching searches should use saved results.
 
-The existing Tickets.dev fallback previously hit a 2,500-event-record daily limit. Keep its TICKETS_DEV_API_KEY in Supabase until a licensed central feed has completed its first sync and searches work across several cities. It is not the final one-million-user data source.
+The existing Supabase Edge Function secret is `TICKETS_DEV_API_KEY`. Keep it in **Supabase → Edge Functions → Secrets** only. Never place it in the website files or GitHub.
+
+Important: Gigmate calls only the free event-catalogue endpoint. It does not call Tickets.dev's paid `/v1/capture` endpoints, which retrieve live ticket listings and prices.
+
+Read EVENT-CATALOGUE-SETUP.md for the exact search flow and SQL checks.
 
 ## Part C1 — Search test
 
 1. Open the live Gigmate website: https://passitonapp-code.github.io/gigmate/
-2. Search for a band name and choose a city such as Melbourne, Sydney, London or Singapore.
-3. Try Anywhere and a date range within the next year.
-4. Until the new provider import is completed, results still come from the temporary fallback; they do not prove full city or artist coverage.
-5. After an approved provider completes its initial import, check sync status and catalogue counts in EVENT-CATALOGUE-SETUP.md before judging coverage.
+2. Search for a well-known band and choose a city, or leave Location as Anywhere.
+3. Repeat the same search.
+4. Open Supabase SQL Editor and run the queries in EVENT-CATALOGUE-SETUP.md to check saved rows.
+5. Search a different band not previously searched, then repeat that search to check that Gigmate stored the new results.
+
+A database miss is expected for a band Gigmate has never searched. That miss is what triggers the free provider lookup and starts adding matching events to Gigmate's own catalogue.
 
 ## Part D — Configure account confirmation links
 
@@ -139,17 +145,15 @@ The website should now show your email in the header. You can edit your display 
 
 1. Scroll to What's happening?
 2. Enter a band/artist, venue or event name in Search.
-3. Leave Location as Anywhere to search the synced global catalogue, or enter a city/country to narrow results.
+3. Leave Location as Anywhere to search globally, or enter a city/country to narrow results.
 4. Enter a genre such as Rock, Metal, Punk, Indie, Electronic, Techno, Drum & Bass, Hip-Hop, Jazz or Country.
 5. Choose the date range and click Search gigs.
 
-The target architecture combines several approved event feeds into one indexed Gigmate catalogue. JamBase is the strongest music-specific candidate because its event records include performers, line-ups and genres. AllEvents may add broader event listings, but its published schema has no dedicated artist field. Other services such as Bandsintown can be added after they approve platform access.
+Gigmate checks its own saved event database first. For searches not yet represented in that database, it checks the free Tickets.dev event catalogue and saves matching music results for future searches. Repeated matching searches can then use Gigmate's database instead of calling the provider again.
 
-Once initial imports finish, visitor searches are served from Gigmate's database rather than calling each provider for every visitor. This separates upstream API quota from visitor traffic.
+The external catalogue covers events indexed from supported ticket marketplaces. It is useful for many ticketed tours and larger shows, but it is not a complete directory of every gig. Small pub/bar gigs, free shows and independent artists who do not use those marketplaces may be missing. Use Gigmate Host submissions to add those local events.
 
-No source guarantees literally every gig. Smaller pub shows and independent artists may need direct venue/promoter feeds and public Gigmate Host submissions. One million registered users also requires load testing and database scaling; the provider architecture alone is not a capacity guarantee.
-
-Read EVENT-CATALOGUE-SETUP.md before activating or paying for a provider. JamBase's commercial terms need written clearance for Gigmate's event-discovery use.
+Gigmate does not use JamBase, does not require provider emails or partnership approval, and does not call paid Tickets.dev ticket-capture endpoints.
 
 ## Part H — Create and manage your own event
 
@@ -225,7 +229,9 @@ The dashboard deployment is separate from GitHub. Paste the new GitHub source in
 
 ## What is free and what might cost money?
 
-There is no JamBase or Ticketmaster dependency and the included open event sources do not need paid API keys. GitHub Pages is used for static website hosting. Supabase has its own plan and resource limits; charges may apply if your project exceeds its chosen plan's allowances. Check your current Supabase plan before launching to the public.
+Gigmate's current event search uses Tickets.dev's free `GET /v1/events` event-catalogue endpoint. The code does not call the paid ticket-capture endpoints. The event catalogue still has request-rate/daily limits, so Gigmate uses a shared cache and stores matching events in Supabase to reduce repeat reads.
+
+There is no JamBase dependency, no JamBase paid plan, no provider approval email and no AllEvents Enterprise feed in the current setup. GitHub Pages hosts the static website. Supabase has its own plan and resource limits; charges may apply if your project exceeds its chosen plan's allowances. Check your Supabase plan before launching publicly.
 
 ## Before announcing Gigmate publicly
 
