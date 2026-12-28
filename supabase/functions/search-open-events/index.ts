@@ -297,8 +297,10 @@ Deno.serve(async (request: Request) => {
     // a text query. If the visitor entered an artist and a city, combine both
     // into the same global query so city results are retrieved before local
     // filtering. City, genre and date filters are still applied locally.
-    const apiQuery = [userQuery, location.toLowerCase() !== "anywhere" ? location : "", genre]
-      .filter(Boolean).join(" ").trim();
+    const scopedLocation = location.toLowerCase() !== "anywhere" ? location : "";
+    const queryParts = [userQuery, scopedLocation, genre].filter(Boolean);
+    if (!userQuery && scopedLocation && !genre) queryParts.push("concert");
+    const apiQuery = queryParts.join(" ").trim() || "concert";
     const diagnostic: Record<string, unknown> = {};
     try {
       const catalogueEvents = await searchGlobalCatalogue(apiQuery, startDate, endDate, apiKey, diagnostic);
