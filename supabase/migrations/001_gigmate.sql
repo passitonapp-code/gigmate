@@ -110,8 +110,8 @@ create policy "Owners and accepted invitees read private details" on public.gigm
     exists (select 1 from public.gigmate_events e where e.id = event_id and e.owner_id = auth.uid())
     or exists (
       select 1 from public.gigmate_invite_access access
-      where access.event_id = event_id and access.user_id = auth.uid()
-        and exists (select 1 from public.gigmate_events e where e.id = event_id and e.visibility = 'invite_only' and e.status = 'published')
+      where access.event_id = gigmate_private_details.event_id and access.user_id = auth.uid()
+        and exists (select 1 from public.gigmate_events e where e.id = gigmate_private_details.event_id and e.visibility = 'invite_only' and e.status = 'published')
     )
   );
 drop policy if exists "Only event owners create private details" on public.gigmate_private_details;
