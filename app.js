@@ -23,7 +23,12 @@
       drumbass: ["drumbass", "dnb"], dnb: ["drumbass", "dnb"],
       hiphop: ["hiphop", "rap"], rap: ["rap", "hiphop"],
       rb: ["rb", "rnb", "rhythmandblues", "soul"], rnb: ["rb", "rnb", "rhythmandblues", "soul"],
-      indie: ["indie", "alternative"], alternative: ["alternative", "indie"]
+      indie: ["indie", "alternative"], alternative: ["alternative", "indie"],
+      classical: ["classical", "orchestral", "opera", "chamber", "choral", "keyboard", "symphony"],
+      orchestra: ["orchestra", "orchestral", "symphony", "classical"],
+      orchestral: ["orchestral", "orchestra", "symphony", "classical"],
+      chamber: ["chamber", "classical"], opera: ["opera", "classical"],
+      choral: ["choral", "choir", "classical"]
     };
     const haystack = [event.genre, event.title, event.artist, event.description].join(" ").toLowerCase().replace(/[^a-z0-9]/g, "");
     return (aliases[key] || [key]).some(term => haystack.includes(term));
@@ -79,6 +84,13 @@
   }
   function bindUi() {
     $("search-form").addEventListener("submit", (e) => { e.preventDefault(); runSearch(); });
+    document.querySelectorAll(".city-chip").forEach(button => {
+      button.addEventListener("click", () => {
+        $("search-location").value = button.dataset.city || "anywhere";
+        $("discover").scrollIntoView({ behavior: "smooth", block: "start" });
+        runSearch();
+      });
+    });
     $("auth-form").addEventListener("submit", handleAuth);
     $("auth-mode-btn").addEventListener("click", () => {
       isSignup = !isSignup; $("auth-title").textContent = isSignup ? "Create your account" : "Welcome to Gigmate";
@@ -243,7 +255,7 @@
     if (!events.length) { root.innerHTML = '<div class="empty-state"><span class="empty-icon">✳</span><h3>No matching listings came back.</h3><p>Try another artist, city or date range. The free feeds do not contain every event.</p></div>'; return; }
     events.forEach(ev => {
       const card = document.createElement("article"); card.className = "event-card"; card.dataset.source = ev.source;
-      const sourceName = ev.source === "malro" ? "MALRO open data" : ev.source === "lml" ? "Live Music Locator" : "Gigmate community";
+      const sourceName = ev.source === "stung" ? "StungEvents" : ev.source === "commusic" ? "Commusic Center" : ev.source === "classical" ? "Classical Concert Map" : ev.source === "malro" ? "MALRO open data" : ev.source === "lml" ? "Live Music Locator" : "Gigmate community";
       const location = [ev.venue, ev.city, ev.region, ev.country].filter(Boolean).join(" · ");
       const dateText = ev.date ? new Date(ev.date + "T12:00:00").toLocaleDateString(undefined, { weekday:"short", day:"numeric", month:"short", year:"numeric" }) : "Date TBA";
       const link = safeUrl(ev.url);
