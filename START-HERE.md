@@ -260,45 +260,29 @@ This project is a working foundation, but complete these checks first:
 - Review current data provider terms and keep required attribution.
 
 
-## Enable major-band and international tour searches
 
-Gigmate includes a Ticketmaster Discovery API integration for artist, band, city and date searches. Ticketmaster documents public developer access with a default quota of 5,000 requests per day; a developer API key is required. Its developer pages do not publish a monthly API subscription price, but confirm the current terms and any commercial requirements before relying on the service.
+## Current event search
 
-1. Create a developer account at https://developer.ticketmaster.com/.
-2. In the developer portal, open your default application and copy its **Consumer Key** (this is the API key).
-3. Open the Supabase project's [Edge Function Secrets](https://supabase.com/dashboard/project/zwkwvvgjuqqtsvztsthm/functions/secrets) page.
-4. Add a secret with **Key** `TICKETMASTER_API_KEY` and **Value** set to the Consumer Key you copied, then press **Save**.
-5. Do not put the key in `supabase-config.js`, `app.js`, GitHub, or a message. It must remain in Supabase's server-side secrets.
+Gigmate now defaults to a six-month date range. Its no-key event sources include Commusic Center (up to 500 records per search, with a global fallback if a city filter returns no matching event), One Ticket public listings and the Brisbane City Council music-events dataset, plus MALRO, Classical Concert Map for classical searches, Live Music Locator for Victorian listings, and Gigmate member-created events.
 
-Supabase makes a newly saved secret available to deployed Edge Functions without redeploying. After saving it, return to Gigmate and search an artist such as Metallica, Coldplay or Foo Fighters, set a city (or Anywhere), and choose the date range.
+Ticketmaster and SeatGeek are optional and are not required. Do not create accounts or add keys for those services to use the current no-key feeds.
 
-The integration searches Ticketmaster for music listings and merges those results with Gigmate's other sources. Coverage depends on the markets and events in Ticketmaster's catalogue; it does not guarantee every tour date or every venue.
+Brisbane City Council's music dataset is Brisbane-only and updated daily. One Ticket only covers public events published through its own platform. The feeds still do not guarantee every gig in every country. Check the feed-by-feed counts under Discover after each search.
 
+## Invite-only event passwords
 
-**Important before monetising:** Ticketmaster's general API terms restrict deriving revenue from the API or its content except where separately permitted. Do not add paid placements, sponsorships or ad monetisation linked to Ticketmaster-sourced content until the relevant permission or commercial/affiliate arrangement is confirmed. The terms also require visitor-data and advertising disclosures in the privacy policy or page footer.
+The host uses **Generate invitation** from Host an event. Gigmate displays the password and copies the event link separately. The host must send both to the guest. The link does not contain the password.
 
+Guests must sign in, open the link and enter the password on the invitation page. Only after the password is accepted does Gigmate unlock that event for the guest account. The host can continue to see and manage their own event.
 
-## Optional major-artist search provider: SeatGeek
+## Nearby venue specials
 
-Gigmate now supports SeatGeek as an alternative to Ticketmaster. It is strongest in the US and Canada, with less complete international coverage, so it cannot guarantee every major tour worldwide.
+Open Community and press **Use my location**. Allow location access and choose the search radius. Gigmate searches OpenStreetMap for nearby pubs, bars, restaurants and cafes. Happy-hour times appear only where the venue's OpenStreetMap record has a `happy_hours` tag. Many venues have no mapped offer; Gigmate marks those as nearby venues and links to a search for current offers rather than inventing a deal.
 
-1. Create an account at https://developer.seatgeek.com/.
-2. Create an application and obtain its `client_id` (do not put the client secret in the website).
-3. Open https://supabase.com/dashboard/project/zwkwvvgjuqqtsvztsthm/functions/secrets
-4. Add **Key** `SEATGEEK_CLIENT_ID` and **Value** your SeatGeek client ID.
-5. Save, then refresh Gigmate.
+## Advertising
 
-The SeatGeek API documentation describes the API as free and open, but its current terms reserve the right to limit access or charge fees. The reviewed docs do not publish a fixed daily quota. SeatGeek also requires attribution and its terms may restrict how data is used. Do not assume unlimited requests or monetisation rights. The app caches provider responses to reduce repeated calls.
+The banner's **Advertise here** link opens an email addressed to `passitonapp@gmail.com`. Businesses can also use the advertising enquiry form in Community; enquiries are stored in the private owner inbox. The app does not yet take ad payments or automatically schedule paid creatives. To change the banner contact address, edit the `mailto:` link in `index.html`.
 
-Ticketmaster remains optional. Gigmate can operate its other feeds without either provider, but broad major-artist coverage requires an authorised event-data source.
+## Location permission and privacy
 
-
-## Current event search and provider access
-
-Gigmate no longer depends on Ticketmaster or SeatGeek. Both integrations are optional: skip the Ticketmaster and SeatGeek key instructions below unless those providers actually approve your developer accounts.
-
-The no-key search currently uses Commusic Center's public, paginated global event API, MALRO, Classical Concert Map for classical searches, Live Music Locator for Victoria, and member-created events. Commusic Center returns up to 50 records per page; Gigmate fetches additional pages for Anywhere and artist searches to avoid only searching the first 50 entries. Results still depend on the source catalogues and are not guaranteed to cover every event worldwide.
-
-**Important:** Live Music Locator's Anywhere is only its published Victorian gig guide, not the whole world. Gigmate now maps supported Victorian regional searches separately and no longer labels unlocated LML results as Melbourne.
-
-An optional Australia-only provider, Musick Live Music API, lists 100 free requests/month and an A$9.99/month plan for 10,000 requests/month. It is not configured in Gigmate; don't subscribe until you decide that Australia-only coverage and the request allowance meet your needs.
+Nearby venue search runs only after the visitor presses **Use my location**. The browser asks for permission. Gigmate sends the coordinates and selected radius to the nearby-venue Edge Function for that search; it does not store coordinates in the user's account or event records.
