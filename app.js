@@ -33,7 +33,7 @@
     const haystack = [event.genre, event.title, event.artist, event.description].join(" ").toLowerCase().replace(/[^a-z0-9]/g, "");
     return (aliases[key] || [key]).some(term => haystack.includes(term));
   }
-  let supabase = null, session = null, isSignup = false, toastTimer = null;
+  let supabase = null, session = null, isSignup = false, toastTimer = null, avatarUrl = "";
   const pendingInvite = new URLSearchParams(location.search);
 
   function notify(message) {
@@ -53,6 +53,7 @@
     $("my-events-section").classList.toggle("hidden", !session);
     if (!session) setMessage("profile-message", "Sign in to edit your profile.");
     if (session) { loadProfile(); loadMyEvents(); }
+    loadCommunity();
   }
   function currentSearchDates() {
     const start = $("search-start").value || todayISO();
@@ -71,6 +72,7 @@
     bindUi();
     const { data } = await supabase.auth.getSession();
     session = data.session; setAuthUi();
+    loadCommunity();
     supabase.auth.onAuthStateChange((_event, nextSession) => {
       session = nextSession; setAuthUi();
       if (session) setTimeout(() => redeemInviteFromUrl(), 0);
@@ -100,6 +102,8 @@
     });
     $("logout-btn").addEventListener("click", async () => { await supabase.auth.signOut(); notify("You have signed out."); });
     $("profile-form").addEventListener("submit", saveProfile);
+    $("profile-avatar-file").addEventListener("change", handleAvatarUpload);
+    $("community-search-form").addEventListener("submit", (e) => { e.preventDefault(); loadCommunity(); });
     $("event-form").addEventListener("submit", saveEvent);
     $("cancel-edit-btn").addEventListener("click", resetEventForm);
   }
@@ -120,17 +124,94 @@
   }
   async function loadProfile() {
     if (!session) return;
-    const { data, error } = await supabase.from("gigmate_profiles").select("display_name,bio").eq("id", session.user.id).maybeSingle();
-    if (error) { setMessage("profile-message", "Profile table not ready. Run the SQL migration.", "error"); return; }
-    $("profile-name").value = data?.display_name || "";
-    $("profile-bio").value = data?.bio || "";
-    setMessage("profile-message", "Profile ready.", "success");
+    let { data, error } = await supabase.from("gigmate_profiles").select("display_name,bio,avatar_url").eq("id", session.user.id).maybeSingle();
+    if (error) { setMessage("profile-message", "Could not load your profile: " + error.message, "error"); return; }
+    if (!data) {
+      const suggestedName = (session.user.email || "Gigmate member").split("@")[0].slice(0, 40);
+      const created = await supabase.from("gigmate_profiles").upsert({ id: session.user.id, display_name: suggestedName }).select("display_name,bio,avatar_url").single();
+      if (created.error) { setMessage("profile-message", created.error.message, "error"); return; }
+      data = created.data;
+    }
+    $("profile-name").value = data.display_name || "";
+    $("profile-bio").value = data.bio || "";
+    avatarUrl = data.avatar_url || "";
+    const preview = $("profile-avatar-preview");
+    if (avatarUrl) { preview.src = avatarUrl; preview.classList.add("has-image"); }
+    else { preview.removeAttribute("src"); preview.classList.remove("has-image"); }
+    setMessage("profile-message", "Profile ready. Add a photo and save your changes.", "success");
+  }
+  async function handleAvatarUpload(e) {
+    const file = e.target.files?.[0];
+    if (!file || !session) return;
+    if (!["image/jpeg","image/png","image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024) {
+      e.target.value = "";
+      return setMessage("profile-message", "Choose a JPG, PNG or WebP image smaller than 5 MB.", "error");
+    }
+    setMessage("profile-message", "Uploading your profile picture…");
+    const extension = file.type === "image/jpeg" ? "jpg" : file.type.split("/")[1];
+    const path = session.user.id + "/" + Date.now() + "." + extension;
+    const { error: uploadError } = await supabase.storage.from("gigmate-avatars").upload(path, file, { contentType: file.type, cacheControl: "3600", upsert: false });
+    if (uploadError) return setMessage("profile-message", "Photo upload failed: " + uploadError.message, "error");
+    avatarUrl = supabase.storage.from("gigmate-avatars").getPublicUrl(path).data.publicUrl;
+    const { error } = await supabase.from("gigmate_profiles").upsert({
+      id: session.user.id, display_name: $("profile-name").value.trim(), bio: $("profile-bio").value.trim(),
+      avatar_url: avatarUrl, updated_at: new Date().toISOString()
+    });
+    if (error) return setMessage("profile-message", "Photo uploaded, but profile save failed: " + error.message, "error");
+    const preview = $("profile-avatar-preview"); preview.src = avatarUrl; preview.classList.add("has-image");
+    setMessage("profile-message", "Profile picture updated.", "success");
+    loadCommunity();
   }
   async function saveProfile(e) {
     e.preventDefault(); if (!session) return setMessage("profile-message", "Sign in first.", "error");
-    const values = { id: session.user.id, display_name: $("profile-name").value.trim(), bio: $("profile-bio").value.trim(), updated_at: new Date().toISOString() };
+    const values = { id: session.user.id, display_name: $("profile-name").value.trim(), bio: $("profile-bio").value.trim(), avatar_url: avatarUrl || null, updated_at: new Date().toISOString() };
     const { error } = await supabase.from("gigmate_profiles").upsert(values);
     setMessage("profile-message", error ? error.message : "Profile saved.", error ? "error" : "success");
+    if (!error) loadCommunity();
+  }
+  async function loadCommunity() {
+    if (!supabase) return;
+    const root = $("community-people");
+    $("community-message").textContent = "Finding music people…";
+    const term = $("community-search").value.trim().replace(/[%,()]/g, " ").slice(0, 50);
+    let request = supabase.from("gigmate_profiles").select("id,display_name,bio,avatar_url").neq("display_name", "").order("display_name").limit(30);
+    if (term) request = request.ilike("display_name", "%" + term + "%");
+    if (session) request = request.neq("id", session.user.id);
+    const [{ data: people, error }, { data: following, error: followError }] = await Promise.all([
+      request,
+      session ? supabase.from("gigmate_follows").select("following_id").eq("follower_id", session.user.id) : Promise.resolve({ data: [], error: null })
+    ]);
+    if (error) { $("community-message").textContent = "Could not load members: " + error.message; return; }
+    if (followError) { $("community-message").textContent = "Could not load follows: " + followError.message; return; }
+    const followed = new Set((following || []).map(row => row.following_id));
+    root.innerHTML = "";
+    if (!people?.length) {
+      $("community-message").textContent = term ? "No members matched that name yet." : "No public profiles yet. Create your profile to be the first.";
+      return;
+    }
+    $("community-message").textContent = people.length + " music fan" + (people.length === 1 ? "" : "s") + " in the community.";
+    people.forEach(person => {
+      const card = document.createElement("article"); card.className = "community-card";
+      const avatar = person.avatar_url
+        ? '<img class="community-avatar" src="' + escapeHtml(safeUrl(person.avatar_url)) + '" alt="">'
+        : '<div class="community-avatar community-avatar-empty" aria-hidden="true">G</div>';
+      card.innerHTML = '<div class="community-card-head">' + avatar + '<div><h3>' + escapeHtml(person.display_name || "Gigmate member") + '</h3><p class="community-bio">' + escapeHtml(person.bio || "Here for the live music.") + '</p></div></div>';
+      const action = document.createElement("button"); action.type = "button";
+      action.className = "button " + (followed.has(person.id) ? "button-outline" : "button-primary") + " small";
+      action.textContent = session ? (followed.has(person.id) ? "Following ✓" : "Follow +") : "Sign in to follow";
+      action.disabled = !session;
+      action.addEventListener("click", () => toggleFollow(person.id, followed.has(person.id)));
+      card.append(action); root.append(card);
+    });
+  }
+  async function toggleFollow(userId, isFollowing) {
+    if (!session) return notify("Sign in to follow other music fans.");
+    const result = isFollowing
+      ? await supabase.from("gigmate_follows").delete().eq("follower_id", session.user.id).eq("following_id", userId)
+      : await supabase.from("gigmate_follows").insert({ follower_id: session.user.id, following_id: userId });
+    if (result.error) return notify("Could not update follow: " + result.error.message);
+    notify(isFollowing ? "You unfollowed this member." : "You're now following this member.");
+    loadCommunity();
   }
   function eventPayload() {
     return {
