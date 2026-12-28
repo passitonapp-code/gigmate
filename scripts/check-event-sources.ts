@@ -165,8 +165,8 @@ async function probeAlternativeUrl(label: string, url: string) {
       json: !!payload, rootKeys: payload && typeof payload === "object" ? Object.keys(payload) : [],
       eventCount: events.length, total: payload?.total ?? payload?.count ?? null,
       sample,
-      htmlTitle: !payload ? (body.match(/<title[^>]*>(.*?)<\\/title>/is)?.[1] || "") : "",
-      bodyPreview: !payload ? body.replace(/<script[\\s\\S]*?<\\/script>/gi, "").replace(/<style[\\s\\S]*?<\\/style>/gi, "").replace(/<[^>]+>/g, " ").replace(/\\s+/g, " ").slice(0, 700) : ""
+      htmlTitle: !payload ? (body.match(/<title[^>]*>(.*?)<\/title>/is)?.[1] || "") : "",
+      bodyPreview: !payload ? body.replace(/<script[\s\S]*?<\/script>/gi, "").replace(/<style[\s\S]*?<\/style>/gi, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 700) : ""
     };
     headlinerProbeReport.push(report);
     console.log("Alternative feed probe: " + JSON.stringify(report).slice(0, 3500));
