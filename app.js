@@ -9,9 +9,24 @@
   function matchesLocationFilter(event, locationName) {
     const location = String(locationName || "").trim().toLowerCase();
     if (!location || location === "anywhere") return true;
-    const terms = location.split(/[, ]+/).filter(Boolean);
     const haystack = [event.venue, event.city, event.region, event.country, event.description].join(" ").toLowerCase();
-    return terms.every(term => haystack.includes(term));
+    const aliases = {
+      usa: ["usa", "us", "united states", "united states of america"],
+      us: ["usa", "us", "united states", "united states of america"],
+      "united states": ["united states", "united states of america", "usa", "us"],
+      uk: ["uk", "gb", "united kingdom", "great britain"],
+      gb: ["gb", "uk", "united kingdom", "great britain"],
+      "united kingdom": ["united kingdom", "great britain", "uk", "gb"],
+      australia: ["australia", "au"], au: ["australia", "au"],
+      "new zealand": ["new zealand", "nz"], nz: ["new zealand", "nz"],
+      japan: ["japan", "jp"], jp: ["japan", "jp"],
+      singapore: ["singapore", "sg"], sg: ["singapore", "sg"],
+      canada: ["canada", "ca"], ca: ["canada", "ca"],
+      germany: ["germany", "de"], de: ["germany", "de"],
+      france: ["france", "fr"], fr: ["france", "fr"]
+    };
+    const terms = location.split(/[, ]+/).filter(Boolean);
+    return terms.every(term => (aliases[term] || [term]).some(alias => haystack.includes(alias)));
   }
   function matchesGenreFilter(event, genreName) {
     const genre = String(genreName || "").trim().toLowerCase();
@@ -69,6 +84,14 @@
     $("save-profile-btn").disabled = !session;
     $("event-form").querySelectorAll("input,select,textarea,button").forEach(el => { if (el.id !== "cancel-edit-btn") el.disabled = !session; });
     $("profile-form").querySelectorAll("input,textarea,button").forEach(el => el.disabled = !session);
+    ["venue-special-form","advertiser-form"].forEach(id => {
+      const form = $(id);
+      if (form) form.querySelectorAll("input,select,textarea,button").forEach(el => el.disabled = !session);
+    });
+    if (!session) {
+      setMessage("special-form-message", "Sign in to post a venue special.");
+      setMessage("advertiser-form-message", "Sign in to send an advertising enquiry.");
+    }
     $("my-events-section").classList.toggle("hidden", !session);
     if (!session) setMessage("profile-message", "Sign in to edit your profile.");
     if (session) {
@@ -147,6 +170,8 @@
     $("community-search-form").addEventListener("submit", (e) => { e.preventDefault(); loadCommunity(); });
     $("dm-form").addEventListener("submit", sendPrivateMessage);
     $("event-form").addEventListener("submit", saveEvent);
+    $("venue-special-form").addEventListener("submit", saveVenueSpecial);
+    $("advertiser-form").addEventListener("submit", submitAdvertiserEnquiry);
     $("cancel-edit-btn").addEventListener("click", resetEventForm);
   }
   async function handleAuth(e) {
@@ -216,6 +241,8 @@
     const root = $("community-people");
     $("community-message").textContent = "Finding music people…";
     const term = $("community-search").value.trim().replace(/[%,()]/g, " ").slice(0, 50).toLowerCase();
+    loadCommunityEvents(term);
+    loadVenueSpecials(term);
     const [peopleResult, legacyResult, ownResult, followResult] = await Promise.all([
       supabase.from("gigmate_profiles").select("id,display_name,bio,avatar_url").neq("display_name", "").order("display_name").limit(200),
       supabase.from("profiles").select("id,display_name,username,home_city,country,avatar_url,bio").order("display_name").limit(200),
@@ -287,6 +314,150 @@
       root.append(card);
     });
   }
+  async function loadCommunityEvents(term = "") {
+    const root = $("community-events");
+    if (!root || !supabase) return;
+    const columns = "id,owner_id,title,artist,genre,event_type,venue,city,region,country,event_date,start_time,price_text,ticket_url,description,visibility";
+    const { data, error } = await supabase.from("gigmate_events").select(columns)
+      .eq("status", "published").gte("event_date", todayISO())
+      .order("event_date", { ascending: true }).limit(100);
+    if (error) {
+      $("community-events-message").textContent = "Community events could not be loaded: " + error.message;
+      root.innerHTML = "";
+      return;
+    }
+    const needle = String(term || "").toLowerCase();
+    const events = (data || []).filter(ev =>
+      !needle || [ev.title, ev.artist, ev.genre, ev.venue, ev.city, ev.region, ev.country, ev.description]
+        .some(value => String(value || "").toLowerCase().includes(needle))
+    );
+    root.innerHTML = "";
+    if (!events.length) {
+      $("community-events-message").textContent = needle
+        ? "No community events matched that search."
+        : "No upcoming member-created events yet. Post your gig in Host an event and it will appear here when set to Public.";
+      return;
+    }
+    $("community-events-message").textContent = events.length + " upcoming community event" + (events.length === 1 ? "" : "s") + ".";
+    events.forEach(ev => {
+      const own = !!session && ev.owner_id === session.user.id;
+      const visibilityLabel = ev.visibility === "public" ? "Public event" : (ev.visibility === "invite_only" ? "Invite-only" : "Private · only visible to you");
+      const link = safeUrl(ev.ticket_url);
+      const card = document.createElement("article");
+      card.className = "community-event-card";
+      card.innerHTML = '<div class="event-meta"><span>' + escapeHtml(new Date(ev.event_date + "T12:00:00").toLocaleDateString(undefined,{weekday:"short",day:"numeric",month:"short",year:"numeric"}) + (ev.start_time ? " · " + String(ev.start_time).slice(0,5) : "")) + '</span><span class="source-tag">' + escapeHtml(visibilityLabel) + '</span></div>' +
+        '<h4>' + escapeHtml(ev.title) + '</h4>' +
+        (ev.artist ? '<p class="event-artist">' + escapeHtml(ev.artist) + '</p>' : '') +
+        '<p class="event-detail">' + escapeHtml([ev.venue,ev.city,ev.region,ev.country].filter(Boolean).join(" · ")) + '</p>' +
+        (ev.price_text ? '<p class="event-detail">' + escapeHtml(ev.price_text) + '</p>' : '') +
+        (ev.description ? '<p class="event-detail">' + escapeHtml(String(ev.description).slice(0,180)) + '</p>' : '') +
+        '<div class="community-event-footer">' + (link ? '<a class="text-link" href="' + escapeHtml(link) + '" target="_blank" rel="noopener noreferrer">Event details ↗</a>' : '<span class="muted small-copy">Posted by a Gigmate member</span>') +
+        (own ? '<a class="button button-quiet small" href="#create">Manage event</a>' : '') + '</div>';
+      root.append(card);
+    });
+  }
+
+  async function loadVenueSpecials(term = "") {
+    const root = $("venue-specials");
+    if (!root || !supabase) return;
+    const columns = session
+      ? "id,owner_id,venue_name,city,country,title,offer_text,details,valid_until,website_url,created_at"
+      : "id,venue_name,city,country,title,offer_text,details,valid_until,website_url,created_at";
+    const { data, error } = await supabase.from("gigmate_venue_specials").select(columns)
+      .eq("status", "published").or("valid_until.is.null,valid_until.gte." + todayISO())
+      .order("created_at", { ascending: false }).limit(100);
+    root.innerHTML = "";
+    if (error) {
+      root.innerHTML = '<p class="muted">Venue specials are temporarily unavailable: ' + escapeHtml(error.message) + '</p>';
+      return;
+    }
+    const needle = String(term || "").toLowerCase();
+    const specials = (data || []).filter(item =>
+      !needle || [item.venue_name,item.city,item.country,item.title,item.offer_text,item.details]
+        .some(value => String(value || "").toLowerCase().includes(needle))
+    );
+    if (!specials.length) {
+      root.innerHTML = '<p class="muted">' + (needle ? "No venue offers matched that search." : "No venue specials have been posted yet. Venues can add their food and drink offers below.") + '</p>';
+      return;
+    }
+    specials.forEach(item => {
+      const card = document.createElement("article");
+      card.className = "venue-special-card";
+      const website = safeUrl(item.website_url);
+      const isOwner = !!session && item.owner_id === session.user.id;
+      card.innerHTML = '<div class="special-kicker">VENUE SPECIAL</div><h4>' + escapeHtml(item.title) + '</h4><strong>' + escapeHtml(item.venue_name) + '</strong>' +
+        '<p class="event-detail">' + escapeHtml([item.city,item.country].filter(Boolean).join(" · ")) + '</p>' +
+        '<p class="special-offer">' + escapeHtml(item.offer_text) + '</p>' +
+        (item.details ? '<p class="event-detail">' + escapeHtml(item.details) + '</p>' : '') +
+        '<div class="community-event-footer">' +
+        (item.valid_until ? '<span class="event-detail">Valid until ' + escapeHtml(item.valid_until) + '</span>' : '<span class="event-detail">Check with venue for current availability</span>') +
+        (website ? '<a class="text-link" href="' + escapeHtml(website) + '" target="_blank" rel="noopener noreferrer">Venue website ↗</a>' : '') +
+        '</div>';
+      if (isOwner) {
+        const remove = document.createElement("button");
+        remove.type = "button"; remove.className = "button button-quiet small"; remove.textContent = "Remove my offer";
+        remove.addEventListener("click", async () => {
+          if (!confirm("Remove this venue special?")) return;
+          const result = await supabase.from("gigmate_venue_specials").delete().eq("id",item.id);
+          if (result.error) notify("Could not remove special: " + result.error.message);
+          else { notify("Venue special removed."); loadVenueSpecials(term); }
+        });
+        card.append(remove);
+      }
+      root.append(card);
+    });
+  }
+
+  async function saveVenueSpecial(e) {
+    e.preventDefault();
+    if (!session) return setMessage("special-form-message","Sign in before posting a venue special.","error");
+    const websiteText = $("special-website").value.trim();
+    const website = websiteText ? safeUrl(websiteText) : null;
+    if (websiteText && !website) return setMessage("special-form-message","Enter a valid http or https website link.","error");
+    const payload = {
+      owner_id: session.user.id,
+      venue_name: $("special-venue").value.trim(),
+      city: $("special-city").value.trim(),
+      country: $("special-country").value.trim(),
+      title: $("special-title").value.trim(),
+      offer_text: $("special-offer").value.trim(),
+      details: $("special-details").value.trim() || null,
+      valid_until: $("special-valid-until").value || null,
+      website_url: website
+    };
+    setMessage("special-form-message","Publishing your special…");
+    const { error } = await supabase.from("gigmate_venue_specials").insert(payload);
+    if (error) return setMessage("special-form-message","Could not publish special: " + error.message,"error");
+    $("venue-special-form").reset();
+    $("special-country").value = "Australia";
+    setMessage("special-form-message","Your venue special is now live.","success");
+    notify("Venue special published.");
+    loadVenueSpecials();
+  }
+
+  async function submitAdvertiserEnquiry(e) {
+    e.preventDefault();
+    if (!session) return setMessage("advertiser-form-message","Sign in before sending an advertising enquiry.","error");
+    const websiteText = $("ad-website").value.trim();
+    const website = websiteText ? safeUrl(websiteText) : null;
+    if (websiteText && !website) return setMessage("advertiser-form-message","Enter a valid http or https website link.","error");
+    const payload = {
+      owner_id: session.user.id,
+      business_name: $("ad-business").value.trim(),
+      contact_email: $("ad-email").value.trim(),
+      website_url: website,
+      placement: $("ad-placement").value,
+      budget: $("ad-budget").value.trim() || null,
+      message: $("ad-message").value.trim() || null
+    };
+    setMessage("advertiser-form-message","Sending your enquiry…");
+    const { error } = await supabase.from("gigmate_ad_enquiries").insert(payload);
+    if (error) return setMessage("advertiser-form-message","Could not send enquiry: " + error.message,"error");
+    $("advertiser-form").reset();
+    setMessage("advertiser-form-message","Thanks — your advertising enquiry has been received. We'll follow up using the email you supplied.","success");
+    notify("Advertising enquiry sent.");
+  }
+
   async function toggleFollow(userId, isFollowing) {
     if (!session) return notify("Sign in to follow other music fans.");
     const result = isFollowing
@@ -417,7 +588,7 @@
       } else if (id) {
         await supabase.from("gigmate_private_details").delete().eq("event_id", eventId);
       }
-      resetEventForm(); setMessage("event-form-message", "Event saved.", "success"); notify("Your event has been saved."); await loadMyEvents(); await runSearch();
+      resetEventForm(); setMessage("event-form-message", "Event saved.", "success"); notify("Your event has been saved."); await loadMyEvents(); await loadCommunity(); await runSearch();
     } catch (err) { setMessage("event-form-message", err.message || "Could not save event.", "error"); }
     finally { $("save-event-btn").disabled = false; }
   }
@@ -462,7 +633,7 @@
   async function deleteEvent(id) {
     if (!confirm("Delete this event? This cannot be undone.")) return;
     const { error } = await supabase.from("gigmate_events").delete().eq("id", id);
-    if (error) notify(error.message); else { notify("Event deleted."); loadMyEvents(); runSearch(); }
+    if (error) notify(error.message); else { notify("Event deleted."); loadMyEvents(); loadCommunity(); runSearch(); }
   }
   async function revokeInvitations(eventId) {
     if (!confirm("Revoke the current invitation and remove guest access for this event?")) return;
@@ -487,7 +658,7 @@
     let community = [];
     let communityError = null;
     const dbPromise = supabase.from("gigmate_events").select("id,title,artist,genre,event_type,venue,city,region,country,event_date,start_time,price_text,ticket_url,description,visibility")
-      .eq("visibility", "public").eq("status", "published").gte("event_date", start).lte("event_date", end).order("event_date", { ascending: true }).limit(100);
+      .eq("status", "published").gte("event_date", start).lte("event_date", end).order("event_date", { ascending: true }).limit(100);
     const [openResult, dbResult] = await Promise.all([openPromise, dbPromise]);
     if (dbResult.error) communityError = dbResult.error.message; else community = dbResult.data || [];
     const q = query.toLowerCase();
@@ -506,14 +677,15 @@
     const activeFilters = [locationName.toLowerCase() !== "anywhere" ? locationName : "", genreName].filter(Boolean);
     if (activeFilters.length) msg += " Filters: " + activeFilters.join(" · ") + ".";
     if (openResult.data?.setupRequired?.includes("Ticketmaster") && openResult.data?.setupRequired?.includes("SeatGeek")) {
-      msg += " Major-artist tour search needs a provider key. SeatGeek is the alternative provider; Ticketmaster is optional.";
-    } else if (openResult.data?.setupRequired?.includes("SeatGeek")) {
-      msg += " SeatGeek is not configured; Ticketmaster is currently supplying any available major-tour results.";
-    } else if (openResult.data?.setupRequired?.includes("Ticketmaster")) {
-      msg += " Ticketmaster is not configured; SeatGeek is currently supplying any available major-tour results.";
+      msg += " No approved international ticketing feed is connected yet; those providers remain optional.";
     }
     if (providerErrors.length || requestError || communityError) {
-      msg += " Some free event feeds are temporarily unavailable, so results may be incomplete.";
+      msg += " Some event feeds failed; results may be incomplete.";
+    }
+    const diagnostics = openResult.data?.providerDiagnostics || [];
+    if (diagnostics.length) {
+      const feedSummary = diagnostics.map(item => item.name + ": " + (item.error ? "error" : String(item.matchedCount ?? 0) + " found")).join(" · ");
+      msg += " Feed results: " + feedSummary + ".";
     }
     $("result-summary").textContent = msg;
   }
