@@ -8,6 +8,7 @@
 - Search supports artist/keyword, music classification, city or country, and date range.
 - The public developer documentation states a default quota of 5,000 requests/day; Ticketmaster's FAQ gives a conservative rate limit of 2 requests/second.
 - Source listings can include Ticketmaster and other platforms such as TicketWeb, Universe and Front Gate, depending on market.
+- Ticketmaster's general API terms restrict deriving revenue from use/provision of the API except where separately permitted. Obtain written approval or an applicable commercial/affiliate arrangement before monetising placements or advertising associated with this feed. The terms also require appropriate visitor-data and advertising disclosure in the application's privacy policy or footer.
 - Results are subject to Ticketmaster's API terms, supported markets and the inventory published by participating organisers. They are not a complete list of every live show.
 - The API key is never sent to the browser; it is read only by the Supabase Edge Function.
 - Ticketmaster usage is not enabled until the project owner adds the key in Supabase Dashboard > Edge Function Secrets.
