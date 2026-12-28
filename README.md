@@ -21,7 +21,7 @@ Start with START-HERE.md for the beginner guide.
 
 Gigmate uses Tickets.dev's free `GET /v1/events` catalogue for ticketed event discovery. It does not use the paid ticket-capture endpoints.
 
-Searches check Gigmate's indexed Supabase event table first. When no matching saved events exist, the Edge Function checks the free provider catalogue, filters the response and stores matching music events in Gigmate's own database. Matching searches can then use the database rather than making another provider request. Raw provider query pages are also shared in a 12-hour cache.
+Searches check Gigmate's indexed Supabase event table first. When no matching saved events exist, the Edge Function checks the free provider catalogue, filters the response and stores matching music events in Gigmate's own database. Matching searches use the database for 12 hours rather than making another provider request; after that, the next search refreshes those results. Raw provider query pages are also shared in a 12-hour cache.
 
 This is a growing on-demand catalogue, not a full preloaded database of every gig worldwide. Its external coverage comes from supported ticket marketplaces and may miss independent pub/bar shows, free gigs and local artists who do not use those marketplaces. Gigmate Host submissions help fill those gaps.
 
