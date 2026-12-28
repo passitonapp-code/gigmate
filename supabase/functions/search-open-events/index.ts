@@ -6,7 +6,7 @@ const corsHeaders = {
 
 type GigmateEvent = {
   id: string;
-  source: "headliner" | "malro" | "lml" | "classical" | "oneticket" | "brisbane-council" | "openwebninja";
+  source: "headliner" | "malro" | "lml" | "classical" | "oneticket" | "brisbane-council" | "openwebninja" | "musick";
   title: string;
   artist?: string;
   genre?: string;
@@ -197,6 +197,143 @@ function isLikelyMusicPerformance(event: GigmateEvent, query: string): boolean {
 
   const performanceTerms = /\b(music|concert|gig|live music|live performance|band|festival|dj set|tour|tribute|singer|songwriter|orchestra|symphony|opera|jazz|rock|metal|punk|hip.?hop|rap|blues|classical|electronic|techno|house|drum.?and.?bass|country|folk|reggae|choir|ensemble|musician|vocalist)\b/i;
   return performanceTerms.test(text);
+}
+
+
+const MUSICK_RAPIDAPI_HOST = "tsn.p.rapidapi.com";
+
+function musickCityFor(location: string): string | null {
+  const value = normalText(location).trim();
+  if (!value || value === "anywhere" || value === "australia") return null;
+  const first = location.split(",")[0].trim();
+  const key = normalText(first);
+  const knownCities = new Set([
+    "adelaide", "brisbane", "canberra", "darwin", "gold coast", "hobart",
+    "melbourne", "perth", "sydney", "cairns", "geelong", "townsville",
+    "toowoomba", "sunshine coast", "newcastle", "wollongong", "ballarat",
+    "bendigo", "byron bay", "margaret river", "ballina", "tamworth",
+    "mount gambier", "launceston", "alice springs", "port lincoln",
+    "hervey bay", "mackay", "rockhampton", "bundaberg", "geraldton",
+    "kalgoorlie", "bunbury", "goulburn", "albury", "wodonga"
+  ]);
+  if (knownCities.has(key)) return first;
+  if (value.includes("australia") && first && key !== "australia") return first;
+  return null;
+}
+
+function shouldSearchMusick(location: string): boolean {
+  const value = normalText(location).trim();
+  if (!value || value === "anywhere") return false;
+  if (value === "australia" || value.includes("australia")) return true;
+  return musickCityFor(location) !== null;
+}
+
+function normaliseMusick(item: any): GigmateEvent | null {
+  const venue = item?.venue && typeof item.venue === "object" ? item.venue : {};
+  const date = safeIsoDate(item?.date || item?.start || item?.start_at || item?.datetime);
+  if (!date) return null;
+  const artists = Array.isArray(item?.artists)
+    ? item.artists.map((artist: any) => typeof artist === "string" ? artist : artist?.name).filter(Boolean)
+    : [];
+  const price = item?.price && typeof item.price === "object" ? item.price : {};
+  let priceText = "";
+  if (Number.isFinite(Number(price.min)) && Number.isFinite(Number(price.max))) {
+    priceText = Number(price.min) === Number(price.max)
+      ? "$" + Number(price.min).toFixed(2)
+      : "$" + Number(price.min).toFixed(2) + "–$" + Number(price.max).toFixed(2);
+  } else if (Number.isFinite(Number(price.min))) {
+    priceText = "From $" + Number(price.min).toFixed(2);
+  } else if (typeof item?.price === "string") {
+    priceText = item.price;
+  }
+  const title = item?.title || item?.name || artists[0] || "Live music event";
+  const city = item?.city || venue?.city || "";
+  const country = item?.country || venue?.country || "Australia";
+  const genres = listText(item?.genres || item?.genre || item?.tags);
+  return {
+    id: "musick-" + String(item?.id || [title, date, city, venue?.name].join("-")),
+    source: "musick",
+    title,
+    artist: artists.join(", ") || (typeof item?.artist === "string" ? item.artist : undefined),
+    genre: genres || "Live music",
+    venue: venue?.name || item?.venue_name || undefined,
+    city: city || undefined,
+    region: item?.state || item?.region || venue?.state || venue?.region || undefined,
+    country,
+    date,
+    time: item?.time || item?.start_time || item?.startTime || undefined,
+    price: priceText,
+    url: typeof item?.ticket_url === "string" && /^https?:\/\//i.test(item.ticket_url)
+      ? item.ticket_url : (typeof item?.url === "string" && /^https?:\/\//i.test(item.url) ? item.url : undefined),
+    description: typeof item?.description === "string" ? item.description : "",
+    image: typeof item?.image === "string" && /^https?:\/\//i.test(item.image) ? item.image : undefined
+  };
+}
+
+async function searchMusick(
+  query: string,
+  location: string,
+  genre: string,
+  startDate: string,
+  endDate: string,
+  apiKey: string,
+  diagnostic: Record<string, unknown> = {}
+): Promise<GigmateEvent[]> {
+  const url = new URL("https://" + MUSICK_RAPIDAPI_HOST + "/v1/gigs");
+  url.searchParams.set("from", startDate);
+  url.searchParams.set("to", endDate);
+  url.searchParams.set("limit", "100");
+  url.searchParams.set("offset", "0");
+  const city = musickCityFor(location);
+  if (city) url.searchParams.set("city", city);
+
+  const cacheKey = "musick:" + url.toString();
+  const cached = providerCache.get(cacheKey);
+  let payload: any;
+  if (cached && cached.expiresAt > Date.now()) {
+    payload = cached.payload;
+    diagnostic.cache = "warm function cache";
+  } else {
+    const response = await fetch(url.toString(), {
+      signal: AbortSignal.timeout(18000),
+      headers: {
+        "Accept": "application/json",
+        "X-RapidAPI-Key": apiKey,
+        "X-RapidAPI-Host": MUSICK_RAPIDAPI_HOST
+      }
+    });
+    if (!response.ok) {
+      const details = (await response.text()).slice(0, 240);
+      throw new Error("Musick API HTTP " + response.status + (details ? ": " + details : ""));
+    }
+    payload = await response.json();
+    if (providerCache.size >= 120) {
+      const oldestKey = providerCache.keys().next().value;
+      if (oldestKey) providerCache.delete(oldestKey);
+    }
+    providerCache.set(cacheKey, { expiresAt: Date.now() + 900000, payload });
+  }
+
+  const rows = Array.isArray(payload?.gigs) ? payload.gigs : extractEvents(payload);
+  const normalised = rows.map(normaliseMusick)
+    .filter((event: GigmateEvent | null): event is GigmateEvent => !!event);
+  const locationFilter = city || (normalText(location).trim() === "australia" ? "Australia" : location);
+  const matched = normalised.filter(event =>
+    eventInRange(event, startDate, endDate) &&
+    eventMatchesQuery(event, query) &&
+    eventMatchesGenre(event, genre) &&
+    eventMatchesLocation(event, locationFilter) &&
+    isLikelyMusicPerformance(event, query)
+  );
+
+  diagnostic.requestedCity = city;
+  diagnostic.rawCount = rows.length;
+  diagnostic.normalisedCount = normalised.length;
+  diagnostic.matchedCount = matched.length;
+  diagnostic.totalAvailable = payload?.meta?.total ?? rows.length;
+  diagnostic.pageLimit = 100;
+  diagnostic.note = "Australian live-music feed; refreshed nightly. Search results are capped to one 100-gig page per request.";
+  return matched;
 }
 
 function normaliseOneTicket(item: any, requestedLocation: string): GigmateEvent | null {
@@ -778,11 +915,16 @@ Deno.serve(async (request: Request) => {
     if (days > 365) return json({ error: "Choose a date range of 365 days or less." }, 400);
 
     const openWebNinjaKey = Deno.env.get("OPENWEBNINJA_API_KEY")?.trim() || "";
+    const musickKey = Deno.env.get("MUSICK_RAPIDAPI_KEY")?.trim() || "";
     const providerDiagnostics: Record<string, unknown>[] = [];
     const providers = [
       ...(openWebNinjaKey ? [{
         name: "OpenWeb Ninja Events",
         run: (detail: Record<string, unknown>) => searchOpenWebNinja(query, location, genre, startDate, endDate, openWebNinjaKey, detail)
+      }] : []),
+      ...(musickKey && shouldSearchMusick(location) ? [{
+        name: "Musick Australia",
+        run: (detail: Record<string, unknown>) => searchMusick(query, location, genre, startDate, endDate, musickKey, detail)
       }] : []),
       { name: "One Ticket", run: (detail: Record<string, unknown>) => searchOneTicket(query, location, startDate, endDate, detail) },
       ...(headlinerRegionFor(location) ? [{
@@ -818,10 +960,12 @@ Deno.serve(async (request: Request) => {
       errors,
       providerDiagnostics,
       setupRequired: [
-        ...(!openWebNinjaKey ? ["OpenWeb Ninja Events"] : [])
+        ...(!openWebNinjaKey ? ["OpenWeb Ninja Events"] : []),
+        ...(shouldSearchMusick(location) && !musickKey ? ["Musick Australia"] : [])
       ],
       sources: [
         { id: "openwebninja", name: "OpenWeb Ninja Events", attribution: "Event listings sourced through OpenWeb Ninja's Real-Time Events Data API", url: "https://www.openwebninja.com/api/real-time-events-search" },
+        { id: "musick", name: "Musick Australia", attribution: "Australian live-music listings via Musick", url: "https://musick.com.au/" },
         { id: "classical", name: "Classical Concert Map", attribution: "Concert listings courtesy of Classical Concert Map", url: "https://classicalconcertmap.com/" },
         { id: "lml", name: "Live Music Locator", attribution: "Data courtesy of Live Music Locator: https://lml.live", url: "https://lml.live/" },
         { id: "oneticket", name: "One Ticket", attribution: "Public event data from One Ticket", url: "https://oneticket.com.au/" },
