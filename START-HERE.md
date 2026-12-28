@@ -160,19 +160,35 @@ The website should now show your email in the header. You can edit your display 
 
 1. Scroll to **What's happening?**
 2. Enter a band/artist, venue or event name in Search.
-3. In Location, leave `anywhere` to search the global open-data feed and Gigmate community listings, or enter a city, region or country to narrow the results.
+3. In Location, leave `anywhere` to remove the location filter, or enter a city or country to narrow the search. This does **not** mean Gigmate has a complete worldwide gig database.
 4. Enter a genre such as Rock, Metal, Punk, Indie, Electronic, Techno, Drum & Bass, Hip-Hop, Jazz or Country. You can also type another genre or subgenre.
 5. Choose the date range and click **Search gigs**.
 
-Each card identifies its provider. Gigmate searches several independent sources:
-- **StungEvents** — international concerts and festivals. Public read endpoints need no API key.
-- **Commusic Center** — worldwide live-music listings through a no-key API; its attribution link is displayed on the site.
+Each card identifies its provider. Gigmate combines several limited sources:
+- **One Ticket** — public event listings, mainly useful for Australian events; no developer key required.
+- **Headliner.guide** — free venue-calendar feeds for selected cities. Feed coverage can be much smaller than the events on Headliner's website.
+- **OpenWeb Ninja Events** — optional Google Events search. It requires a separate API key, returns up to 10 cards per search query and is not available in every country. See the optional setup below.
+- **Brisbane City Council** — Brisbane-only open-data events. These are now excluded from Anywhere and Australia searches.
 - **Classical Concert Map** — specialist classical, orchestral, opera, chamber and choral listings.
-- **MALRO open data** — a global, free, no-auth cultural-event database. It contains events that organisers or publishers have actually entered. It is not a full commercial concert-tour database.
-- **Live Music Locator** — a regional supplementary feed; Gigmate only queries it when you search its described Victorian coverage.
+- **Live Music Locator** — a Victorian gig guide. These events are only included for searches in its Victorian coverage, never for Anywhere.
 - **Gigmate community** — public listings created by Gigmate members.
+- **Commusic Center** — the browser feed may be unavailable when its public endpoint presents an anti-bot challenge; it is not treated as a dependable global source.
 
-A missing event is not proof that the event does not exist. These free feeds are not exhaustive, and genre filters only work where an event's source data includes a genre or related description. The search screen includes suggested cities; clicking one fills the location filter and starts a search. For a major touring artist, also check the artist's official tour page.
+MALRO is currently disabled because its public endpoint has been returning HTTP 400. Ticketmaster and SeatGeek are not enabled, and you do not need to create accounts for either provider.
+
+### Optional: connect OpenWeb Ninja Events
+
+The extra provider is wired into the search function but stays inactive until its key is configured.
+
+1. Open the [OpenWeb Ninja Real-Time Events Search API](https://www.openwebninja.com/api/real-time-events-search).
+2. Its published free plan has no card requirement, but only 50 API requests per month. The paid Pro tier is currently US$25/month for 10,000 requests, with metered overage.
+3. The provider requires a separate OpenWeb Ninja account and API key. If its registration process causes the same email/account-creation problem, stop there; Gigmate does not bypass third-party sign-up.
+4. In Supabase, open **Edge Functions → Secrets** (or **Project Settings → Edge Functions → Secrets**) and add:
+   - Name: `OPENWEBNINJA_API_KEY`
+   - Value: your OpenWeb Ninja API key
+5. Save the secret. Do not paste it into GitHub, `app.js` or any public file.
+
+The API currently reads Google's Events carousel, which has a limit of 10 event cards per query and no pagination. Some countries do not show the carousel. It can improve individual city searches, but it does not turn Gigmate into an exhaustive worldwide events catalogue. Review OpenWeb Ninja's terms and the original event publisher's terms before monetising or reusing event content.
 
 ## Part H — Create and manage your own event
 
