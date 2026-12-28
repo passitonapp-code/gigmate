@@ -6,7 +6,7 @@ const corsHeaders = {
 
 type GigmateEvent = {
   id: string;
-  source: "malro" | "lml" | "classical" | "ticketmaster" | "seatgeek" | "oneticket" | "brisbane-council";
+  source: "headliner" | "malro" | "lml" | "classical" | "ticketmaster" | "seatgeek" | "oneticket" | "brisbane-council";
   title: string;
   artist?: string;
   genre?: string;
@@ -537,6 +537,112 @@ function normaliseBrisbaneCouncil(item: any): GigmateEvent | null {
   };
 }
 
+function headlinerRegionFor(location: string): { slug: string; country: string } | null {
+  const first = normalText(location).split(",")[0].trim().replace(/[^a-z0-9]+/g, " ");
+  const regions: Record<string, { slug: string; country: string }> = {
+    brisbane: { slug: "brisbane", country: "Australia" },
+    melbourne: { slug: "melbourne", country: "Australia" },
+    sydney: { slug: "sydney", country: "Australia" },
+    perth: { slug: "perth", country: "Australia" },
+    auckland: { slug: "auckland", country: "New Zealand" },
+    london: { slug: "london", country: "United Kingdom" },
+    dublin: { slug: "dublin", country: "Ireland" },
+    oslo: { slug: "oslo", country: "Norway" },
+    berlin: { slug: "berlin", country: "Germany" },
+    amsterdam: { slug: "amsterdam", country: "Netherlands" },
+    prague: { slug: "prague", country: "Czechia" },
+    hamburg: { slug: "hamburg", country: "Germany" },
+    toronto: { slug: "toronto", country: "Canada" },
+    montreal: { slug: "montreal", country: "Canada" },
+    vancouver: { slug: "vancouver", country: "Canada" },
+    brussels: { slug: "brussels", country: "Belgium" },
+    stockholm: { slug: "stockholm", country: "Sweden" },
+    munich: { slug: "munich", country: "Germany" },
+    vienna: { slug: "vienna", country: "Austria" },
+    atlanta: { slug: "atlanta", country: "United States" },
+    paris: { slug: "paris", country: "France" },
+    miami: { slug: "miami", country: "United States" },
+    chicago: { slug: "chicago", country: "United States" },
+    denver: { slug: "denver", country: "United States" },
+    phoenix: { slug: "phoenix", country: "United States" },
+    seattle: { slug: "seattle", country: "United States" },
+    "santa fe": { slug: "santa-fe", country: "United States" },
+    portland: { slug: "portland", country: "United States" },
+    orlando: { slug: "orlando", country: "United States" },
+    asheville: { slug: "asheville", country: "United States" },
+    reading: { slug: "reading", country: "United Kingdom" },
+    york: { slug: "york", country: "United Kingdom" },
+    bali: { slug: "bali", country: "Indonesia" },
+    rishikesh: { slug: "rishikesh", country: "India" }
+  };
+  return regions[first] || null;
+}
+
+function normaliseHeadliner(item: any, location: string): GigmateEvent | null {
+  const venue = item?.venue && typeof item.venue === "object" ? item.venue : {};
+  const rawStart = item.starts_on || item.start || item.start_datetime || item.date || "";
+  const date = safeIsoDate(rawStart);
+  if (!date) return null;
+  const region = headlinerRegionFor(location);
+  const performers = listText(item.performers || item.lineup || item.artist);
+  const venueName = [venue.name || item.venue_name || "", venue.address || ""].filter(Boolean).join(" · ");
+  return {
+    id: "headliner-" + String(item.id || [item.title || item.headline, date, venueName].join("-")),
+    source: "headliner",
+    title: item.title || item.headline || performers || "Live music event",
+    artist: performers || undefined,
+    genre: listText(item.genre || item.genres) || undefined,
+    venue: venueName || undefined,
+    city: venue.city || venue.suburb || location.split(",")[0].trim(),
+    region: venue.region || venue.state || undefined,
+    country: venue.country || region?.country || undefined,
+    date,
+    time: item.start_time || undefined,
+    price: item.price_text || "",
+    url: typeof item.url === "string" && item.url.startsWith("https://") ? item.url : undefined,
+    description: item.description || item.headline || "",
+    image: typeof item.image === "string" && item.image.startsWith("https://") ? item.image : undefined
+  };
+}
+
+async function searchHeadliner(
+  query: string,
+  location: string,
+  genre: string,
+  startDate: string,
+  endDate: string,
+  diagnostic: Record<string, unknown> = {}
+): Promise<GigmateEvent[]> {
+  const region = headlinerRegionFor(location);
+  if (!region) {
+    diagnostic.skipped = "No Headliner regional feed for this location";
+    diagnostic.rawCount = 0;
+    diagnostic.matchedCount = 0;
+    return [];
+  }
+  const url = new URL("https://headliner.guide/api/feeds/v1/headliner-" + region.slug + "/events.json");
+  url.searchParams.set("from", startDate);
+  url.searchParams.set("to", endDate);
+  url.searchParams.set("type", "Music");
+  url.searchParams.set("limit", "200");
+  const payload = await fetchJson(url, 15000, 900000);
+  const rows = extractEvents(payload);
+  const normalised = rows.map((item: any) => normaliseHeadliner(item, location))
+    .filter((event: GigmateEvent | null): event is GigmateEvent => !!event);
+  const matched = normalised.filter(event =>
+    eventInRange(event, startDate, endDate) &&
+    eventMatchesQuery(event, query) &&
+    eventMatchesGenre(event, genre) &&
+    eventMatchesLocation(event, location)
+  );
+  diagnostic.rawCount = rows.length;
+  diagnostic.normalisedCount = normalised.length;
+  diagnostic.matchedCount = matched.length;
+  diagnostic.region = region.slug;
+  diagnostic.totalAvailable = payload?.total ?? rows.length;
+  return matched;
+}
+
 async function searchBrisbaneCouncil(query: string, location: string, startDate: string, endDate: string, diagnostic: Record<string, unknown> = {}): Promise<GigmateEvent[]> {
   const loc = normalText(location).trim();
   if (loc !== "anywhere" && !/brisbane|queensland|australia/.test(loc)) {
@@ -815,6 +921,10 @@ Deno.serve(async (request: Request) => {
       }] : []),
       { name: "MALRO", run: (detail: Record<string, unknown>) => searchMalro(query, location, startDate, endDate, detail) },
       { name: "One Ticket", run: (detail: Record<string, unknown>) => searchOneTicket(query, location, startDate, endDate, detail) },
+      ...(headlinerRegionFor(location) ? [{
+        name: "Headliner",
+        run: (detail: Record<string, unknown>) => searchHeadliner(query, location, genre, startDate, endDate, detail)
+      }] : []),
       { name: "Brisbane City Council music", run: (detail: Record<string, unknown>) => searchBrisbaneCouncil(query, location, startDate, endDate, detail) },
       { name: "Brisbane City Council full calendar", run: (detail: Record<string, unknown>) => searchBrisbaneCouncilCalendar(query, location, startDate, endDate, detail) },
       ...(isClassicalGenre(genre) ? [{ name: "Classical Concert Map", run: (detail: Record<string, unknown>) => searchClassicalMap(genre, location, startDate, endDate) }] : []),
@@ -854,6 +964,7 @@ Deno.serve(async (request: Request) => {
         { id: "malro", name: "MALRO", attribution: "Open cultural event data", url: "https://malro.org/" },
         { id: "lml", name: "Live Music Locator", attribution: "Data courtesy of Live Music Locator: https://lml.live", url: "https://lml.live/" },
         { id: "oneticket", name: "One Ticket", attribution: "Public event data from One Ticket", url: "https://oneticket.com.au/" },
+        { id: "headliner", name: "Headliner", attribution: "Events provided by Headliner.guide", url: "https://headliner.guide/" },
         { id: "brisbane-council", name: "Brisbane City Council", attribution: "Brisbane City Council open data (CC BY 4.0)", url: "https://data.brisbane.qld.gov.au/explore/dataset/music-events/" }
       ],
       coverageNote: "Gigmate combines global and regional free event sources. Coverage differs by provider and country; no source contains every gig worldwide."
