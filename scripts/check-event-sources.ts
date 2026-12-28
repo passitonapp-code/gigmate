@@ -39,15 +39,15 @@ function dateOf(item: any): string {
 
 function eventText(item: any): string {
   return [
-    item.subject, item.title, item.name, item.artist, item.primaryeventtype,
-    item.event_type, item.description, item.summary, item.tags, item.category
+    item.subject, item.title, item.name, item.artist,
+    item.description, item.summary, item.tags, item.category
   ].flat().filter(Boolean).join(" ");
 }
 
 function isLikelyPerformance(item: any): boolean {
   const value = eventText(item).toLowerCase();
-  if (/\b(workshop|masterclass|lesson|lessons|training|course|class|classes|storytime|story time|baby rhyme|babies|baby|toddler|infants?|first 5 forever|cheeky monkey|rhymes?|weaving|painting|paint and sip|craft|retreat|yoga|volunteer|walking tour|museum tour|guided tour|talk|panel|lecture|book launch|heritage stories)\b/i.test(value)) return false;
-  return /\b(music|concert|gig|band|festival|live|dj|tour|tribute|singer|songwriter|orchestra|symphony|opera|jazz|rock|metal|punk|hip.?hop|rap|blues|classical|pop|electronic|techno|house|drum.?and.?bass|country|folk|reggae|choir|ensemble|performance|musician|vocalist)\b/i.test(value);
+  if (/\b(workshop|masterclass|lesson|lessons|training|course|class|classes|storytime|story time|baby rhyme|babies|baby|toddler|infants?|first 5 forever|cheeky monkey|kids? groups?|rhymes?|weaving|painting|paint and sip|craft|retreat|yoga|volunteer|walking tour|museum tour|guided tour|talk|panel|lecture|book launch|heritage stories|planetarium|skydome|astronomy|screening|film|movie|cinema|immersive experience|projection|exhibition|sound and light show)\b/i.test(value)) return false;
+  return /\b(concert|gig|live music|live performance|band|festival|dj set|tour|tribute|singer|songwriter|orchestra|symphony|opera|jazz|rock|metal|punk|hip.?hop|rap|blues|classical|electronic|techno|house|drum.?and.?bass|country|folk|reggae|choir|ensemble|musician|vocalist)\b/i.test(value);
 }
 
 const councilBase = "https://data.brisbane.qld.gov.au/api/explore/v2.1/catalog/datasets/music-events/records";
@@ -68,8 +68,10 @@ const councilUpcoming = councilRows.filter(row => {
   return date >= today && date <= end && isLikelyPerformance(row);
 });
 console.log("Brisbane Council upcoming gig/performance candidates in next 180 days: " + councilUpcoming.length);
-console.log("Brisbane Council music samples: " + councilUpcoming.slice(0, 12).map(row =>
-  String(row.subject || row.title || "Untitled") + " (" + dateOf(row) + ")"
+console.log("Brisbane Council music samples: " + councilUpcoming.slice(0, 15).map(row =>
+  String(row.subject || row.title || "Untitled") + " (" + dateOf(row) + ") [" +
+  String(row.event_type || row.primaryeventtype || "") + "] " +
+  String(row.description || "").replace(/<[^>]*>/g, " ").slice(0, 140)
 ).join(" | "));
 
 const oneTicketUrl = new URL("https://oneticket.com.au/api/v1/events");
@@ -108,8 +110,9 @@ try {
   console.log("Gigmate live Edge Function Brisbane: HTTP " + response.status);
   console.log("Gigmate live Brisbane event count: " + (payload.events?.length || 0));
   console.log("Gigmate live Brisbane feed diagnostics: " + JSON.stringify(payload.providerDiagnostics || payload.errors || {}));
-  console.log("Gigmate live Brisbane event samples: " + (payload.events || []).slice(0, 10).map((event: any) =>
-    String(event.title || "Untitled") + " (" + String(event.date || "") + ")"
+  console.log("Gigmate live Brisbane event samples: " + (payload.events || []).slice(0, 15).map((event: any) =>
+    String(event.title || "Untitled") + " (" + String(event.date || "") + ") [" +
+    String(event.genre || "") + "] " + String(event.description || "").slice(0, 140)
   ).join(" | "));
 } catch (error) {
   console.log("Gigmate live Edge Function smoke test ERROR: " + String(error));
