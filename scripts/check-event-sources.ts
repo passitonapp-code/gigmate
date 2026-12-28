@@ -101,6 +101,14 @@ if (!(sydney.setupRequired || []).includes("TICKETS_DEV_API_KEY")) {
   console.log("Cross-city shared artist search check passed.");
 }
 
+console.log("\nCity-only and worldwide discovery smoke tests");
+for (const location of ["Gold Coast", "Brisbane", "Sydney", "Anywhere"]) {
+  const result = await invokeGigmate("", location);
+  assert(!(result.setupRequired || []).includes("TICKETS_DEV_API_KEY"),
+    "The API key was missing during the " + location + " city-only search");
+  console.log("City-only search " + location + ": " + result.events.length + " matching events.");
+}
+
 console.log("\nFrontend and source regression checks");
 const app = await Deno.readTextFile("app.js");
 const html = await Deno.readTextFile("index.html");
