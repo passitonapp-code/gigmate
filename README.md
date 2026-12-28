@@ -74,7 +74,7 @@ Members can create public, invite-only or private events.
 2. Save the free TICKETS_DEV_API_KEY in Supabase Edge Function secrets.
 3. Confirm Supabase auth redirect URLs.
 4. Enable GitHub Pages with Source set to GitHub Actions.
-5. Check the latest GitHub Actions run for JavaScript, TypeScript and event catalogue sandbox tests.
+5. Check the latest GitHub Actions run for JavaScript, TypeScript, sandbox response-contract and frontend regression tests.
 6. Test signup, public search, public community events and private invitation access.
 
 ## Security reminder
