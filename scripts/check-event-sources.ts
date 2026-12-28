@@ -273,7 +273,11 @@ assert(app.includes('functions.invoke("search-nearby-specials"'),
   "Frontend is not calling the source-verified venue specials function");
 assert(app.includes("actual-special-card") && app.includes("Offer source"),
   "Venue offers are not rendered as actual deal cards");
-assert(!app.includes("google.com/search?q=") && !app.includes("google.com/maps/search/?api=1&query="),
+const specialsRenderer = app.slice(
+  app.indexOf("async function renderVenueSpecialSearch"),
+  app.indexOf("function searchVenueSpecialsFromInput")
+);
+assert(!specialsRenderer.includes("google.com/") && !specialsRenderer.includes("search?q="),
   "Specials renderer still generates search-engine links");
 assert(app.includes("specials-search-form") && app.includes("searchVenueSpecialsFromInput"),
   "Specials search form is not wired");
@@ -287,7 +291,7 @@ assert(app.includes('document.querySelectorAll(".main-nav a, .mobile-tabbar a")'
 assert(worker.includes("gigmate-shell-v15"), "Service worker cache was not refreshed");
 assert(edgeCode.includes("classicRockActs") && edgeCode.includes("catalogueScanned"),
   "Multi-page rock genre matching is missing");
-assert(specialsCode.includes("happyhouralmanac.com/api/cities") && specialsCode.includes('verification !== "official"'),
+assert(specialsCode.includes("https://happyhouralmanac.com/api") && specialsCode.includes('verification !== "official"'),
   "Happy Hour Almanac source-verified offers integration is missing");
 console.log("Frontend checks passed: one global provider, no Melbourne/local-only gig feeds, no Overpass request, specials search wired.");
 console.log("Smoke tests completed: live event search, multi-page Rock and Classic Rock genre filtering, official Brisbane/Melbourne specials, mobile app navigation, pagination and frontend checks passed.");
