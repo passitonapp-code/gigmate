@@ -2,59 +2,81 @@
 
 A responsive music and live-event discovery app.
 
-**Start with [START-HERE.md](START-HERE.md).** It walks a beginner through every step to make the website live.
+**Start with [START-HERE.md](START-HERE.md).** It walks a beginner through setup and launch.
 
 ## Project contents
 
-- `index.html`, `styles.css`, `app.js`: website, gig discovery, community, profiles, event hosting and invitation UI.
-- `supabase-config.js`: public Supabase project URL and publishable browser key.
-- `supabase/migrations/`: database tables, Row Level Security, invite-code RPCs and the shared public-feed cache.
-- `supabase/functions/search-open-events/index.ts`: no-key public event search with persistent shared feed caching.
-- `supabase/functions/search-nearby-specials/index.ts`: compatibility response for the retired Overpass lookup; the website now uses direct local search links.
-- `.github/workflows/deploy-pages.yml`: GitHub Pages deploy workflow and live smoke checks.
-- `manifest.webmanifest`, `service-worker.js`, `icon.svg`: installable web app shell.
-- `DATA-SOURCES.md`: event source coverage and attribution.
-- `privacy.html`, `terms.html`: starter legal pages. Complete operator/contact details and review them before public launch.
+- index.html, styles.css, app.js: website, gig discovery, community, profiles, event hosting and invitations.
+- supabase-config.js: public Supabase project URL and publishable browser key.
+- supabase/migrations/: database tables, Row Level Security, invite-code RPCs and the shared public-feed cache.
+- supabase/functions/search-open-events/index.ts: one global Tickets.dev event catalogue integration with shared caching.
+- supabase/functions/search-nearby-specials/index.ts: retired Overpass compatibility endpoint; the frontend no longer calls it.
+- .github/workflows/deploy-pages.yml: GitHub Pages deployment and automated checks.
+- scripts/check-event-sources.ts: live API sandbox and frontend regression checks.
+- manifest.webmanifest, service-worker.js, icon.svg: installable web app shell.
+- DATA-SOURCES.md: active event provider, setup and coverage details.
+- privacy.html, terms.html: starter legal pages. Complete operator/contact details and review them before public launch.
 
 ## Features
 
-- Gig search using free public feeds: Commusic Center, Headliner regional feeds, One Ticket, Brisbane City Council, Live Music Locator (Victoria), and Classical Concert Map for selected classical searches.
-- Search results are filtered by city, country, artist, genre and date.
-- Provider responses are stored in a private Supabase shared cache so repeat searches reuse collected feed data rather than calling every provider for every filter change.
+- Global event discovery from a single unified catalogue covering major ticket marketplaces.
+- Search by artist, event, venue or city, with local date, city/country and genre filtering.
+- A private Supabase cache stores each global query for 12 hours and shares it between all visitors.
+- Free Tickets.dev catalogue reads. No paid captures are used by Gigmate's event search.
 - Public Gigmate community event search.
 - Supabase email/password account signup and login.
 - Editable profile.
 - Create, edit and delete event listings.
 - Public, private and invite-only visibility.
-- Random, expiring invitation codes for invite-only events.
-- Separate private event-address table with database Row Level Security.
-- Food and drink discovery with suburb/city search, map search links and Australian specials directories. Gigmate does not invent offers or label unverified promotions as confirmed.
-- Mobile-responsive design and PWA app shell.
+- Password-protected invite-only events; hosts see and share the password separately from the invitation link.
+- Food and drink discovery via local live Maps and specials-directory searches. Gigmate does not invent promotions or claim an offer is verified unless its source confirms it.
+- Responsive desktop/mobile design and PWA app shell.
 
-## Event data and cost
+## Global event search setup
 
-Gigmate's default event search does not require OpenWeb Ninja, Musick, Ticketmaster or another paid event API key. It uses the connected public feeds listed in [DATA-SOURCES.md](DATA-SOURCES.md).
+Gigmate uses Tickets.dev's /v1/events catalogue as its only external gig-data source.
 
-The Edge Function caches raw provider datasets in `gigmate_public_feed_cache`:
-- Commusic Center: 6 hours.
-- Headliner regional feeds: 2 hours.
-- One Ticket: 1 hour.
-- Brisbane Council music data: 24 hours.
-- Live Music Locator weekly windows: 12 hours.
+1. Create a free Tickets.dev account and generate an API key: https://tickets.dev
+2. In the Supabase dashboard for the Gigmate project, open Edge Functions → Secrets.
+3. Add a secret named TICKETS_DEV_API_KEY and paste the key as its value.
+4. Redeploy search-open-events (the deployed function is already configured to read this secret).
 
-The cache is shared between visitors and search filters. A visitor changing the artist or genre does not create a new upstream fetch while the cached city feed is fresh. Different regions may still require their own first fetch, and coverage remains dependent on what each public source publishes.
+The key is stored only in Supabase. It is not included in browser JavaScript or this repository.
 
-The cache table is created by `supabase/migrations/002_gigmate_public_feed_cache.sql`. Its rows are private to the Edge Function; browser users cannot read or modify the cache table directly.
+Tickets.dev documents event catalogue searches as free and never charged as paid capture credits. The catalogue covers more than one million upcoming events indexed from supported ticket marketplaces. Search returns event title, venue, date, performers and source links. It does not return live prices or inventory; Gigmate does not call paid capture endpoints. A key is required even though catalogue reads are free.
+
+## Shared caching and costs
+
+The Edge Function queries a global search phrase such as an artist name, a city or concert for a worldwide search. It stores the result in gigmate_public_feed_cache for 12 hours. All visitors and filters reuse that cache.
+
+A search for the same artist or city during the cache window does not request the provider again. Changing city, genre or date filters is performed locally against the returned catalogue results where possible.
+
+The event search does not call Ticketmaster directly, and does not require OpenWeb Ninja, Musick, Commusic, Headliner or a Melbourne-only API key. It uses one Tickets.dev key for the unified catalog. No ticket capture, live price lookup or paid endpoint is used.
+
+The cache table is private to Edge Functions: Row Level Security is enabled and direct access is revoked from browser roles.
+
+## Food and drink specials
+
+The Community page uses a location input or browser geolocation to create live searches for happy hours, meal specials and local offers. It opens Maps and Australian directories in new tabs. The old Overpass map query is retired because it timed out and did not contain reliable current specials, menu prices or promotion schedules.
+
+## Member-created events
+
+Members can create public, invite-only or private events.
+
+- Public events appear in public search and Community.
+- Invite-only events are not listed in public search or Community. The host generates a password and shares it separately from the invitation link.
+- Guests must sign in and enter the password before event details can be read.
+- Exact private addresses are stored separately and protected by Row Level Security.
 
 ## Before launch
 
-1. Run the SQL migrations in your Supabase SQL Editor (the existing live project already has the feed-cache migration).
-2. Deploy the `search-open-events` Edge Function.
-3. Configure Supabase auth redirect URLs.
+1. Apply the SQL migrations in supabase/migrations/ (the private feed-cache migration is already applied to the connected live project).
+2. Save the free TICKETS_DEV_API_KEY in Supabase Edge Function secrets.
+3. Confirm Supabase auth redirect URLs.
 4. Enable GitHub Pages with Source set to GitHub Actions.
-5. Check the GitHub Actions workflow for JavaScript, TypeScript and live-feed smoke-test results.
-6. Test signup, public search and private invitation access.
+5. Check the latest GitHub Actions run for JavaScript, TypeScript and event catalogue sandbox tests.
+6. Test signup, public search, public community events and private invitation access.
 
 ## Security reminder
 
-The Supabase publishable key is intended to be public and safe to use in a browser with Row Level Security enabled. Never add a Supabase secret/service-role key to the website files or GitHub.
+The Supabase publishable key is intended to be public when Row Level Security is enabled. Never add a Supabase secret/service-role key or the Tickets.dev API key to website files or GitHub.
