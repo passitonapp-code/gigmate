@@ -85,4 +85,34 @@ console.log("One Ticket samples: " + oneTicketMusic.slice(0, 8).map(row =>
 ).join(" | "));
 
 console.log("Commusic is currently paused in Gigmate because its public endpoint returned an anti-bot 429 challenge to server requests.");
+const supabaseUrl = "https://zwkwvvgjuqqtsvztsthm.supabase.co";
+const publicKey = "sb_publishable_ig9puyn6qRlZHpLdP5nn9Q_MNxp0wed";
+try {
+  const response = await fetch(supabaseUrl + "/functions/v1/search-open-events", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "apikey": publicKey,
+      "Authorization": "Bearer " + publicKey
+    },
+    body: JSON.stringify({
+      query: "",
+      location: "Brisbane",
+      genre: "",
+      startDate: today,
+      endDate: end
+    }),
+    signal: AbortSignal.timeout(60000)
+  });
+  const payload = await response.json();
+  console.log("Gigmate live Edge Function Brisbane: HTTP " + response.status);
+  console.log("Gigmate live Brisbane event count: " + (payload.events?.length || 0));
+  console.log("Gigmate live Brisbane feed diagnostics: " + JSON.stringify(payload.providerDiagnostics || payload.errors || {}));
+  console.log("Gigmate live Brisbane event samples: " + (payload.events || []).slice(0, 10).map((event: any) =>
+    String(event.title || "Untitled") + " (" + String(event.date || "") + ")"
+  ).join(" | "));
+} catch (error) {
+  console.log("Gigmate live Edge Function smoke test ERROR: " + String(error));
+}
+
 console.log("Gigmate public-feed smoke test completed. Empty catalogues and source restrictions are reported above; they do not stop deployment.");
