@@ -31,6 +31,18 @@ function matchesQuery(event: GigmateEvent, query: string): boolean {
   const haystack = [event.title, event.artist, event.genre, event.venue, event.city, event.region, event.country, event.description].join(" ").toLowerCase();
   return haystack.includes(query.toLowerCase());
 }
+function matchesGenre(event: GigmateEvent, genre: string): boolean {
+  if (!genre) return true;
+  const haystack = [event.genre, event.title, event.artist, event.description].join(" ").toLowerCase();
+  return haystack.includes(genre.toLowerCase());
+}
+function matchesLocation(event: GigmateEvent, location: string): boolean {
+  const value = location.trim().toLowerCase();
+  if (!value || value === "anywhere") return true;
+  const terms = value.split(/[ ,]+/).filter(Boolean);
+  const haystack = [event.venue, event.city, event.region, event.country, event.description].join(" ").toLowerCase();
+  return terms.every(term => haystack.includes(term));
+}
 function normaliseMalro(row: any, startDate: string, endDate: string): GigmateEvent | null {
   const calendar = parseJsonField(row.calendar);
   const occurrence = Array.isArray(calendar) ? calendar.find((item: any) => {
@@ -61,23 +73,29 @@ function normaliseMalro(row: any, startDate: string, endDate: string): GigmateEv
     image: row.image_url || undefined
   };
 }
-async function searchMalro(query: string, startDate: string, endDate: string): Promise<GigmateEvent[]> {
+async function searchMalro(query: string, location: string, genre: string, startDate: string, endDate: string): Promise<GigmateEvent[]> {
   const endExclusive = addDays(endDate, 1);
   const escaped = query.replace(/'/g, "''").replace(/[%_]/g, " ");
   const searchClause = escaped
     ? " AND (LOWER(city) LIKE '%" + escaped.toLowerCase() + "%' OR LOWER(street) LIKE '%" + escaped.toLowerCase() + "%' OR LOWER(featuring) LIKE '%" + escaped.toLowerCase() + "%' OR LOWER(description) LIKE '%" + escaped.toLowerCase() + "%' OR LOWER(type) LIKE '%" + escaped.toLowerCase() + "%')"
     : "";
-  const sql = "SELECT id,status,updated_at,city,country,street,type,featuring,description,currency,calendar,booking_medium,image_url FROM events WHERE status='published' AND EXISTS (SELECT 1 FROM json_each(events.calendar) AS item WHERE json_extract(item.value,'$.start') >= '" + startDate + "T00:00' AND json_extract(item.value,'$.start') < '" + endExclusive + "T00:00')" + searchClause + " ORDER BY updated_at DESC LIMIT 60";
+  const locationTerms = location.trim().toLowerCase() === "anywhere" ? [] : location.toLowerCase().split(/[ ,]+/).filter(Boolean);
+  const locationClause = locationTerms.map(term => {
+    const safeTerm = term.replace(/'/g, "''").replace(/[%_]/g, " ");
+    return "(LOWER(COALESCE(city,'')) LIKE '%" + safeTerm + "%' OR LOWER(COALESCE(street,'')) LIKE '%" + safeTerm + "%' OR LOWER(COALESCE(country,'')) LIKE '%" + safeTerm + "%')";
+  }).map(clause => " AND " + clause).join("");
+  const sql = "SELECT id,status,updated_at,city,country,street,type,featuring,description,currency,calendar,booking_medium,image_url FROM events WHERE status='published' AND EXISTS (SELECT 1 FROM json_each(events.calendar) AS item WHERE json_extract(item.value,'$.start') >= '" + startDate + "T00:00' AND json_extract(item.value,'$.start') < '" + endExclusive + "T00:00')" + searchClause + locationClause + " ORDER BY updated_at DESC LIMIT 120";
   const url = new URL("https://malro.org/sql/query");
   url.searchParams.set("format", "json"); url.searchParams.set("query", sql);
   const response = await fetch(url.toString(), { signal: AbortSignal.timeout(15000), headers: { "Accept": "application/json" } });
   if (!response.ok) throw new Error("MALRO returned HTTP " + response.status);
   const body = await response.json();
   const rows = Array.isArray(body) ? body : (Array.isArray(body?.results) ? body.results : (Array.isArray(body?.data) ? body.data : []));
-  return rows.map((row: any) => normaliseMalro(row, startDate, endDate)).filter((event: GigmateEvent | null): event is GigmateEvent => !!event && matchesQuery(event, query));
+  return rows.map((row: any) => normaliseMalro(row, startDate, endDate)).filter((event: GigmateEvent | null): event is GigmateEvent => !!event && matchesQuery(event, query) && matchesGenre(event, genre) && matchesLocation(event, location));
 }
-async function searchLml(query: string, location: string, startDate: string, endDate: string): Promise<GigmateEvent[]> {
-  const loc = location.trim().toLowerCase().replace(/[^a-z0-9 -]/g, "").replace(/\s+/g, "-") || "anywhere";
+async function searchLml(query: string, location: string, genre: string, startDate: string, endDate: string): Promise<GigmateEvent[]> {
+  const firstLocationPart = location.split(",")[0].trim();
+  const loc = (firstLocationPart || "anywhere").toLowerCase().replace(/[^a-z0-9 -]/g, "").replace(/\s+/g, "-") || "anywhere";
   const results: GigmateEvent[] = [];
   // The public unauthenticated endpoint limits each request to seven days.
   for (let cursor = startDate; cursor <= endDate; cursor = addDays(cursor, 7)) {
@@ -94,13 +112,13 @@ async function searchLml(query: string, location: string, startDate: string, end
       const event: GigmateEvent = {
         id: "lml-" + gig.id, source: "lml", title: gig.name || acts[0] || "Live music event",
         artist: acts.join(", ") || undefined, genre: Array.isArray(gig.genre_tags) ? gig.genre_tags.join(", ") : undefined,
-        venue: venue.name || undefined, city: loc === "anywhere" ? "Victoria" : loc.replace(/-/g, " "),
-        region: "Victoria", country: "Australia", date: gig.date, time: gig.start_time || undefined,
+        venue: [venue.name, venue.address].filter(Boolean).join(" · ") || undefined, city: loc === "anywhere" ? undefined : location.trim(),
+        date: gig.date, time: gig.start_time || undefined,
         price: Array.isArray(gig.information_tags) && gig.information_tags.some((tag: string) => tag.toLowerCase() === "free") ? "Free" : "",
         url: gig.ticketing_url || (gig.id ? "https://lml.live/gigs/" + encodeURIComponent(gig.id) : "https://lml.live/"),
         description: [gig.description, Array.isArray(gig.genre_tags) ? gig.genre_tags.join(", ") : ""].filter(Boolean).join(" · ")
       };
-      if (matchesQuery(event, query)) results.push(event);
+      if (matchesQuery(event, query) && matchesGenre(event, genre) && matchesLocation(event, location)) results.push(event);
     }
   }
   return results;
@@ -113,6 +131,7 @@ Deno.serve(async (request: Request) => {
     const input = await request.json();
     const query = cleanQuery(input.query);
     const location = cleanQuery(input.location || "anywhere").slice(0, 80);
+    const genre = cleanQuery(input.genre).slice(0, 60);
     const startDate = input.startDate;
     const endDate = input.endDate;
     if (!validDate(startDate) || !validDate(endDate) || endDate < startDate) {
@@ -124,8 +143,8 @@ Deno.serve(async (request: Request) => {
     const events: GigmateEvent[] = [];
     const errors: string[] = [];
     const [malro, lml] = await Promise.allSettled([
-      searchMalro(query, startDate, endDate),
-      searchLml(query, location, startDate, endDate)
+      searchMalro(query, location, genre, startDate, endDate),
+      searchLml(query, location, genre, startDate, endDate)
     ]);
     if (malro.status === "fulfilled") events.push(...malro.value); else errors.push("MALRO: " + String(malro.reason?.message || malro.reason));
     if (lml.status === "fulfilled") events.push(...lml.value); else errors.push("Live Music Locator: " + String(lml.reason?.message || lml.reason));
@@ -140,7 +159,7 @@ Deno.serve(async (request: Request) => {
         { id: "malro", name: "MALRO", attribution: "Open cultural event data", url: "https://malro.org/" },
         { id: "lml", name: "Live Music Locator", attribution: "Data courtesy of Live Music Locator: https://lml.live", url: "https://lml.live/" }
       ],
-      coverageNote: "These free feeds do not include every concert worldwide. Results depend on provider coverage and published records."
+      coverageNote: "Anywhere searches the global MALRO open dataset and Gigmate community listings, plus locations in Live Music Locator’s published gig guide. These free feeds are not exhaustive and coverage varies by region."
     });
   } catch (error) {
     return json({ error: String((error as Error)?.message || error) }, 500);
