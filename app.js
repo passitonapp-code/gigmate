@@ -84,14 +84,9 @@
     $("save-profile-btn").disabled = !session;
     $("event-form").querySelectorAll("input,select,textarea,button").forEach(el => { if (el.id !== "cancel-edit-btn") el.disabled = !session; });
     $("profile-form").querySelectorAll("input,textarea,button").forEach(el => el.disabled = !session);
-    ["venue-special-form","advertiser-form"].forEach(id => {
-      const form = $(id);
-      if (form) form.querySelectorAll("input,select,textarea,button").forEach(el => el.disabled = !session);
-    });
-    if (!session) {
-      setMessage("special-form-message", "Sign in to post a venue special.");
-      setMessage("advertiser-form-message", "Sign in to send an advertising enquiry.");
-    }
+    const specialForm = $("venue-special-form");
+    if (specialForm) specialForm.querySelectorAll("input,select,textarea,button").forEach(el => el.disabled = !session);
+    if (!session) setMessage("special-form-message", "Sign in to post a venue special.");
     $("my-events-section").classList.toggle("hidden", !session);
     if (!session) setMessage("profile-message", "Sign in to edit your profile.");
     if (session) {
@@ -437,12 +432,12 @@
 
   async function submitAdvertiserEnquiry(e) {
     e.preventDefault();
-    if (!session) return setMessage("advertiser-form-message","Sign in before sending an advertising enquiry.","error");
+    if ($("ad-company-url").value.trim()) return;
     const websiteText = $("ad-website").value.trim();
     const website = websiteText ? safeUrl(websiteText) : null;
     if (websiteText && !website) return setMessage("advertiser-form-message","Enter a valid http or https website link.","error");
     const payload = {
-      owner_id: session.user.id,
+      owner_id: session?.user?.id || null,
       business_name: $("ad-business").value.trim(),
       contact_email: $("ad-email").value.trim(),
       website_url: website,
