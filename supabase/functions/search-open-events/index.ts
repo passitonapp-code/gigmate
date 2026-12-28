@@ -98,8 +98,7 @@ const COUNTRY_CODES: Record<string, string> = {
 };
 function countryCodeFor(value: string): string {
   const key = normalText(value).trim().toLowerCase();
-  if (/^[a-z]{2}$/.test(key)) return key.toUpperCase();
-  return COUNTRY_CODES[key] || "";
+  return COUNTRY_CODES[key] || (/^[a-z]{2}$/.test(key) ? key.toUpperCase() : "");
 }
 function eventMatchesLocation(event: GigmateEvent, location: string): boolean {
   const value = normalText(location).trim();
