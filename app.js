@@ -376,12 +376,19 @@
         if (error) throw error;
         const venues = data?.venues || [];
         const specialCount = Number(data?.specialsCount || 0);
+        const mapsSearch = document.createElement("a");
+        mapsSearch.className = "nearby-maps-search";
+        mapsSearch.href = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent("happy hour food drink specials near " + latitude + "," + longitude);
+        mapsSearch.target = "_blank";
+        mapsSearch.rel = "noopener noreferrer";
+        mapsSearch.textContent = "Search live local offers in Google Maps ↗";
+        root.append(mapsSearch);
         message.textContent = venues.length
           ? specialCount + " venue" + (specialCount === 1 ? "" : "s") + " with mapped happy-hour information found; " +
             venues.length + " nearby venue" + (venues.length === 1 ? "" : "s") + " listed within " + (radiusMeters / 1000) + " km."
           : "No pubs, bars, restaurants or cafes were found in that radius. Try a larger radius.";
         if (!venues.length) {
-          root.innerHTML = '<p class="muted">No nearby venues were returned by OpenStreetMap for this search.</p>';
+          root.innerHTML += '<p class="muted">No nearby venues were returned by OpenStreetMap for this search. Use the Google Maps search above to check current local offers.</p>';
           return;
         }
         venues.forEach(venue => {
