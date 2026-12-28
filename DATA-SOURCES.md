@@ -30,7 +30,7 @@ Gigmate's only external gig-search provider is the Tickets.dev unified event cat
 - Date, city/country and genre filters are applied locally after retrieving the cached global results.
 - The search requests one page of up to 100 events per query and does not capture inventory/prices or call any paid endpoint.
 
-The provider also publishes a sandbox key (tk_test_sandbox) for fixture-based API integration tests. Sandbox responses are not live events and are only used in CI to validate the response parser.
+The public sandbox key (tk_test_sandbox) checks the API response envelope. In Gigmate's CI it returned HTTP 200 with a valid events[] array but no fixture events, so it does not test live event matching. Real results require a live Tickets.dev key.
 
 ## Retired providers
 
