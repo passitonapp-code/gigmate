@@ -495,6 +495,18 @@ async function searchCommusic(query: string, location: string, genre: string, st
   return matched;
 }
 
+function isLikelyMusicPerformance(event: GigmateEvent, query: string): boolean {
+  const text = normalText([
+    event.title, event.artist, event.genre, event.description, event.venue
+  ].join(" "));
+  // Exclude music-adjacent classes, workshops and non-performance activities.
+  if (/\\b(workshop|masterclass|lesson|lessons|training|course|class|classes|storytime|story time|baby rhyme|babies|weaving|painting|paint and sip|craft|retreat|yoga|volunteer|walking tour|museum tour)\\b/i.test(text)) {
+    return false;
+  }
+  const performanceTerms = /\\b(music|concert|gig|band|festival|live|dj|tour|tribute|singer|songwriter|orchestra|symphony|opera|jazz|rock|metal|punk|hip.?hop|rap|blues|classical|pop|electronic|techno|house|drum.?and.?bass|country|folk|reggae|choir|ensemble|performance|musician|vocalist)\\b/i;
+  return performanceTerms.test(text) || (!!query && eventMatchesQuery(event, query));
+}
+
 function normaliseOneTicket(item: any, requestedLocation: string): GigmateEvent | null {
   const rawDate = item.start || item.startAt || item.date || item.startsAt || "";
   const date = safeIsoDate(rawDate);
@@ -551,7 +563,8 @@ async function searchOneTicket(query: string, location: string, startDate: strin
   const normalised = rows.map((item: any) => normaliseOneTicket(item, location))
     .filter((event: GigmateEvent | null): event is GigmateEvent => !!event);
   const matched = normalised.filter(event => eventInRange(event, startDate, endDate) &&
-    eventMatchesQuery(event, query) && eventMatchesLocation(event, location));
+    eventMatchesQuery(event, query) && eventMatchesLocation(event, location) &&
+    isLikelyMusicPerformance(event, query));
   diagnostic.rawCount = rows.length;
   diagnostic.normalisedCount = normalised.length;
   diagnostic.matchedCount = matched.length;
@@ -598,19 +611,39 @@ async function searchBrisbaneCouncil(query: string, location: string, startDate:
     diagnostic.matchedCount = 0;
     return [];
   }
-  const url = new URL("https://data.brisbane.qld.gov.au/api/explore/v2.1/catalog/datasets/music-events/records");
-  url.searchParams.set("limit", "1000");
-  url.searchParams.set("order_by", "start_datetime ASC");
-  const payload = await fetchJson(url, 18000, 86400000);
-  const rows = extractEvents(payload);
+
+  // Open Data Soft caps records per page at 100. Page through its upcoming
+  // music catalogue; the source itself contains some music education events,
+  // so keep only gigs, concerts, festivals and live performances.
+  const rows: any[] = [];
+  let pagesRequested = 0;
+  for (let page = 0; page < 10; page++) {
+    const url = new URL("https://data.brisbane.qld.gov.au/api/explore/v2.1/catalog/datasets/music-events/records");
+    url.searchParams.set("limit", "100");
+    url.searchParams.set("offset", String(page * 100));
+    url.searchParams.set("order_by", "start_datetime");
+    const payload = await fetchJson(url, 18000, 86400000);
+    const pageRows = extractEvents(payload);
+    rows.push(...pageRows);
+    pagesRequested++;
+    if (pageRows.length < 100) break;
+  }
+
   const normalised = rows.map(normaliseBrisbaneCouncil)
     .filter((event: GigmateEvent | null): event is GigmateEvent => !!event);
-  const matched = normalised.filter(event => eventInRange(event, startDate, endDate) &&
-    eventMatchesQuery(event, query) && eventMatchesLocation(event, location));
+  const matched = normalised.filter(event =>
+    eventInRange(event, startDate, endDate) &&
+    eventMatchesQuery(event, query) &&
+    eventMatchesLocation(event, location) &&
+    isLikelyMusicPerformance(event, query)
+  );
+
   diagnostic.rawCount = rows.length;
   diagnostic.normalisedCount = normalised.length;
   diagnostic.matchedCount = matched.length;
+  diagnostic.pagesRequested = pagesRequested;
   diagnostic.dataset = "Brisbane City Council Music Events (CC BY 4.0)";
+  diagnostic.note = "Paginated in 100-record pages; music workshops/classes excluded";
   return matched;
 }
 
@@ -794,7 +827,6 @@ Deno.serve(async (request: Request) => {
       { name: "MALRO", run: (detail: Record<string, unknown>) => searchMalro(query, location, startDate, endDate, detail) },
       { name: "One Ticket", run: (detail: Record<string, unknown>) => searchOneTicket(query, location, startDate, endDate, detail) },
       { name: "Brisbane City Council", run: (detail: Record<string, unknown>) => searchBrisbaneCouncil(query, location, startDate, endDate, detail) },
-      { name: "Commusic Center", run: (detail: Record<string, unknown>) => searchCommusic(query, location, genre, startDate, endDate, detail) },
       { name: "Classical Concert Map", run: (detail: Record<string, unknown>) => searchClassicalMap(genre, location, startDate, endDate) },
       ...(shouldSearchLml(location) ? [{ name: "Live Music Locator", run: (detail: Record<string, unknown>) => searchLml(query, location, genre, startDate, endDate) }] : [])
     ];
@@ -828,7 +860,6 @@ Deno.serve(async (request: Request) => {
       sources: [
         { id: "seatgeek", name: "SeatGeek", attribution: "Event data provided by SeatGeek", url: "https://seatgeek.com/" },
         { id: "ticketmaster", name: "Ticketmaster", attribution: "Event data provided by Ticketmaster", url: "https://www.ticketmaster.com/" },
-        { id: "commusic", name: "Commusic Center", attribution: "Music event data courtesy of Commusic Center", url: "https://commusicenter.com/data" },
         { id: "classical", name: "Classical Concert Map", attribution: "Concert listings courtesy of Classical Concert Map", url: "https://classicalconcertmap.com/" },
         { id: "malro", name: "MALRO", attribution: "Open cultural event data", url: "https://malro.org/" },
         { id: "lml", name: "Live Music Locator", attribution: "Data courtesy of Live Music Locator: https://lml.live", url: "https://lml.live/" },
