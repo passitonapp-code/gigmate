@@ -190,3 +190,63 @@ try {
 }
 
 console.log("Gigmate public-feed smoke test completed. Empty catalogues and source restrictions are reported above; they do not stop deployment.");
+
+console.log("\n=== Three-day live search regression test ===");
+const threeDayEnd = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+const headlinerCities = ["brisbane", "melbourne", "sydney", "perth", "auckland"];
+for (const city of headlinerCities) {
+  const url = new URL("https://headliner.guide/api/feeds/v1/headliner-" + city + "/events.json");
+  url.searchParams.set("from", today);
+  url.searchParams.set("to", threeDayEnd);
+  url.searchParams.set("type", "Music");
+  url.searchParams.set("limit", "200");
+  try {
+    const response = await fetch(url, {
+      headers: { "Accept": "application/json", "User-Agent": "Gigmate/1.0" },
+      signal: AbortSignal.timeout(15000)
+    });
+    const bodyText = await response.text();
+    let payload: any = null;
+    try { payload = JSON.parse(bodyText); } catch (_) {}
+    const rows = getRows(payload);
+    console.log("Headliner " + city + " exact next-three-days feed: HTTP " + response.status +
+      "; rows=" + rows.length + "; shape=" + (payload && typeof payload === "object" ? Object.keys(payload).join(",") : typeof payload) +
+      "; samples=" + rows.slice(0, 5).map((row: any) =>
+        String(row.title || row.headline || "Untitled") + " (" + String(row.starts_on || row.start || "") + ")"
+      ).join(" | ") + (payload?.error ? "; error=" + String(payload.error) : ""));
+  } catch (error) {
+    console.log("Headliner " + city + " feed ERROR: " + String(error));
+  }
+}
+
+for (const location of ["Brisbane", "Melbourne", "Anywhere"]) {
+  try {
+    const response = await fetch(supabaseUrl + "/functions/v1/search-open-events", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "apikey": publicKey,
+        "Authorization": "Bearer " + publicKey
+      },
+      body: JSON.stringify({
+        query: "",
+        location,
+        genre: "",
+        startDate: today,
+        endDate: threeDayEnd
+      }),
+      signal: AbortSignal.timeout(60000)
+    });
+    const payload = await response.json();
+    const events = Array.isArray(payload.events) ? payload.events : [];
+    console.log("Gigmate exact next-three-days " + location + ": HTTP " + response.status +
+      "; events=" + events.length + "; providerDiagnostics=" + JSON.stringify(payload.providerDiagnostics || []) +
+      "; errors=" + JSON.stringify(payload.errors || payload.error || ""));
+    console.log("Gigmate exact next-three-days " + location + " samples: " + events.slice(0, 8).map((event: any) =>
+      String(event.title || "Untitled") + " (" + String(event.date || "") + ") [" +
+      String(event.source || "") + "] " + String(event.city || "") + ", " + String(event.country || "")
+    ).join(" | "));
+  } catch (error) {
+    console.log("Gigmate exact next-three-days " + location + " ERROR: " + String(error));
+  }
+}
