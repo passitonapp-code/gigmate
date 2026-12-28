@@ -930,6 +930,7 @@
       pagination,
       partialScan: Boolean(pagination.quotaLimited || pagination.scanTruncated),
       rateLimited: Boolean(openResult.data?.rateLimited),
+      allEventsSetupRequired: Boolean(openResult.data?.allEventsSetupRequired),
       needsKey: (openResult.data?.setupRequired || []).includes("TICKETS_DEV_API_KEY")
     });
 
@@ -948,6 +949,9 @@
           : requestError
             ? "Global event search couldn't complete: " + requestError
             : "No matching ticketed events were returned for these filters and dates.";
+    if (openResult.data?.allEventsSetupRequired) {
+      msg += " City-specific search needs the AllEvents free-trial key ALL_EVENTS_API_KEY in Supabase Edge Function Secrets; Tickets.dev is still the only provider active for this city until that key is added.";
+    }
     if (pagination.mode === "genre-filtered") {
       if (pagination.quotaLimited) {
         msg += " · partial " + genreName + " scan: checked " +
@@ -999,7 +1003,11 @@
         return;
       }
       if (context.rateLimited) {
-        root.innerHTML = '<div class="empty-state"><span class="empty-icon">◷</span><h3>Daily event-search allowance reached.</h3><p>Gigmate has reached the free Tickets.dev catalogue read limit for today. Previously cached searches can still load; new event pages become available again after 00:00 UTC.</p></div>';
+        const providerHint = context.allEventsSetupRequired
+          ? " Add ALL_EVENTS_API_KEY in Supabase Edge Function Secrets to enable the separate AllEvents city-search source; the key stays server-side."
+          : "";
+        root.innerHTML = '<div class="empty-state"><span class="empty-icon">◷</span><h3>Daily event-search allowance reached.</h3><p>Gigmate has reached the free Tickets.dev catalogue read limit for today. Previously cached searches can still load; new event pages become available again after 00:00 UTC.' +
+          escapeHtml(providerHint) + '</p></div>';
         return;
       }
       if (context.needsKey) {
