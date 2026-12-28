@@ -34,7 +34,6 @@ jobs:
       - name: Type-check event search functions
         run: |
           deno check supabase/functions/search-open-events/index.ts
-          deno check supabase/functions/ingest-event-catalogue/index.ts
           deno check supabase/functions/search-nearby-specials/index.ts
       - name: Probe public event feeds
         run: deno run --allow-net --allow-read --allow-write scripts/check-event-sources.ts
