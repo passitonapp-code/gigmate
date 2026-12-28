@@ -826,6 +826,7 @@
     renderResults(all);
     const providerErrors = openResult.data?.errors || [];
     const requestError = openResult.error?.message || "";
+    const setupRequired = openResult.data?.setupRequired || [];
     let msg = all.length
       ? all.length + " event" + (all.length === 1 ? "" : "s") + " found (" + start + " to " + end + ")."
       : "No events were returned (" + start + " to " + end + ").";
@@ -833,6 +834,9 @@
     if (activeFilters.length) msg += " Filters: " + activeFilters.join(" · ") + ".";
     if (providerErrors.length || requestError || communityError || commusicResult.error) {
       msg += " Some event feeds failed; results may be incomplete.";
+    }
+    if (session?.user?.id === GIGMATE_OWNER_ID && setupRequired.includes("Ticketmaster")) {
+      msg += " Owner setup: add TICKETMASTER_API_KEY to Supabase Edge Function secrets to enable Ticketmaster's wider international event feed.";
     }
     const diagnostics = [...(openResult.data?.providerDiagnostics || []),
       { name: "Commusic Center browser feed", matchedCount: commusicEvents.length, rawCount: commusicResult.rawCount, ...(commusicResult.error ? { error: commusicResult.error } : {}) }];
