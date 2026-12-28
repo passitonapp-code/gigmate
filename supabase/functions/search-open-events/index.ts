@@ -545,20 +545,21 @@ Deno.serve(async (request: Request) => {
     if (days > 365) return json({ error: "Choose a date range of 365 days or less." }, 400);
 
     const apiKey = Deno.env.get("TICKETS_DEV_API_KEY")?.trim() || "";
-    if (!apiKey) {
+    const allEventsApiKey = Deno.env.get("ALL_EVENTS_API_KEY")?.trim() || "";
+    const scopedLocation = location.toLowerCase() !== "anywhere" ? location : "";
+    if (!apiKey && !(allEventsApiKey && scopedLocation)) {
       return json({
         events: [],
         errors: [],
         providerDiagnostics: [],
         setupRequired: ["TICKETS_DEV_API_KEY"],
-        error: "Gigmate's global event catalogue needs one free Tickets.dev API key. Add it as the Supabase Edge Function secret TICKETS_DEV_API_KEY."
+        error: "Gigmate needs TICKETS_DEV_API_KEY for global/Anywhere search, or ALL_EVENTS_API_KEY for city-specific search. Add the relevant key as a Supabase Edge Function secret."
       });
     }
 
-    // Search a city (or artist) across all catalogue pages before applying
-    // a genre filter. Tickets.dev has no formal genre field, so matching only
-    // page 1 silently discarded rock and other artists on later pages.
-    const scopedLocation = location.toLowerCase() !== "anywhere" ? location : "";
+    // Search an artist by name and filter the resolved city separately.
+    // Combining the artist and city in a single Tickets.dev keyword can
+    // suppress legitimate matches before Gigmate checks the venue location.
     const apiQuery = userQuery || scopedLocation || genre || "concert";
     const diagnostics: Record<string, unknown>[] = [];
     let pagination: Record<string, unknown> = {};
@@ -567,7 +568,6 @@ Deno.serve(async (request: Request) => {
     let catalogueScanned = 0;
     let scanTruncated = false;
     try {
-      const allEventsApiKey = Deno.env.get("ALL_EVENTS_API_KEY")?.trim() || "";
       let usedAllEvents = false;
 
       if (allEventsApiKey && scopedLocation) {
