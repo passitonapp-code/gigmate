@@ -38,54 +38,45 @@
   function matchesGenreFilter(event, genreName) {
     const genre = String(genreName || "").trim().toLowerCase();
     if (!genre) return true;
-    const key = genre.replace(/[^a-z0-9]/g, "");
+    const key = genre.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, "");
     const aliases = {
-      rock: ["rock", "rock and roll", "rock n roll", "classic rock", "hard rock", "soft rock", "alternative rock", "alt rock", "indie rock", "punk rock", "progressive rock", "post rock", "garage rock", "blues rock", "southern rock", "rockabilly", "grunge", "post grunge"],
-      metal: ["metal", "heavy metal", "metalcore", "death metal", "black metal", "thrash metal", "power metal", "doom metal", "progressive metal", "nu metal", "deathcore"],
-      punk: ["punk", "punk rock", "post punk", "pop punk", "hardcore punk", "ska punk", "street punk"],
+      rock: ["rock", "classic rock", "hard rock", "alternative rock", "indie rock", "punk rock", "progressive rock", "grunge", "rockabilly"],
+      classicrock: ["classic rock", "rock", "rock and roll"],
+      metal: ["metal", "heavy metal", "metalcore", "death metal", "black metal", "thrash metal", "power metal"],
+      punk: ["punk", "punk rock", "post punk", "pop punk", "hardcore punk", "ska punk"],
       hardcore: ["hardcore", "hardcore punk", "metalcore", "post hardcore"],
-      emo: ["emo", "emotional hardcore", "screamo", "post hardcore"],
-      electronic: ["electronic", "techno", "house", "trance", "drum and bass", "dnb", "edm", "electro", "breakbeat", "garage", "ambient", "electronica"],
-      edm: ["electronic", "techno", "house", "trance", "drum and bass", "dnb", "edm", "electro", "breakbeat"],
-      techno: ["techno", "minimal techno", "melodic techno", "acid techno", "hard techno"],
-      house: ["house", "deep house", "tech house", "progressive house", "disco house", "afro house"],
-      drumbass: ["drum and bass", "drum n bass", "dnb", "jungle", "liquid funk"],
-      dnb: ["drum and bass", "drum n bass", "dnb", "jungle", "liquid funk"],
-      hiphop: ["hip hop", "hip-hop", "hiphop", "rap", "trap", "grime"],
-      rap: ["hip hop", "hip-hop", "rap", "trap", "grime"],
-      rb: ["r&b", "r and b", "r b", "rnb", "rhythm and blues", "soul"],
-      rnb: ["r&b", "r and b", "r b", "rnb", "rhythm and blues", "soul"],
+      indiealternative: ["indie", "indie rock", "indie pop", "alternative", "alternative rock", "alt rock"],
       indie: ["indie", "indie rock", "indie pop", "alternative"],
       alternative: ["alternative", "alternative rock", "alt rock", "indie"],
-      pop: ["pop", "pop music", "synth pop", "synthpop", "k pop", "j pop", "dance pop", "pop punk"],
-      country: ["country", "americana", "bluegrass", "alt country", "country rock", "folk country"],
-      folk: ["folk", "indie folk", "folk rock", "americana", "bluegrass", "singer songwriter"],
+      pop: ["pop music", "synth pop", "synthpop", "k pop", "j pop", "dance pop", "pop punk"],
+      electronicdance: ["electronic", "techno", "house", "trance", "drum and bass", "dnb", "edm", "electro", "breakbeat", "dance music"],
+      electronic: ["electronic", "techno", "house", "trance", "drum and bass", "dnb", "edm", "electro"],
+      hiphoprap: ["hip hop", "rap", "trap", "grime"],
+      hiphop: ["hip hop", "rap", "trap", "grime"],
+      rap: ["hip hop", "rap", "trap", "grime"],
+      rbsoul: ["r and b", "r b", "rnb", "rhythm and blues", "soul", "neo soul"],
+      rb: ["r and b", "r b", "rnb", "rhythm and blues", "soul"],
+      jazzblues: ["jazz", "bebop", "smooth jazz", "jazz fusion", "blues", "delta blues", "chicago blues"],
       jazz: ["jazz", "bebop", "smooth jazz", "jazz fusion", "big band", "swing"],
-      blues: ["blues", "blues rock", "delta blues", "chicago blues"],
-      soul: ["soul", "neo soul", "motown", "funk", "r&b", "rnb"],
-      funk: ["funk", "funk rock", "disco funk", "soul"],
+      blues: ["blues", "delta blues", "chicago blues"],
+      countryfolk: ["country", "americana", "bluegrass", "alt country", "folk", "indie folk", "folk rock"],
+      country: ["country", "americana", "bluegrass", "alt country"],
+      folk: ["folk", "indie folk", "folk rock", "americana", "bluegrass"],
+      reggaeska: ["reggae", "dancehall", "dub", "roots reggae", "ska", "ska punk"],
       reggae: ["reggae", "dancehall", "dub", "roots reggae"],
-      ska: ["ska", "ska punk", "2 tone"],
-      classical: ["classical", "orchestral", "opera", "chamber", "choral", "symphony"],
-      orchestra: ["orchestra", "orchestral", "symphony", "classical"],
-      orchestral: ["orchestral", "orchestra", "symphony", "classical"],
-      chamber: ["chamber", "classical"],
-      opera: ["opera", "classical"],
-      choral: ["choral", "choir", "classical"]
+      ska: ["ska", "ska punk", "2 tone"]
     };
-    const haystack = [event.genre, event.title, event.artist, event.description].join(" ").toLowerCase();
-    if (key === "rock" && /\brock[ -]?climbing\b|\brock fishing\b|\brock pool\b/.test(haystack)) return false;
-    if ((key === "electronic" || key === "edm" || key === "house") &&
-        /\bhouse party\b/.test(haystack) && !/\bhouse music\b/.test(haystack)) return false;
-    if (key === "pop" && /\bpop[ -]?up\b/.test(haystack)) return false;
-    if (key === "metal" && /\bmetal(work|working|sculpture|fabrication)\b/.test(haystack)) return false;
-    const matchesTerm = (term) => {
-      const words = String(term).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-      if (!words.length) return false;
-      const pattern = words.join("[^a-z0-9]+");
-      return new RegExp("(^|[^a-z0-9])" + pattern + "($|[^a-z0-9])").test(haystack);
-    };
-    return (aliases[key] || [genre]).some(matchesTerm);
+    const haystack = " " + [event.genre, event.title, event.artist, event.description]
+      .map(value => String(value || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""))
+      .join(" ").replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim() + " ";
+    const classicActs = ["ac dc","aerosmith","alice cooper","billy joel","bob seger","boston","bruce springsteen","creedence clearwater revival","david bowie","deep purple","def leppard","dire straits","eagles","fleetwood mac","foreigner","guns n roses","journey","kiss","led zeppelin","lynyrd skynyrd","neil young","pink floyd","queen","rolling stones","rush","santana","scorpions","status quo","the cars","the kinks","the police","the who","tom petty","toto","van halen","zz top"];
+    if (key === "classicrock" && classicActs.some(act => haystack.includes(" " + act + " "))) return true;
+    if (key === "rock" && / rock climbing | rock fishing | rock pool /.test(haystack)) return false;
+    const terms = aliases[key] || [genre];
+    return terms.some(term => {
+      const normalized = term.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+      return haystack.includes(" " + normalized + " ");
+    });
   }
   let supabase = null, session = null, isSignup = false, toastTimer = null, avatarUrl = "", activeConversationId = null, activeConversationPartner = null, messagePollTimer = null;
   const GIGMATE_OWNER_ID = "3bb7e59d-77cf-4978-b541-e75bb517ba21";
