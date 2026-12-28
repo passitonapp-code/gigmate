@@ -562,7 +562,7 @@ Deno.serve(async (request: Request) => {
     const apiQuery = userQuery || scopedLocation || genre || "concert";
     const diagnostics: Record<string, unknown>[] = [];
     try {
-      let pagination: Record<string, unknown>;
+      let pagination: Record<string, unknown> = {};
       let events: GigmateEvent[] = [];
       let catalogueTotal = 0;
       let catalogueScanned = 0;
