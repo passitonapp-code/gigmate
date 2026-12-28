@@ -1,4 +1,4 @@
-const CACHE = "gigmate-shell-v11";
+const CACHE = "gigmate-shell-v12";
 const SHELL = ["./", "./index.html", "./styles.css", "./app.js", "./supabase-config.js", "./manifest.webmanifest", "./icon.svg"];
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()));
