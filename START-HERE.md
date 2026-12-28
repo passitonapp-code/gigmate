@@ -177,7 +177,7 @@ The website should now show your email in the header. You can edit your display 
 4. Enter a genre such as Rock, Metal, Punk, Indie, Electronic, Techno, Drum & Bass, Hip-Hop, Jazz or Country.
 5. Choose the date range and click **Search gigs**.
 
-Gigmate now uses **one global provider only: Tickets.dev**. It indexes upcoming events from multiple major ticket marketplaces. Search phrases are cached in Supabase for 12 hours and the same cached result is reused by all visitors. The city, country, genre and date filters are then applied inside Gigmate.
+Gigmate now uses **one global provider only: Tickets.dev**. It indexes upcoming events from multiple major ticket marketplaces. Event query/date/page results are cached in Supabase for 12 hours and shared by all visitors. Genre searches scan up to 20 pages (2,000 events) for the selected city/date range before matching event and performer names. The API does not supply official genre tags, so genre classification is best-effort rather than guaranteed.
 
 This is not a complete index of every pub gig, independent venue or free community show. It is a unified global catalogue of events appearing on the supported ticket marketplaces.
 
@@ -277,7 +277,7 @@ Gigmate uses one global Tickets.dev events catalogue. It searches artists, event
 
 A free Tickets.dev API key is needed for catalogue access. Catalogue reads are documented as free and do not use paid event-capture credits. Gigmate does not call the paid capture API. See Part C above to add the key securely.
 
-The provider covers events indexed from supported ticket marketplaces; independent bar/pub gigs and events not listed on those marketplaces may be missing.
+The provider covers events indexed from supported ticket marketplaces; independent bar/pub gigs and events not listed on those marketplaces may be missing. The free account tested for Gigmate has a 2,500 event-record daily catalogue-read allowance (check `/v1/usage` for the current allowance). When exhausted, new uncached event pages are unavailable until 00:00 UTC; shared cache results remain available.
 
 ## Invite-only event passwords
 
@@ -287,9 +287,9 @@ Guests must sign in, open the link and enter the password on the invitation page
 
 ## Nearby food and drink specials
 
-Open Community, enter a city/suburb or press **Use my location**, and choose a search. Gigmate now opens live Google Maps and directory searches for happy hours and meal specials. It no longer queries the unreliable OpenStreetMap Overpass mirrors.
+Open Community and enter a supported city/suburb or press **Use my location**. Gigmate now retrieves actual offer records from Happy Hour Almanac through the `search-nearby-specials` Supabase function. Each card shows the venue name, suburb/address, actual deal, price, serving, schedule, conditions, last source-check date and official source link. The cards display inside Gigmate; they are not Google/Maps search links.
 
-These are live third-party search links, not deals imported or verified by Gigmate. The page does not invent venue offers or claim that a special is current unless the source confirms it.
+Only offers marked official by the source, with current validity and a source URL, are shown. The current Australian city index includes Melbourne, Sydney, Brisbane, Perth, Adelaide and Gold Coast. If a suburb is not mapped, enter its nearest indexed city. Results are cached for six hours and additional venue pages can be loaded with the button.
 
 ## Advertising
 
