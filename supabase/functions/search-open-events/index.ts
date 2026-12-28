@@ -6,7 +6,7 @@ const corsHeaders = {
 
 type GigmateEvent = {
   id: string;
-  source: "malro" | "lml" | "commusic" | "classical" | "ticketmaster" | "seatgeek";
+  source: "malro" | "lml" | "commusic" | "classical" | "ticketmaster" | "seatgeek" | "oneticket" | "brisbane-council";
   title: string;
   artist?: string;
   genre?: string;
@@ -369,7 +369,7 @@ function normaliseMalro(row: any, startDate: string, endDate: string): GigmateEv
     image: row.image_url || undefined
   };
 }
-async function searchMalro(query: string, location: string, startDate: string, endDate: string): Promise<GigmateEvent[]> {
+async function searchMalro(query: string, location: string, startDate: string, endDate: string, diagnostic: Record<string, unknown> = {}): Promise<GigmateEvent[]> {
   const endExclusive = addDays(endDate, 1);
   const safeLike = (value: string) => value.replace(/'/g, "''").replace(/[%_]/g, " ");
   const escapedQuery = safeLike(query).toLowerCase();
@@ -395,9 +395,13 @@ async function searchMalro(query: string, location: string, startDate: string, e
   url.searchParams.set("query", sql);
   const body = await fetchJson(url, 15000, 600000);
   const rows = extractEvents(body);
-  return rows.map((row: any) => normaliseMalro(row, startDate, endDate))
-    .filter((event: GigmateEvent | null): event is GigmateEvent => !!event &&
-      eventMatchesQuery(event, query) && eventMatchesLocation(event, location));
+  const normalised = rows.map((row: any) => normaliseMalro(row, startDate, endDate))
+    .filter((event: GigmateEvent | null): event is GigmateEvent => !!event);
+  const matched = normalised.filter(event => eventMatchesQuery(event, query) && eventMatchesLocation(event, location));
+  diagnostic.rawCount = rows.length;
+  diagnostic.normalisedCount = normalised.length;
+  diagnostic.matchedCount = matched.length;
+  return matched;
 }
 
 function normaliseCommusic(record: any): GigmateEvent | null {
@@ -488,6 +492,125 @@ async function searchCommusic(query: string, location: string, genre: string, st
   diagnostic.globalFallbackRows = fallbackRows;
   diagnostic.pagesRequested = Math.ceil(raw.length / 50);
   diagnostic.note = safeCity ? "City-filtered with global fallback" : "Paginated global feed";
+  return matched;
+}
+
+function normaliseOneTicket(item: any, requestedLocation: string): GigmateEvent | null {
+  const rawDate = item.start || item.startAt || item.date || item.startsAt || "";
+  const date = safeIsoDate(rawDate);
+  if (!date) return null;
+  const venue = item.venue && typeof item.venue === "object" ? item.venue : {};
+  const locationText = typeof item.location === "string" ? item.location : "";
+  const city = venue.city || item.city || locationText.split(",").slice(-2)[0]?.trim() ||
+    (requestedLocation && normalText(requestedLocation) !== "anywhere" ? requestedLocation.split(",")[0].trim() : undefined);
+  const country = item.country || venue.country || (/AUD/i.test(item.currency || "") ? "Australia" : undefined);
+  const artists = item.artist || item.artists || item.performers || item.headliner;
+  return {
+    id: "oneticket-" + String(item.slug || item.id || [item.title, date, city].join("-")),
+    source: "oneticket",
+    title: item.title || item.name || "Live music event",
+    artist: listText(artists) || undefined,
+    genre: listText(item.genre || item.category || item.tags) || undefined,
+    venue: venue.name || item.venue_name || (typeof item.venue === "string" ? item.venue : undefined),
+    city: city || undefined,
+    region: item.region || venue.region || undefined,
+    country: country || undefined,
+    date,
+    time: String(rawDate).includes("T") ? String(rawDate).slice(11, 16) : undefined,
+    price: item.priceFrom != null ? String(item.currency || "AUD") + " " + item.priceFrom : (item.free ? "Free" : ""),
+    url: item.bookUrl || item.url || item.eventUrl || (item.slug ? "https://oneticket.com.au/e/" + encodeURIComponent(item.slug) : undefined),
+    description: item.summary || item.description || locationText,
+    image: item.image || item.imageUrl || undefined
+  };
+}
+
+async function searchOneTicket(query: string, location: string, startDate: string, endDate: string, diagnostic: Record<string, unknown> = {}): Promise<GigmateEvent[]> {
+  const base = new URL("https://oneticket.com.au/api/v1/events");
+  if (query) base.searchParams.set("q", query);
+  if (location && normalText(location) !== "anywhere") {
+    const city = location.split(",")[0].trim();
+    if (city && !countryCodeFor(city)) base.searchParams.set("city", normalText(city));
+  }
+  base.searchParams.set("from", startDate);
+  base.searchParams.set("to", endDate);
+  base.searchParams.set("limit", "20");
+
+  const rows: any[] = [];
+  let cursor = "";
+  let pagesRequested = 0;
+  for (let page = 0; page < 3; page++) {
+    const url = new URL(base.toString());
+    if (cursor) url.searchParams.set("cursor", cursor);
+    const payload = await fetchJson(url, 12000, 3600000);
+    pagesRequested++;
+    const events = Array.isArray(payload?.events) ? payload.events : extractEvents(payload);
+    rows.push(...events);
+    cursor = payload?.nextCursor || "";
+    if (!cursor || !events.length) break;
+  }
+  const normalised = rows.map((item: any) => normaliseOneTicket(item, location))
+    .filter((event: GigmateEvent | null): event is GigmateEvent => !!event);
+  const matched = normalised.filter(event => eventInRange(event, startDate, endDate) &&
+    eventMatchesQuery(event, query) && eventMatchesLocation(event, location));
+  diagnostic.rawCount = rows.length;
+  diagnostic.normalisedCount = normalised.length;
+  diagnostic.matchedCount = matched.length;
+  diagnostic.pagesRequested = pagesRequested;
+  diagnostic.totalAvailable = "One Ticket public listings only";
+  return matched;
+}
+
+function normaliseBrisbaneCouncil(item: any): GigmateEvent | null {
+  const rawDate = item.start_datetime || item.start || item.date || "";
+  const date = safeIsoDate(rawDate);
+  if (!date) return null;
+  const bookingsHtml = String(item.bookings || "");
+  const bookingLink = bookingsHtml.match(/href=["'](https?:\\/\\/[^"']+)["']/i)?.[1] || "";
+  const description = String(item.description || item.summary || "")
+    .replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&")
+    .replace(/\\s+/g, " ").trim();
+  const eventUrl = bookingLink || item.web_link || item.url || "";
+  const type = listText(item.event_type || item.primaryeventtype || item.eventtype || "Music");
+  return {
+    id: "brisbane-council-" + String(item.uid || item.recordid || item.id || [item.subject, date, item.location].join("-")),
+    source: "brisbane-council",
+    title: item.subject || item.title || "Brisbane music event",
+    artist: item.artist || undefined,
+    genre: type || "Music",
+    venue: item.venue || item.location || undefined,
+    city: "Brisbane",
+    region: "Queensland",
+    country: "Australia",
+    date,
+    time: String(rawDate).includes("T") ? String(rawDate).slice(11, 16) : undefined,
+    price: item.cost || "",
+    url: eventUrl || undefined,
+    description,
+    image: item.eventimage || undefined
+  };
+}
+
+async function searchBrisbaneCouncil(query: string, location: string, startDate: string, endDate: string, diagnostic: Record<string, unknown> = {}): Promise<GigmateEvent[]> {
+  const loc = normalText(location).trim();
+  if (loc !== "anywhere" && !/brisbane|queensland|australia/.test(loc)) {
+    diagnostic.skipped = "Brisbane-only music dataset";
+    diagnostic.rawCount = 0;
+    diagnostic.matchedCount = 0;
+    return [];
+  }
+  const url = new URL("https://data.brisbane.qld.gov.au/api/explore/v2.1/catalog/datasets/music-events/records");
+  url.searchParams.set("limit", "1000");
+  url.searchParams.set("order_by", "start_datetime ASC");
+  const payload = await fetchJson(url, 18000, 86400000);
+  const rows = extractEvents(payload);
+  const normalised = rows.map(normaliseBrisbaneCouncil)
+    .filter((event: GigmateEvent | null): event is GigmateEvent => !!event);
+  const matched = normalised.filter(event => eventInRange(event, startDate, endDate) &&
+    eventMatchesQuery(event, query) && eventMatchesLocation(event, location));
+  diagnostic.rawCount = rows.length;
+  diagnostic.normalisedCount = normalised.length;
+  diagnostic.matchedCount = matched.length;
+  diagnostic.dataset = "Brisbane City Council Music Events (CC BY 4.0)";
   return matched;
 }
 
@@ -668,7 +791,9 @@ Deno.serve(async (request: Request) => {
         name: "Ticketmaster",
         run: (detail: Record<string, unknown>) => searchTicketmaster(query, location, genre, startDate, endDate, ticketmasterKey, detail)
       }] : []),
-      { name: "MALRO", run: (detail: Record<string, unknown>) => searchMalro(query, location, startDate, endDate) },
+      { name: "MALRO", run: (detail: Record<string, unknown>) => searchMalro(query, location, startDate, endDate, detail) },
+      { name: "One Ticket", run: (detail: Record<string, unknown>) => searchOneTicket(query, location, startDate, endDate, detail) },
+      { name: "Brisbane City Council", run: (detail: Record<string, unknown>) => searchBrisbaneCouncil(query, location, startDate, endDate, detail) },
       { name: "Commusic Center", run: (detail: Record<string, unknown>) => searchCommusic(query, location, genre, startDate, endDate, detail) },
       { name: "Classical Concert Map", run: (detail: Record<string, unknown>) => searchClassicalMap(genre, location, startDate, endDate) },
       ...(shouldSearchLml(location) ? [{ name: "Live Music Locator", run: (detail: Record<string, unknown>) => searchLml(query, location, genre, startDate, endDate) }] : [])
@@ -706,7 +831,9 @@ Deno.serve(async (request: Request) => {
         { id: "commusic", name: "Commusic Center", attribution: "Music event data courtesy of Commusic Center", url: "https://commusicenter.com/data" },
         { id: "classical", name: "Classical Concert Map", attribution: "Concert listings courtesy of Classical Concert Map", url: "https://classicalconcertmap.com/" },
         { id: "malro", name: "MALRO", attribution: "Open cultural event data", url: "https://malro.org/" },
-        { id: "lml", name: "Live Music Locator", attribution: "Data courtesy of Live Music Locator: https://lml.live", url: "https://lml.live/" }
+        { id: "lml", name: "Live Music Locator", attribution: "Data courtesy of Live Music Locator: https://lml.live", url: "https://lml.live/" },
+        { id: "oneticket", name: "One Ticket", attribution: "Public event data from One Ticket", url: "https://oneticket.com.au/" },
+        { id: "brisbane-council", name: "Brisbane City Council", attribution: "Brisbane City Council open data (CC BY 4.0)", url: "https://data.brisbane.qld.gov.au/explore/dataset/music-events/" }
       ],
       coverageNote: "Gigmate combines global and regional free event sources. Coverage differs by provider and country; no source contains every gig worldwide."
     });
