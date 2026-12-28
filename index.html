@@ -53,7 +53,7 @@
       <form id="search-form" class="search-panel">
         <label class="search-field"><span>SEARCH</span><input id="search-query" type="search" placeholder="Try an artist, venue or city…" maxlength="100"></label>
         <label class="search-field"><span>LOCATION</span><input id="search-location" type="text" placeholder="Anywhere worldwide, or enter a city" value="anywhere" maxlength="80"></label>
-        <label class="search-field"><span>GENRE</span><input id="search-genre" type="search" list="genre-options" placeholder="Any genre" maxlength="60"></label>
+        <label class="search-field"><span>GENRE / STYLE · TEXT MATCH</span><input id="search-genre" type="search" list="genre-options" placeholder="Any genre" maxlength="60"></label>
         <label class="search-field date-field"><span>FROM · EARLIEST DATE</span><input id="search-start" type="date" required></label>
         <label class="search-field date-field"><span>TO · LATEST DATE</span><input id="search-end" type="date" required></label>
         <button class="button button-primary search-button" type="submit">Search gigs <span>↗</span></button>
@@ -96,7 +96,7 @@
       <p class="microcopy">Search the worldwide sources by default. Choose a city shortcut or enter any city, region or country.</p>
       <div class="results-toolbar"><div id="result-summary" class="result-summary">Choose your dates and search to discover events.</div></div>
       <div id="results" class="results-grid"><div class="empty-state"><span class="empty-icon">✳</span><h3>Your next favourite gig is out there.</h3><p>Search a band or a place to get started.</p></div></div>
-      <p id="source-note" class="source-note">Gigmate searches one global events catalogue alongside gigs posted by the community. Coverage depends on the ticket marketplaces indexed in the catalogue.</p>
+      <p id="source-note" class="source-note">Gigmate searches one global ticketed-event catalogue alongside public events posted by the community. The provider does not supply official genre tags, so genre matching is best-effort against event and performer text.</p>
     </section>
 
     <section id="create" class="section host-section app-view">
