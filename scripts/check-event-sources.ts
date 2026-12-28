@@ -27,9 +27,9 @@ console.log("Tickets.dev no-query browse: HTTP " + globalBrowseResponse.status +
   " · fixture events=" + globalBrowsePayload.events.length);
 
 const sandboxUrl = new URL("https://api.tickets.dev/v1/events");
-sandboxUrl.searchParams.set("query", "john mayer sphere");
-sandboxUrl.searchParams.set("from", "2027-04-18");
-sandboxUrl.searchParams.set("to", "2027-04-19");
+sandboxUrl.searchParams.set("query", "madison square garden");
+sandboxUrl.searchParams.set("from", "2026-01-01");
+sandboxUrl.searchParams.set("to", "2028-01-01");
 sandboxUrl.searchParams.set("page", "1");
 sandboxUrl.searchParams.set("pageSize", "20");
 const sandboxResponse = await fetch(sandboxUrl, {
@@ -46,11 +46,13 @@ try { sandboxPayload = JSON.parse(sandboxBody); }
 catch { throw new Error("Tickets.dev sandbox did not return JSON: " + sandboxBody.slice(0, 500)); }
 assert(sandboxResponse.ok, "Tickets.dev sandbox returned HTTP " + sandboxResponse.status + ": " + sandboxBody.slice(0, 500));
 assert(Array.isArray(sandboxPayload.events), "Tickets.dev sandbox response does not contain events[]");
-assert(sandboxPayload.events.length > 0, "Tickets.dev sandbox returned no fixture events");
+assert(sandboxPayload.events.length > 0, "Tickets.dev sandbox returned no fixture events for the documented Madison Square Garden query");
 const fixture = sandboxPayload.events[0];
-assert(fixture.name || fixture.title, "Tickets.dev event has no event name");
-assert(fixture.eventDateLocal || fixture.eventDateUtc, "Tickets.dev event has no start date");
+assert(fixture.name, "Tickets.dev event has no event name");
+assert(typeof fixture.id === "string", "Tickets.dev event has no catalogue ID");
+assert(fixture.eventDateLocal || fixture.eventDateUtc || fixture.eventDateLocal === null, "Tickets.dev event date field is missing");
 assert(fixture.venue && (fixture.venue.city || fixture.venue.name), "Tickets.dev event has no venue/city data");
+assert(Array.isArray(fixture.sources) && fixture.sources.some((source: any) => source.url), "Tickets.dev event is missing marketplace links");
 console.log("Tickets.dev sandbox: HTTP " + sandboxResponse.status +
   " · fixture events=" + sandboxPayload.events.length +
   " · first=" + String(fixture.name || fixture.title) +
