@@ -200,38 +200,55 @@ for (const location of ["Gold Coast", "Brisbane", "Sydney", "Anywhere"]) {
 
 if (!ticketsDevRateLimited) {
 console.log("\nRock genre search check");
-const rockWorld = await invokeGigmate("", "Anywhere", 1, "Rock");
-assert(rockWorld.pagination?.mode === "genre-filtered", "Worldwide genre search did not use multi-page genre filtering");
-console.log("Worldwide Rock genre search · " + rockWorld.events.length + " matches · scanned " +
-  String(rockWorld.pagination?.catalogueScanned) + " of " + String(rockWorld.pagination?.catalogueTotal) + " catalogue events.");
-const rockBrisbane = await invokeGigmate("", "Brisbane", 1, "Rock");
-assert(rockBrisbane.pagination?.mode === "genre-filtered", "Brisbane Rock search did not use multi-page genre filtering");
-assert(Number(rockBrisbane.pagination?.catalogueScanned || 0) > 100,
-  "Brisbane Rock search only scanned the first 100 catalogue events");
-console.log("Brisbane Rock search · " + rockBrisbane.events.length + " matches · scanned " +
-  String(rockBrisbane.pagination?.catalogueScanned) + " of " + String(rockBrisbane.pagination?.catalogueTotal) + " catalogue events.");
-const classicRockBrisbane = await invokeGigmate("", "Brisbane", 1, "Classic Rock");
-assert(classicRockBrisbane.pagination?.mode === "genre-filtered", "Classic Rock search did not use multi-page genre filtering");
-assert(Number(classicRockBrisbane.pagination?.catalogueScanned || 0) > 100,
-  "Classic Rock search only scanned the first 100 catalogue events");
-console.log("Brisbane Classic Rock search · " + classicRockBrisbane.events.length + " matches · scanned " +
-  String(classicRockBrisbane.pagination?.catalogueScanned) + " of " + String(classicRockBrisbane.pagination?.catalogueTotaif (!ticketsDevRateLimited) {
-l) + " catalogue events.");
+if (!ticketsDevRateLimited) {
+  const rockWorld = await invokeGigmate("", "Anywhere", 1, "Rock");
+  if (!ticketsDevRateLimited) {
+    assert(rockWorld.pagination?.mode === "genre-filtered", "Worldwide genre search did not use multi-page genre filtering");
+    console.log("Worldwide Rock genre search · " + rockWorld.events.length + " matches · scanned " +
+      String(rockWorld.pagination?.catalogueScanned) + " of " + String(rockWorld.pagination?.catalogueTotal) + " catalogue events.");
+  }
+  if (!ticketsDevRateLimited) {
+    const rockBrisbane = await invokeGigmate("", "Brisbane", 1, "Rock");
+    if (!ticketsDevRateLimited) {
+      assert(rockBrisbane.pagination?.mode === "genre-filtered", "Brisbane Rock search did not use multi-page genre filtering");
+      assert(Number(rockBrisbane.pagination?.catalogueScanned || 0) > 100,
+        "Brisbane Rock search only scanned the first 100 catalogue events");
+      console.log("Brisbane Rock search · " + rockBrisbane.events.length + " matches · scanned " +
+        String(rockBrisbane.pagination?.catalogueScanned) + " of " + String(rockBrisbane.pagination?.catalogueTotal) + " catalogue events.");
+    }
+  }
+  if (!ticketsDevRateLimited) {
+    const classicRockBrisbane = await invokeGigmate("", "Brisbane", 1, "Classic Rock");
+    if (!ticketsDevRateLimited) {
+      assert(classicRockBrisbane.pagination?.mode === "genre-filtered", "Classic Rock search did not use multi-page genre filtering");
+      assert(Number(classicRockBrisbane.pagination?.catalogueScanned || 0) > 100,
+        "Classic Rock search only scanned the first 100 catalogue events");
+      console.log("Brisbane Classic Rock search · " + classicRockBrisbane.events.length + " matches · scanned " +
+        String(classicRockBrisbane.pagination?.catalogueScanned) + " of " + String(classicRockBrisbane.pagination?.catalogueTotal) + " catalogue events.");
+    }
+  }
+} else {
+  console.log("Skipped live genre checks because the free daily catalogue allowance is exhausted.");
 }
 
 console.log("\nPagination checks");
-const worldPage1 = await invokeGigmate("", "Anywhere", 1);
-const worldPage2 = await invokeGigmate("", "Anywhere", 2);
-assert(worldPage1.pagination?.page === 1, "Worldwide first page metadata is incorrect");
-assert(worldPage2.pagination?.page === 2, "Worldwide second page metadata is incorrect");
-assert(worldPage1.pagination?.total > 100, "Worldwide pagination test did not find more than 100 catalogue records");
-assert(worldPage1.events.length > 0 && worldPage2.events.length > 0, "Worldwide pagination returned an empty page unexpectedly");
-const pageOneIds = new Set(worldPage1.events.map((event: any) => event.id));
-assert(!worldPage2.events.some((event: any) => pageOneIds.has(event.id)),
-  "Worldwide page 2 repeated an event from page 1");
-console.log("Pagination passed: two distinct live pages returned, with date-window filtering applied.");
+if (!ticketsDevRateLimited) {
+  const worldPage1 = await invokeGigmate("", "Anywhere", 1);
+  if (!ticketsDevRateLimited) {
+    const worldPage2 = await invokeGigmate("", "Anywhere", 2);
+    if (!ticketsDevRateLimited) {
+      assert(worldPage1.pagination?.page === 1, "Worldwide first page metadata is incorrect");
+      assert(worldPage2.pagination?.page === 2, "Worldwide second page metadata is incorrect");
+      assert(worldPage1.pagination?.total > 100, "Worldwide pagination test did not find more than 100 catalogue records");
+      assert(worldPage1.events.length > 0 && worldPage2.events.length > 0, "Worldwide pagination returned an empty page unexpectedly");
+      const pageOneIds = new Set(worldPage1.events.map((event: any) => event.id));
+      assert(!worldPage2.events.some((event: any) => pageOneIds.has(event.id)),
+        "Worldwide page 2 repeated an event from page 1");
+      console.log("Pagination passed: two distinct live pages returned, with date-window filtering applied.");
+    }
+  }
 } else {
-  console.log("Skipped further live event/genre pagination tests because today's upstream event read limit is exhausted.");
+  console.log("Skipped live pagination checks because the free daily catalogue allowance is exhausted.");
 }
 
 console.log("\nFrontend and source regression checks");
