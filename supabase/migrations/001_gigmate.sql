@@ -90,6 +90,7 @@ create policy "Public events, owners and invited guests can read" on public.gigm
         select 1 from public.gigmate_invite_access access
         where access.event_id = gigmate_events.id
           and access.user_id = auth.uid()
+          and gigmate_events.status = 'published'
       )
     )
   );
@@ -110,6 +111,7 @@ create policy "Owners and accepted invitees read private details" on public.gigm
     or exists (
       select 1 from public.gigmate_invite_access access
       where access.event_id = event_id and access.user_id = auth.uid()
+        and exists (select 1 from public.gigmate_events e where e.id = event_id and e.visibility = 'invite_only' and e.status = 'published')
     )
   );
 drop policy if exists "Only event owners create private details" on public.gigmate_private_details;
@@ -143,7 +145,7 @@ grant insert, update on public.gigmate_profiles to authenticated;
 grant select on public.gigmate_events to anon, authenticated;
 grant insert, update, delete on public.gigmate_events to authenticated;
 grant select, insert, update, delete on public.gigmate_private_details to authenticated;
-grant select on public.gigmate_invite_access to authenticated;
+grant select on public.gigmate_invite_access to anon, authenticated;
 
 create or replace function public.gigmate_create_event_invite(
   p_event_id uuid,
@@ -259,6 +261,31 @@ revoke all on function public.gigmate_revoke_event_invites(uuid) from public, an
 grant execute on function public.gigmate_create_event_invite(uuid, integer, integer) to authenticated;
 grant execute on function public.gigmate_redeem_event_invite(uuid, text) to authenticated;
 grant execute on function public.gigmate_revoke_event_invites(uuid) to authenticated;
+
+
+-- Revoke guest permissions when an invite-only event is no longer published/invite-only.
+create or replace function public.gigmate_cleanup_invites_on_event_change()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $
+begin
+  if old.visibility = 'invite_only'
+     and (new.visibility <> 'invite_only' or new.status <> 'published') then
+    update public.gigmate_invites
+      set revoked_at = coalesce(revoked_at, now())
+      where event_id = old.id and revoked_at is null;
+    delete from public.gigmate_invite_access where event_id = old.id;
+  end if;
+  return new;
+end;
+$;
+
+drop trigger if exists gigmate_cleanup_invites_on_event_change on public.gigmate_events;
+create trigger gigmate_cleanup_invites_on_event_change
+  after update of visibility, status on public.gigmate_events
+  for each row execute function public.gigmate_cleanup_invites_on_event_change();
 
 -- Ensure the database's API roles can use the public schema objects.
 grant usage on schema public to anon, authenticated;
