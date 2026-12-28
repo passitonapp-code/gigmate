@@ -95,7 +95,7 @@ Supabase's dashboard supports creating, editing, deploying and testing Edge Func
 
 6. Click **Send Request**.
 
-This is an example date range. Change the dates to the dates you want to test. The maximum range per Gigmate request is 31 days. The API function divides Live Music Locator requests into windows no longer than seven days.
+This is an example date range. Change the dates to the dates you want to test. The maximum date range per Gigmate request is 365 days. Live Music Locator is queried only for Victorian locations, in windows no longer than seven days.
 
 A successful response is JSON with `events`, `errors` and `sources`. Empty events are possible when the providers have no matching published gigs. If you see a provider error, note which provider failed and its message.
 
