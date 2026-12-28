@@ -88,6 +88,7 @@ assert(melbourneSpecials.offers.length > 0, "Melbourne returned no official venu
 
 
 console.log("\nHeadliner free global city-feed probes");
+const headlinerProbeReport: any[] = [];
 async function probeHeadliner(site: string, label: string, genre: string, daysAhead: number) {
   const from = new Date().toISOString().slice(0, 10);
   const to = new Date(Date.now() + daysAhead * 86400000).toISOString().slice(0, 10);
@@ -107,24 +108,37 @@ async function probeHeadliner(site: string, label: string, genre: string, daysAh
   assert(response.ok, "Headliner " + label + " returned HTTP " + response.status + ": " + body.slice(0, 500));
   const events = Array.isArray(payload) ? payload : Array.isArray(payload.events) ? payload.events :
     Array.isArray(payload.data) ? payload.data : [];
+  const sample = events.slice(0, 12).map((e: any) => ({
+    title: e.title, headline: e.headline, performers: e.performers, genre: e.genre,
+    starts_on: e.starts_on, url: e.url, venue: e.venue?.name,
+    city: e.venue?.city, country: e.venue?.country
+  }));
+  const report = {
+    label, httpStatus: response.status, responseKeys: Object.keys(payload || {}),
+    eventCount: events.length, pagination: payload.pagination || payload.meta || {},
+    url: url.toString(), sample
+  };
+  headlinerProbeReport.push(report);
   console.log("Headliner " + label + ": HTTP " + response.status +
-    " · responseKeys=" + Object.keys(payload || {}).join(",") +
     " · events=" + events.length +
-    " · pagination=" + JSON.stringify(payload.pagination || payload.meta || {}) +
-    " · sample=" + JSON.stringify(events.slice(0, 3).map((e: any) => ({
-      title: e.title, headline: e.headline, performers: e.performers, genre: e.genre,
-      starts_on: e.starts_on, url: e.url, venue: e.venue?.name,
-      city: e.venue?.city, country: e.venue?.country
-    }))));
+    " · pagination=" + JSON.stringify(report.pagination) +
+    " · sample=" + JSON.stringify(sample));
   return { events, payload, url: url.toString() };
 }
 const headlinerMelbourneRock = await probeHeadliner("headliner-melbourne", "Melbourne Rock · 90 days", "rock", 90);
 const headlinerLondonRock = await probeHeadliner("headliner-london-uk", "London Rock · 90 days", "rock", 90);
 const headlinerMelbourneYear = await probeHeadliner("headliner-melbourne", "Melbourne Music · 365 days", "", 365);
+const metallicaMelbourne = headlinerMelbourneYear.events.filter((e: any) =>
+  JSON.stringify([e.title, e.headline, e.performers, e.description]).toLowerCase().includes("metallica")
+);
 console.log("Headliner artist matching probe: Melbourne 365-day events containing Metallica = " +
-  headlinerMelbourneYear.events.filter((e: any) =>
-    JSON.stringify([e.title, e.headline, e.performers, e.description]).toLowerCase().includes("metallica")
-  ).length);
+  metallicaMelbourne.length);
+headlinerProbeReport.push({ label: "Melbourne Metallica exact-name matches", eventCount: metallicaMelbourne.length,
+  sample: metallicaMelbourne.slice(0, 10).map((e: any) => ({
+    title: e.title, performers: e.performers, genre: e.genre, starts_on: e.starts_on, url: e.url
+  })) });
+await Deno.writeTextFile("headliner-probe-summary.json", JSON.stringify(headlinerProbeReport, null, 2));
+console.log("Wrote headliner-probe-summary.json for inspection.");
 
 console.log("Tickets.dev public sandbox integration test");
 const globalBrowseUrl = new URL("https://api.tickets.dev/v1/events");
