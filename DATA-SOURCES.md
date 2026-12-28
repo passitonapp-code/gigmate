@@ -1,12 +1,24 @@
 # Gigmate event sources and coverage
 
+## Ticketmaster Discovery API — major artist and touring events
+
+- Website: https://developer.ticketmaster.com/
+- API: `GET https://app.ticketmaster.com/discovery/v2/events.json`
+- Authentication: a Ticketmaster developer API key stored in Supabase Edge Function Secrets as `TICKETMASTER_API_KEY`.
+- Search supports artist/keyword, music classification, city or country, and date range.
+- The public developer documentation states a default quota of 5,000 requests/day; Ticketmaster's FAQ gives a conservative rate limit of 2 requests/second.
+- Source listings can include Ticketmaster and other platforms such as TicketWeb, Universe and Front Gate, depending on market.
+- Results are subject to Ticketmaster's API terms, supported markets and the inventory published by participating organisers. They are not a complete list of every live show.
+- The API key is never sent to the browser; it is read only by the Supabase Edge Function.
+- Ticketmaster usage is not enabled until the project owner adds the key in Supabase Dashboard > Edge Function Secrets.
+
 ## Commusic Center — international live-music listings
 
 - Website and API documentation: https://commusicenter.com/developers
 - Endpoint: `GET https://commusicenter.com/api/v1/events`
 - Authentication: no API key required.
 - Parameters: `city`, `limit` (maximum 50), and `offset`.
-- Responses are CDN-cached for five minutes; the API asks clients to keep request volume reasonable.
+- Responses are cached for ten minutes by Gigmate; the API asks clients to keep request volume reasonable.
 - Attribution: Gigmate links to Commusic Center data in the site footer.
 - Gigmate requests one page of up to 50 listings per search to avoid unnecessary concurrent requests.
 
@@ -23,7 +35,7 @@
 ## Classical Concert Map — classical and opera listings
 
 - Website and API documentation: https://classicalconcertmap.com/api-docs/
-- Endpoint: `GET https://www.classicalconcertmap.com/api/concerts`
+- Endpoint: `GET https://classicalconcertmap.com/api/concerts`
 - Authentication: no API key required.
 - Gigmate uses this source only when a classical, orchestral, opera, chamber or choral genre is selected.
 - Coverage is not complete and varies by country. Credit Classical Concert Map when using its listings.
@@ -37,7 +49,7 @@
 - Endpoint: `GET /gigs/query`
 - Parameters: `location`, `date_from`, and `date_to`.
 - The public unauthenticated date window is limited to seven days per request.
-- The source's published gig guide is focused on Melbourne/Victoria, so Gigmate only queries it for Victorian locations.
+- The source's published gig guide is focused on Melbourne/Victoria, so Gigmate queries it for Victorian searches and for Anywhere searches (where returned Victorian listings can add to the global result set).
 - Attribution: "Data courtesy of Live Music Locator: https://lml.live".
 
 ## Gigmate community event listings
@@ -48,10 +60,10 @@ The exact address for a private event is held in a separate database table prote
 
 ## Coverage limitations
 
-Gigmate currently combines Commusic Center's international live-music feed, MALRO's open cultural-event database, Classical Concert Map for classical searches, Live Music Locator for Victorian searches, and events posted by Gigmate members.
+Gigmate combines Ticketmaster (once configured), Commusic Center, MALRO, Classical Concert Map for classical searches, Live Music Locator for Victorian searches, and events posted by Gigmate members.
 
-No included source guarantees every gig or tour date worldwide. In particular, the international feeds may not contain small venue shows, independently promoted gigs or every event in Tokyo and other cities. A city search with no results does not prove that no gigs are taking place; it means the connected feeds did not return a matching listing for that date range.
+No included source guarantees every gig or tour date worldwide. In particular, open feeds may not contain small venue shows, independently promoted gigs or every event in Tokyo, Singapore and other cities. A city search with no results does not prove that no gigs are taking place; it means the connected feeds did not return a matching listing for that date range.
 
-Gigmate does not scrape ticketing platforms and does not use JamBase or Ticketmaster. Search coverage depends on public data supplied by the providers and on events submitted by Gigmate users.
+Gigmate does not scrape ticketing platforms and does not use JamBase or Songkick. Search coverage depends on public data supplied by providers and on events submitted by Gigmate users.
 
 Check each provider's current terms and attribution requirements before commercialising or redistributing provider data.
