@@ -318,7 +318,7 @@ async function searchMusick(
   const normalised = rows.map(normaliseMusick)
     .filter((event: GigmateEvent | null): event is GigmateEvent => !!event);
   const locationFilter = city || (normalText(location).trim() === "australia" ? "Australia" : location);
-  const matched = normalised.filter(event =>
+  const matched = normalised.filter((event: GigmateEvent) =>
     eventInRange(event, startDate, endDate) &&
     eventMatchesQuery(event, query) &&
     eventMatchesGenre(event, genre) &&
