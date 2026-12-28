@@ -386,7 +386,7 @@ Deno.serve(async (request: Request) => {
     // a genre filter. Tickets.dev has no formal genre field, so matching only
     // page 1 silently discarded rock and other artists on later pages.
     const scopedLocation = location.toLowerCase() !== "anywhere" ? location : "";
-    const apiQuery = userQuery || scopedLocation || "concert";
+    const apiQuery = userQuery || scopedLocation || genre || "concert";
     const diagnostics: Record<string, unknown>[] = [];
     try {
       let pagination: Record<string, unknown>;
