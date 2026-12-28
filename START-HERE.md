@@ -168,6 +168,7 @@ Each card identifies its provider. Gigmate combines several limited sources:
 - **One Ticket** — public event listings, mainly useful for Australian events; no developer key required.
 - **Headliner.guide** — free venue-calendar feeds for selected cities. Feed coverage can be much smaller than the events on Headliner's website.
 - **OpenWeb Ninja Events** — optional Google Events search. It requires a separate API key, returns up to 10 cards per search query and is not available in every country. See the optional setup below.
+- **Musick Australia** — optional dedicated Australian gig database with more than 11,000 upcoming listings. It requires a RapidAPI key; the free plan is 100 calls/month and the published 10,000-call plan is $9.99/month.
 - **Brisbane City Council** — Brisbane-only open-data events. These are now excluded from Anywhere and Australia searches.
 - **Classical Concert Map** — specialist classical, orchestral, opera, chamber and choral listings.
 - **Live Music Locator** — a Victorian gig guide. These events are only included for searches in its Victorian coverage, never for Anywhere.
@@ -189,6 +190,20 @@ The extra provider is wired into the search function but stays inactive until it
 5. Save the secret. Do not paste it into GitHub, `app.js` or any public file.
 
 The API currently reads Google's Events carousel, which has a limit of 10 event cards per query and no pagination. Some countries do not show the carousel. It can improve individual city searches, but it does not turn Gigmate into an exhaustive worldwide events catalogue. Review OpenWeb Ninja's terms and the original event publisher's terms before monetising or reusing event content.
+
+### Optional: connect Musick Australian gigs
+
+Musick is a separate Australian-only live-music database. It can add gigs from cities and regional towns that are not in the other free feeds.
+
+1. Open the [Musick developer page](https://musick.com.au/developers/) and follow its RapidAPI documentation link.
+2. The provider currently lists 100 free API requests/month and a $9.99/month plan for 10,000 requests. The free allowance is for testing and may not be enough for a public app.
+3. Create or use a RapidAPI account, subscribe to the Musick API plan you choose, and copy the API key.
+4. In Supabase, open **Edge Functions → Secrets** and add:
+   - Name: `MUSICK_RAPIDAPI_KEY`
+   - Value: your RapidAPI key
+5. Save the secret. Do not paste it into GitHub, `app.js` or this chat.
+
+Gigmate only calls Musick when the search location is an Australian city or Australia. It is deliberately not used for **Anywhere**, because it contains Australian events only.
 
 ## Part H — Create and manage your own event
 
