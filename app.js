@@ -928,6 +928,7 @@
       page: activeSearchPage,
       hasMore: activeSearchHasMore,
       pagination,
+      partialScan: Boolean(pagination.quotaLimited),
       rateLimited: Boolean(openResult.data?.rateLimited),
       needsKey: (openResult.data?.setupRequired || []).includes("TICKETS_DEV_API_KEY")
     });
@@ -948,11 +949,18 @@
             ? "Global event search couldn't complete: " + requestError
             : "No matching ticketed events were returned for these filters and dates.";
     if (pagination.mode === "genre-filtered") {
-      msg += " · " + String(pagination.total || 0) + " " + genreName +
-        " matches after checking " + String(pagination.catalogueScanned || 0) +
-        " of " + String(pagination.catalogueTotal || 0) + " catalogue events.";
-      if (pagination.scanTruncated) msg += " The catalogue is larger than the 2,000-event scan limit; narrow the dates or city.";
-      if (!pagination.total && !requestError) {
+      if (pagination.quotaLimited) {
+        msg += " · partial " + genreName + " scan: checked " +
+          String(pagination.catalogueScanned || 0) + " of " +
+          String(pagination.catalogueTotal || 0) +
+          " catalogue events before the provider's daily allowance was reached. Any matches shown are partial; retry after 00:00 UTC for the remaining pages.";
+      } else {
+        msg += " · " + String(pagination.total || 0) + " " + genreName +
+          " matches after checking " + String(pagination.catalogueScanned || 0) +
+          " of " + String(pagination.catalogueTotal || 0) + " catalogue events.";
+      }
+      if (pagination.scanTruncated && !pagination.quotaLimited) msg += " The catalogue is larger than the 2,000-event scan limit; narrow the dates or city.";
+      if (!pagination.total && !requestError && !pagination.quotaLimited) {
         msg = "No " + genreName + " matches found after checking " +
           String(pagination.catalogueScanned || 0) + " events for " + locationName +
           ". Search checks artist and event names because Tickets.dev does not supply official genre tags.";
@@ -974,6 +982,13 @@
   function renderResults(events, context = {}) {
     const root = $("results"); root.innerHTML = "";
     if (!events.length) {
+      if (context.partialScan) {
+        root.innerHTML = '<div class="empty-state"><span class="empty-icon">◷</span><h3>Genre scan paused at the daily limit.</h3><p>Gigmate checked ' +
+          escapeHtml(String(context.pagination?.catalogueScanned || 0)) + ' of ' +
+          escapeHtml(String(context.pagination?.catalogueTotal || 0)) +
+          ' catalogue events before the free daily read allowance ran out. No matching results were found in the pages checked; that is not a complete no-results answer. Try this search again after 00:00 UTC.</p></div>';
+        return;
+      }
       if (context.rateLimited) {
         root.innerHTML = '<div class="empty-state"><span class="empty-icon">◷</span><h3>Daily event-search allowance reached.</h3><p>Gigmate has reached the free Tickets.dev catalogue read limit for today. Previously cached searches can still load; new event pages become available again after 00:00 UTC.</p></div>';
         return;
