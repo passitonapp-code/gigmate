@@ -75,11 +75,11 @@ function normaliseVenue(element: any, userLat: number, userLon: number): OSMVenu
   const lunchSpecialEnabled = !!lunchSpecialValue && !["no", "false", "0"].includes(lunchSpecialValue);
   const lunchMenuSchedule = clean(tags["lunch:menu"], 300);
   const lunchService = clean(tags.lunch, 300);
-  const lunchSchedule = /\\d{1,2}:\\d{2}/.test(lunchMenuSchedule)
+  const lunchSchedule = /\d{1,2}:\d{2}/.test(lunchMenuSchedule)
     ? lunchMenuSchedule
-    : (/\\d{1,2}:\\d{2}/.test(lunchService) ? lunchService : "");
+    : (/\d{1,2}:\d{2}/.test(lunchService) ? lunchService : "");
   const lunchDetails = clean(tags["lunch:specials:description"] || tags["lunch:menu:description"] ||
-    tags["specials:lunch"] || tags["lunch:menu:url"] || "", 300);
+    tags["specials:lunch"], 300);
 
   const deals: OSMVenue["deals"] = [];
   if (drinkSchedule || drinkDetails) {
