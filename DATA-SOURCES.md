@@ -68,3 +68,18 @@ No included source guarantees every gig or tour date worldwide. In particular, o
 Gigmate does not scrape ticketing platforms and does not use JamBase or Songkick. Search coverage depends on public data supplied by providers and on events submitted by Gigmate users.
 
 Check each provider's current terms and attribution requirements before commercialising or redistributing provider data.
+
+
+## SeatGeek Platform API — optional major-artist search
+
+- Website: https://seatgeek.com/
+- Developer portal: https://developer.seatgeek.com/
+- API: `GET https://api.seatgeek.com/2/events`
+- Authentication: a SeatGeek `client_id`, stored in Supabase Edge Function Secrets as `SEATGEEK_CLIENT_ID`. Do not put it in frontend code or GitHub.
+- The API returns event, performer and venue data and supports concert-type, artist keyword, city/country and date filters.
+- SeatGeek's published legacy API documentation describes the API as free and open, but the current API terms reserve the right to limit access, change availability or charge fees. No universal daily request quota is published in the documentation reviewed; do not assume unlimited use.
+- Geographic coverage is strongest in the United States and Canada and is explicitly described as weaker internationally. It is a supplement, not a complete worldwide touring database.
+- SeatGeek requires attribution wherever its content is displayed. Review the current [API terms](https://seatgeek.com/api-terms) before public launch or monetisation.
+- This integration is optional and only runs after `SEATGEEK_CLIENT_ID` is configured.
+
+Gigmate can combine SeatGeek (once configured), Ticketmaster (once configured), Commusic Center, MALRO, Classical Concert Map for classical searches, Live Music Locator for Victorian searches, and events posted by Gigmate members. Neither SeatGeek nor Ticketmaster is a mandatory dependency.
