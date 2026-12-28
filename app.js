@@ -6,6 +6,19 @@
   const addDays = (date, days) => { const d = new Date(date + "T12:00:00"); d.setDate(d.getDate() + days); return d.toISOString().slice(0, 10); };
   const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
   const safeUrl = (value) => { try { const u = new URL(value); return ["https:", "http:"].includes(u.protocol) ? u.href : ""; } catch (_) { return ""; } };
+  function matchesLocationFilter(event, locationName) {
+    const location = String(locationName || "").trim().toLowerCase();
+    if (!location || location === "anywhere") return true;
+    const terms = location.split(/[, ]+/).filter(Boolean);
+    const haystack = [event.venue, event.city, event.region, event.country, event.description].join(" ").toLowerCase();
+    return terms.every(term => haystack.includes(term));
+  }
+  function matchesGenreFilter(event, genreName) {
+    const genre = String(genreName || "").trim().toLowerCase();
+    if (!genre) return true;
+    const haystack = [event.genre, event.title, event.artist, event.description].join(" ").toLowerCase();
+    return haystack.includes(genre);
+  }
   let supabase = null, session = null, isSignup = false, toastTimer = null;
   const pendingInvite = new URLSearchParams(location.search);
 
@@ -190,11 +203,11 @@
   }
   async function runSearch() {
     if (!supabase) return;
-    const { start, end } = currentSearchDates(), query = $("search-query").value.trim(), locationName = $("search-location").value.trim() || "anywhere";
+    const { start, end } = currentSearchDates(), query = $("search-query").value.trim(), locationName = $("search-location").value.trim() || "anywhere", genreName = $("search-genre").value.trim();
     if (end < start) return notify("The end date must be on or after the start date.");
     $("result-summary").textContent = "Searching free event feeds and community listings…";
     $("results").innerHTML = '<div class="empty-state"><h3>Looking for good noise…</h3><p>Searching the selected sources.</p></div>';
-    const openPromise = supabase.functions.invoke("search-open-events", { body: { query, location: locationName, startDate: start, endDate: end } });
+    const openPromise = supabase.functions.invoke("search-open-events", { body: { query, location: locationName, genre: genreName, startDate: start, endDate: end } });
     let community = [];
     let communityError = null;
     const dbPromise = supabase.from("gigmate_events").select("id,title,artist,genre,event_type,venue,city,region,country,event_date,start_time,price_text,ticket_url,description,visibility")
@@ -202,13 +215,17 @@
     const [openResult, dbResult] = await Promise.all([openPromise, dbPromise]);
     if (dbResult.error) communityError = dbResult.error.message; else community = dbResult.data || [];
     const q = query.toLowerCase();
-    community = community.filter(ev => !q || [ev.title, ev.artist, ev.genre, ev.venue, ev.city, ev.description].some(v => String(v || "").toLowerCase().includes(q)))
-      .map(ev => ({ id: "community-" + ev.id, source: "community", title: ev.title, artist: ev.artist, venue: ev.venue, city: ev.city, region: ev.region, country: ev.country, date: ev.event_date, time: ev.start_time, price: ev.price_text, url: ev.ticket_url, description: ev.description }));
-    const openEvents = openResult.data?.events || [];
+    community = community.filter(ev =>
+      (!q || [ev.title, ev.artist, ev.genre, ev.venue, ev.city, ev.description].some(v => String(v || "").toLowerCase().includes(q))) &&
+      matchesGenreFilter(ev, genreName) && matchesLocationFilter(ev, locationName)
+    ).map(ev => ({ id: "community-" + ev.id, source: "community", title: ev.title, artist: ev.artist, genre: ev.genre, venue: ev.venue, city: ev.city, region: ev.region, country: ev.country, date: ev.event_date, time: ev.start_time, price: ev.price_text, url: ev.ticket_url, description: ev.description }));
+    const openEvents = (openResult.data?.events || []).filter(ev => matchesGenreFilter(ev, genreName) && matchesLocationFilter(ev, locationName));
     const all = [...community, ...openEvents].sort((a,b) => String(a.date).localeCompare(String(b.date)) || String(a.time || "").localeCompare(String(b.time || "")));
     renderResults(all);
     const errors = openResult.error ? openResult.error.message : (openResult.data?.errors || []).join(" ");
     let msg = all.length + " event" + (all.length === 1 ? "" : "s") + " found (" + start + " to " + end + ").";
+    const activeFilters = [locationName.toLowerCase() !== "anywhere" ? locationName : "", genreName].filter(Boolean);
+    if (activeFilters.length) msg += " Filters: " + activeFilters.join(" · ") + ".";
     if (errors || communityError) msg += " Some source(s) did not respond; " + [errors, communityError].filter(Boolean).join(" ");
     $("result-summary").textContent = msg;
   }
@@ -221,7 +238,7 @@
       const location = [ev.venue, ev.city, ev.region, ev.country].filter(Boolean).join(" · ");
       const dateText = ev.date ? new Date(ev.date + "T12:00:00").toLocaleDateString(undefined, { weekday:"short", day:"numeric", month:"short", year:"numeric" }) : "Date TBA";
       const link = safeUrl(ev.url);
-      card.innerHTML = '<div class="event-card-top"></div><div class="event-card-body"><div class="event-meta"><span>' + escapeHtml(dateText + (ev.time ? " · " + ev.time : "")) + '</span><span class="source-tag">' + escapeHtml(sourceName) + '</span></div><h3>' + escapeHtml(ev.title || "Untitled event") + '</h3><p class="event-artist">' + escapeHtml(ev.artist || ev.genre || "") + '</p><p class="event-detail">' + escapeHtml(location || "Location not supplied") + '</p><p class="event-detail">' + escapeHtml(ev.price || "") + '</p><div class="event-card-bottom"><span class="event-detail">' + escapeHtml((ev.description || "").slice(0, 95)) + '</span>' + (link ? '<a href="' + escapeHtml(link) + '" target="_blank" rel="noopener noreferrer">EVENT INFO ↗</a>' : '<span class="event-detail">No external link</span>') + '</div></div>';
+      card.innerHTML = '<div class="event-card-top"></div><div class="event-card-body"><div class="event-meta"><span>' + escapeHtml(dateText + (ev.time ? " · " + ev.time : "")) + '</span><span class="source-tag">' + escapeHtml(sourceName) + '</span></div><h3>' + escapeHtml(ev.title || "Untitled event") + '</h3>' + (ev.artist ? '<p class="event-artist">' + escapeHtml(ev.artist) + '</p>' : '') + (ev.genre ? '<p class="event-detail event-genre">GENRE · ' + escapeHtml(ev.genre) + '</p>' : '') + '<p class="event-detail">' + escapeHtml(location || "Location not supplied") + '</p><p class="event-detail">' + escapeHtml(ev.price || "") + '</p><div class="event-card-bottom"><span class="event-detail">' + escapeHtml((ev.description || "").slice(0, 95)) + '</span>' + (link ? '<a href="' + escapeHtml(link) + '" target="_blank" rel="noopener noreferrer">EVENT INFO ↗</a>' : '<span class="event-detail">No external link</span>') + '</div></div>';
       root.append(card);
     });
   }
