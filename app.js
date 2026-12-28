@@ -2,8 +2,9 @@
   "use strict";
   const cfg = window.GIGMATE_CONFIG || {};
   const $ = (id) => document.getElementById(id);
-  const todayISO = () => new Date().toISOString().slice(0, 10);
-  const addDays = (date, days) => { const d = new Date(date + "T12:00:00"); d.setDate(d.getDate() + days); return d.toISOString().slice(0, 10); };
+  const localDateISO = (date) => date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
+  const todayISO = () => localDateISO(new Date());
+  const addDays = (date, days) => { const d = new Date(date + "T12:00:00"); d.setDate(d.getDate() + days); return localDateISO(d); };
   const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
   const safeUrl = (value) => { try { const u = new URL(value); return ["https:", "http:"].includes(u.protocol) ? u.href : ""; } catch (_) { return ""; } };
   function matchesLocationFilter(event, locationName) {
@@ -89,9 +90,6 @@
     const isGigmateOwner = !!session && session.user.id === GIGMATE_OWNER_ID;
     if (ownerInbox) ownerInbox.classList.toggle("hidden", !isGigmateOwner);
     if (isGigmateOwner) loadAdvertiserInbox();
-    const specialForm = $("venue-special-form");
-    if (specialForm) specialForm.querySelectorAll("input,select,textarea,button").forEach(el => el.disabled = !session);
-    if (!session) setMessage("special-form-message", "Sign in to post a venue special.");
     $("my-events-section").classList.toggle("hidden", !session);
     if (!session) setMessage("profile-message", "Sign in to edit your profile.");
     if (session) {
@@ -109,11 +107,11 @@
   }
   function currentSearchDates() {
     const start = $("search-start").value || todayISO();
-    const end = $("search-end").value || addDays(start, 30);
+    const end = $("search-end").value || addDays(start, 180);
     return { start, end };
   }
   async function init() {
-    $("search-start").value = todayISO(); $("search-end").value = addDays(todayISO(), 30);
+    $("search-start").value = todayISO(); $("search-end").value = addDays(todayISO(), 180);
     $("event-date").min = todayISO();
     if (!cfg.supabaseUrl || !cfg.supabasePublishableKey || !window.supabase?.createClient) {
       notify("Supabase configuration is missing. Check supabase-config.js.");
@@ -126,7 +124,7 @@
     session = data.session; setAuthUi();
     supabase.auth.onAuthStateChange((_event, nextSession) => {
       session = nextSession; setAuthUi();
-      if (session) setTimeout(() => redeemInviteFromUrl(), 0);
+      if (session) setTimeout(() => processInviteIfPresent(), 0);
     });
     await processInviteIfPresent();
     if (location.hash === "#discover") runSearch();
@@ -170,8 +168,9 @@
     $("community-search-form").addEventListener("submit", (e) => { e.preventDefault(); loadCommunity(); });
     $("dm-form").addEventListener("submit", sendPrivateMessage);
     $("event-form").addEventListener("submit", saveEvent);
-    $("venue-special-form").addEventListener("submit", saveVenueSpecial);
     $("advertiser-form").addEventListener("submit", submitAdvertiserEnquiry);
+    $("invite-password-form").addEventListener("submit", (e) => { e.preventDefault(); redeemInviteFromUrl(); });
+    $("use-my-location").addEventListener("click", findNearbyVenueSpecials);
     $("cancel-edit-btn").addEventListener("click", resetEventForm);
   }
   async function handleAuth(e) {
@@ -672,9 +671,11 @@
     const { data, error } = await supabase.rpc("gigmate_create_event_invite", { p_event_id: eventId, p_expires_in_days: 30, p_max_uses: 50 });
     if (error) return notify(error.message);
     const result = Array.isArray(data) ? data[0] : data;
-    const link = location.origin + location.pathname + "?invite_event=" + encodeURIComponent(eventId) + "&code=" + encodeURIComponent(result.code);
-    try { await navigator.clipboard.writeText(link); notify("Invitation link copied. Send it only to your guests."); }
-    catch (_) { window.prompt("Copy this private invitation link:", link); }
+    const link = location.origin + location.pathname + "?invite_event=" + encodeURIComponent(eventId) + "#invite-event-panel";
+    const shareText = "Gigmate event invitation\n\nOpen this link:\n" + link + "\n\nThen sign in and enter this event password:\n" + result.code + "\n\nKeep the link and password private.";
+    try { await navigator.clipboard.writeText(link); } catch (_) {}
+    window.prompt("Your event password is shown below. Send BOTH the invitation link and this password to your guests. The password is not embedded in the link.", shareText);
+    notify("New invitation created. Link copied; the password is displayed for you to share.");
   }
   async function runSearch() {
     if (!supabase) return;
@@ -731,26 +732,51 @@
     });
   }
   async function processInviteIfPresent() {
-    if (!pendingInvite.get("invite_event") || !pendingInvite.get("code")) return;
+    if (!pendingInvite.get("invite_event")) return;
     $("invite-event-panel").classList.remove("hidden");
-    $("invite-event-content").textContent = session ? "Checking your invitation…" : "You have an invitation. Sign in or create your Gigmate account above, then this page will redeem the code.";
+    $("invite-password-step").classList.remove("hidden");
+    $("invite-event-details").classList.add("hidden");
+    $("invite-password").value = "";
+    $("invite-password-message").textContent = session
+      ? "Enter the password supplied by the event host."
+      : "Sign in or create a Gigmate account, then enter the password supplied by the event host.";
     navigateTo("invite-event-panel");
-    if (session) await redeemInviteFromUrl();
   }
+
   async function redeemInviteFromUrl() {
-    const eventId = pendingInvite.get("invite_event"), code = pendingInvite.get("code");
-    if (!eventId || !code || !session || !supabase) return;
-    $("invite-event-panel").classList.remove("hidden");
-    $("invite-event-content").textContent = "Checking your invitation…";
+    const eventId = pendingInvite.get("invite_event");
+    const code = $("invite-password").value.trim();
+    if (!eventId || !code) {
+      $("invite-password-message").textContent = "Enter the event password supplied by the host.";
+      return;
+    }
+    if (!session || !supabase) {
+      $("invite-password-message").textContent = "Sign in first, then enter the password.";
+      return;
+    }
+    $("unlock-event-btn").disabled = true;
+    $("invite-password-message").textContent = "Checking password…";
     const { error } = await supabase.rpc("gigmate_redeem_event_invite", { p_event_id: eventId, p_code: code });
-    if (error) { $("invite-event-content").textContent = "Invitation could not be accepted: " + error.message; return; }
+    if (error) {
+      $("invite-password-message").textContent = "Password not accepted: " + error.message;
+      $("unlock-event-btn").disabled = false;
+      return;
+    }
     const { data: event, error: eventError } = await supabase.from("gigmate_events").select("*").eq("id", eventId).single();
-    if (eventError) { $("invite-event-content").textContent = "You were accepted, but the event could not be loaded: " + eventError.message; return; }
+    if (eventError) {
+      $("invite-password-message").textContent = "Password accepted, but the event could not be loaded: " + eventError.message;
+      $("unlock-event-btn").disabled = false;
+      return;
+    }
     const { data: detail } = await supabase.from("gigmate_private_details").select("exact_address").eq("event_id", eventId).maybeSingle();
-    $("invite-event-content").innerHTML = '<div class="event-meta"><span>INVITATION ACCEPTED</span><span class="source-tag">Gigmate private event</span></div><h3>' + escapeHtml(event.title) + '</h3><p>' + escapeHtml([event.artist, event.event_date, event.start_time, event.venue, event.city, event.region, event.country].filter(Boolean).join(" · ")) + '</p><p>' + escapeHtml(event.description || "") + '</p>' + (detail?.exact_address ? '<p><strong>Private address:</strong> ' + escapeHtml(detail.exact_address) + '</p>' : '') + '<p class="form-hint">This event is visible to your signed-in account because you redeemed its invitation.</p>';
+    $("invite-event-details").innerHTML = '<div class="event-meta"><span>PASSWORD ACCEPTED</span><span class="source-tag">Private Gigmate event</span></div><h3>' + escapeHtml(event.title) + '</h3><p>' + escapeHtml([event.artist, event.event_date, event.start_time, event.venue, event.city, event.region, event.country].filter(Boolean).join(" · ")) + '</p><p>' + escapeHtml(event.description || "") + '</p>' + (detail?.exact_address ? '<p><strong>Private address:</strong> ' + escapeHtml(detail.exact_address) + '</p>' : '') + '<p class="form-hint">This event was unlocked for your signed-in account after the host password was accepted.</p>';
+    $("invite-password-step").classList.add("hidden");
+    $("invite-event-details").classList.remove("hidden");
     history.replaceState({}, "", location.pathname + location.hash);
-    pendingInvite.delete("invite_event"); pendingInvite.delete("code");
+    pendingInvite.delete("invite_event");
+    pendingInvite.delete("code");
     navigateTo("invite-event-panel");
+    notify("Event unlocked.");
   }
   init().catch(err => { console.error(err); notify("Gigmate could not finish starting. Check your Supabase setup."); });
 })();
