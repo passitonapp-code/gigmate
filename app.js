@@ -935,8 +935,8 @@
     if (providerErrors.length) msg += " Provider errors: " + providerErrors.join(" | ") + ".";
     if (communityError) msg += " Community events: " + communityError + ".";
     if (commusicResult.error) msg += " Commusic Center: " + commusicResult.error + ".";
-    if (setupRequired.includes("Ticketmaster")) {
-      msg += " Worldwide catalogue not connected: add a free Ticketmaster Discovery API key (5,000 requests/day) to the Supabase Edge Function secret TICKETMASTER_API_KEY.";
+    if (setupRequired.includes("OpenWeb Ninja Events")) {
+      msg += " Extra event search is not connected: OpenWeb Ninja's API key must be saved as the Supabase Edge Function secret OPENWEBNINJA_API_KEY. Its Google Events results are limited to 10 cards per query and are not available in every country.";
     }
     const diagnostics = [...(openResult.data?.providerDiagnostics || []),
       { name: "Commusic Center browser feed", matchedCount: commusicEvents.length, rawCount: commusicResult.rawCount, ...(commusicResult.error ? { error: commusicResult.error } : {}) }];
@@ -955,10 +955,12 @@
     if (!events.length) { root.innerHTML = '<div class="empty-state"><span class="empty-icon">✳</span><h3>No matching listings came back.</h3><p>Try another artist, city or date range. The free feeds do not contain every event.</p></div>'; return; }
     events.forEach(ev => {
       const card = document.createElement("article"); card.className = "event-card"; card.dataset.source = ev.source;
-      const sourceName = ev.source === "headliner" ? "Events provided by Headliner.guide" : ev.source === "seatgeek" ? "SeatGeek" : ev.source === "ticketmaster" ? "Ticketmaster" : ev.source === "oneticket" ? "One Ticket" : ev.source === "brisbane-council" ? "Brisbane City Council" : ev.source === "commusic" ? "Commusic Center" : ev.source === "classical" ? "Classical Concert Map" : ev.source === "malro" ? "MALRO open data" : ev.source === "lml" ? "Live Music Locator · Victoria" : "Gigmate community";
+      const sourceName = ev.source === "headliner" ? "Events provided by Headliner.guide" : ev.source === "openwebninja" ? "Google Events via OpenWeb Ninja" : ev.source === "oneticket" ? "One Ticket" : ev.source === "brisbane-council" ? "Brisbane City Council" : ev.source === "commusic" ? "Commusic Center" : ev.source === "classical" ? "Classical Concert Map" : ev.source === "malro" ? "MALRO open data" : ev.source === "lml" ? "Live Music Locator · Victoria" : "Gigmate community";
       const sourceTag = ev.source === "headliner"
         ? '<a class="source-tag" href="https://headliner.guide/" target="_blank" rel="noopener noreferrer">Events provided by Headliner.guide ↗</a>'
-        : '<span class="source-tag">' + escapeHtml(sourceName) + '</span>';
+        : ev.source === "openwebninja"
+          ? '<a class="source-tag" href="https://www.openwebninja.com/api/real-time-events-search" target="_blank" rel="noopener noreferrer">Google Events via OpenWeb Ninja ↗</a>'
+          : '<span class="source-tag">' + escapeHtml(sourceName) + '</span>';
       const location = [ev.venue, ev.city, ev.region, ev.country].filter(Boolean).join(" · ");
       const dateText = ev.date ? new Date(ev.date + "T12:00:00").toLocaleDateString(undefined, { weekday:"short", day:"numeric", month:"short", year:"numeric" }) : "Date TBA";
       const link = safeUrl(ev.url);
