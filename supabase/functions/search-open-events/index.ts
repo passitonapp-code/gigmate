@@ -6,7 +6,7 @@ const corsHeaders = {
 
 type GigmateEvent = {
   id: string;
-  source: "headliner" | "malro" | "lml" | "classical" | "ticketmaster" | "seatgeek" | "oneticket" | "brisbane-council";
+  source: "headliner" | "malro" | "lml" | "classical" | "ticketmaster" | "seatgeek" | "oneticket" | "brisbane-council" | "openwebninja";
   title: string;
   artist?: string;
   genre?: string;
@@ -148,6 +148,7 @@ function safeIsoDate(value: unknown): string {
 function extractEvents(payload: any): any[] {
   if (Array.isArray(payload)) return payload;
   if (Array.isArray(payload?.events)) return payload.events;
+  if (Array.isArray(payload?.events_results)) return payload.events_results;
   if (Array.isArray(payload?.results)) return payload.results;
   if (Array.isArray(payload?.records)) return payload.records;
   if (Array.isArray(payload?.result)) return payload.result;
@@ -605,6 +606,112 @@ function normaliseHeadliner(item: any, location: string): GigmateEvent | null {
   };
 }
 
+
+function normaliseOpenWebNinja(item: any): GigmateEvent | null {
+  const venue = item?.venue && typeof item.venue === "object" ? item.venue : {};
+  const rawStart = item?.start_time_utc || item?.start_time || "";
+  let date = safeIsoDate(rawStart);
+  if (!date && /\\b20\\d{2}\\b/.test(String(item?.date_human_readable || ""))) {
+    const parsed = new Date(String(item.date_human_readable));
+    if (!Number.isNaN(parsed.getTime())) date = parsed.toISOString().slice(0, 10);
+  }
+  if (!date) return null;
+
+  const timeSource = String(item?.start_time || item?.start_time_utc || "");
+  const clock = timeSource.match(/(?:T|\\s)(\\d{1,2}:\\d{2}(?:\\s?[AP]M)?)/i);
+  const time = clock?.[1] || (/\\b\\d{1,2}:\\d{2}\\s?[AP]M\\b/i.test(timeSource) ? timeSource : undefined);
+  const tickets = Array.isArray(item?.ticket_links) ? item.ticket_links : [];
+  const information = Array.isArray(item?.info_links) ? item.info_links : [];
+  const eventUrl = item?.link || tickets.find((entry: any) => typeof entry?.link === "string")?.link ||
+    information.find((entry: any) => typeof entry?.link === "string")?.link;
+  const tags = listText(item?.tags);
+  const category = typeof item?.category === "string" ? item.category : "";
+  const price = typeof item?.price === "string" || typeof item?.price === "number"
+    ? String(item.price) : (item?.is_free === true ? "Free" : "");
+
+  return {
+    id: "openwebninja-" + String(item?.entity_id || item?.event_id || [item?.name || item?.title, date, venue?.name].join("-")),
+    source: "openwebninja",
+    title: item?.name || item?.title || "Live music event",
+    artist: listText(item?.performers || item?.artist) || undefined,
+    genre: [category, tags].filter(Boolean).join(", ") || undefined,
+    venue: venue?.name || venue?.full_address || undefined,
+    city: venue?.city || undefined,
+    region: venue?.state || undefined,
+    country: venue?.country || undefined,
+    date,
+    time,
+    price,
+    url: typeof eventUrl === "string" && /^https?:\\/\\//i.test(eventUrl) ? eventUrl : undefined,
+    description: typeof item?.description === "string" ? item.description : "",
+    image: typeof item?.thumbnail === "string" && /^https:\\/\\//i.test(item.thumbnail) ? item.thumbnail : undefined
+  };
+}
+
+async function searchOpenWebNinja(
+  query: string,
+  location: string,
+  genre: string,
+  startDate: string,
+  endDate: string,
+  apiKey: string,
+  diagnostic: Record<string, unknown> = {}
+): Promise<GigmateEvent[]> {
+  const dateLabel = (value: string) => new Date(value + "T12:00:00Z").toLocaleDateString("en-US", {
+    month: "short", day: "numeric", year: "numeric", timeZone: "UTC"
+  });
+  const terms = [genre, query, "live music concerts"].filter(Boolean).join(" ");
+  const locationPhrase = normalText(location).trim() === "anywhere" ? "worldwide" : "in " + location;
+  const searchText = terms + " " + locationPhrase + " between " +
+    dateLabel(startDate) + " and " + dateLabel(endDate);
+
+  const url = new URL("https://api.openwebninja.com/realtime-events-data/search-events");
+  url.searchParams.set("query", searchText);
+  // The API now returns Google's Events carousel: up to 10 cards and no paging.
+  // Keep the exact dates in the search query and enforce the date range locally.
+  const cacheKey = "openwebninja:" + url.toString();
+  const cached = providerCache.get(cacheKey);
+  let payload: any;
+  if (cached && cached.expiresAt > Date.now()) {
+    payload = cached.payload;
+    diagnostic.cache = "warm function cache";
+  } else {
+    const response = await fetch(url.toString(), {
+      signal: AbortSignal.timeout(18000),
+      headers: { "Accept": "application/json", "x-api-key": apiKey }
+    });
+    if (!response.ok) {
+      const details = (await response.text()).slice(0, 240);
+      throw new Error("OpenWeb Ninja HTTP " + response.status + (details ? ": " + details : ""));
+    }
+    payload = await response.json();
+    if (providerCache.size >= 120) {
+      const oldestKey = providerCache.keys().next().value;
+      if (oldestKey) providerCache.delete(oldestKey);
+    }
+    providerCache.set(cacheKey, { expiresAt: Date.now() + 900000, payload });
+  }
+
+  const rows = extractEvents(payload);
+  const normalised = rows.map((item: any) => normaliseOpenWebNinja(item))
+    .filter((event: GigmateEvent | null): event is GigmateEvent => !!event);
+  const matched = normalised.filter(event =>
+    eventInRange(event, startDate, endDate) &&
+    eventMatchesQuery(event, query) &&
+    eventMatchesGenre(event, genre) &&
+    eventMatchesLocation(event, location) &&
+    isLikelyMusicPerformance(event, query)
+  );
+
+  diagnostic.requestedQuery = searchText;
+  diagnostic.rawCount = rows.length;
+  diagnostic.normalisedCount = normalised.length;
+  diagnostic.matchedCount = matched.length;
+  diagnostic.resultLimit = 10;
+  diagnostic.note = "Google Events carousel returns up to 10 cards per query, with no pagination; coverage varies by country.";
+  return matched;
+}
+
 async function searchHeadliner(
   query: string,
   location: string,
@@ -912,17 +1019,15 @@ Deno.serve(async (request: Request) => {
     const days = Math.round((Date.parse(endDate + "T00:00:00Z") - Date.parse(startDate + "T00:00:00Z")) / 86400000) + 1;
     if (days > 365) return json({ error: "Choose a date range of 365 days or less." }, 400);
 
-    const ticketmasterKey = Deno.env.get("TICKETMASTER_API_KEY")?.trim() || "";
-    const seatgeekClientId = Deno.env.get("SEATGEEK_CLIENT_ID")?.trim() || "";
+    // Ticketmaster is deliberately not activated: its developer portal signup
+    // is unavailable to this project. SeatGeek is not enabled because its
+    // coverage is largely US/Canada and also needs a separate client account.
+    const openWebNinjaKey = Deno.env.get("OPENWEBNINJA_API_KEY")?.trim() || "";
     const providerDiagnostics: Record<string, unknown>[] = [];
     const providers = [
-      ...(seatgeekClientId ? [{
-        name: "SeatGeek",
-        run: (detail: Record<string, unknown>) => searchSeatGeek(query, location, genre, startDate, endDate, seatgeekClientId, detail)
-      }] : []),
-      ...(ticketmasterKey ? [{
-        name: "Ticketmaster",
-        run: (detail: Record<string, unknown>) => searchTicketmaster(query, location, genre, startDate, endDate, ticketmasterKey, detail)
+      ...(openWebNinjaKey ? [{
+        name: "OpenWeb Ninja Events",
+        run: (detail: Record<string, unknown>) => searchOpenWebNinja(query, location, genre, startDate, endDate, openWebNinjaKey, detail)
       }] : []),
       { name: "One Ticket", run: (detail: Record<string, unknown>) => searchOneTicket(query, location, startDate, endDate, detail) },
       ...(headlinerRegionFor(location) ? [{
@@ -958,19 +1063,17 @@ Deno.serve(async (request: Request) => {
       errors,
       providerDiagnostics,
       setupRequired: [
-        ...(!ticketmasterKey ? ["Ticketmaster"] : []),
-        ...(!seatgeekClientId ? ["SeatGeek"] : [])
+        ...(!openWebNinjaKey ? ["OpenWeb Ninja Events"] : [])
       ],
       sources: [
-        { id: "seatgeek", name: "SeatGeek", attribution: "Event data provided by SeatGeek", url: "https://seatgeek.com/" },
-        { id: "ticketmaster", name: "Ticketmaster", attribution: "Event data provided by Ticketmaster", url: "https://www.ticketmaster.com/" },
+        { id: "openwebninja", name: "OpenWeb Ninja Events", attribution: "Event listings sourced through OpenWeb Ninja's Real-Time Events Data API", url: "https://www.openwebninja.com/api/real-time-events-search" },
         { id: "classical", name: "Classical Concert Map", attribution: "Concert listings courtesy of Classical Concert Map", url: "https://classicalconcertmap.com/" },
         { id: "lml", name: "Live Music Locator", attribution: "Data courtesy of Live Music Locator: https://lml.live", url: "https://lml.live/" },
         { id: "oneticket", name: "One Ticket", attribution: "Public event data from One Ticket", url: "https://oneticket.com.au/" },
         { id: "headliner", name: "Headliner", attribution: "Events provided by Headliner.guide", url: "https://headliner.guide/" },
         { id: "brisbane-council", name: "Brisbane City Council", attribution: "Brisbane City Council open data (CC BY 4.0)", url: "https://data.brisbane.qld.gov.au/explore/dataset/music-events/" }
       ],
-      coverageNote: "Gigmate combines global and regional free event sources. Coverage differs by provider and country; no source contains every gig worldwide."
+      coverageNote: "Gigmate combines regional feeds and an optional OpenWeb Ninja Google Events search. Google Events returns up to 10 cards per query and is not available in every country; this is not a complete worldwide gig database."
     });
   } catch (error) {
     return json({ error: String((error as Error)?.message || error) }, 500);
