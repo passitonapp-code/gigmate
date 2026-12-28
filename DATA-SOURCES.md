@@ -1,95 +1,118 @@
 # Gigmate event data, coverage and caching
 
-## Current central architecture
+## Central event catalogue — live implementation status
 
-Gigmate now has a provider-neutral central event catalogue in Supabase:
+Gigmate now has a provider-neutral event catalogue in Supabase:
 
-- Database table: public.gigmate_event_catalogue.
-- Provider state and cursors: public.gigmate_event_sync_state.
+- Database: public.gigmate_event_catalogue.
+- Provider cursors and sync status: public.gigmate_event_sync_state.
 - Indexed search: public.gigmate_search_event_catalogue.
-- Importer: Supabase Edge Function ingest-event-catalogue.
-- User-facing search: Supabase Edge Function search-open-events.
-- Search UI: app.js.
+- Visitor-facing search: Supabase Edge Function search-open-events.
+- Bulk importers: ingest-jambase-catalogue (JamBase) and ingest-event-catalogue (AllEvents).
+- Search UI and provider attribution: app.js.
 
-The importer is deployed but not yet receiving production event data. It requires an AllEvents Enterprise key with Batch API access and an ingestion secret. The database and search path are ready; the catalogue is not populated until the Enterprise contract/key is configured and the scheduled import completes.
+The schema, artist/city/genre/date search, duplicate grouping and server-only importer functions are deployed. A database smoke test inserted a temporary Megadeth / Perth / Metal row, confirmed that artist + city + genre search returned it, then removed the test row.
 
-Once the first AllEvents import completes, search-open-events queries Gigmate's own catalogue. Visitors do not trigger an AllEvents request per search. This separates provider ingestion from user traffic.
+The central catalogue is still empty of real imported event data. No JamBase or AllEvents production API key or commercial data licence has been configured. The live Discover search therefore continues to use the temporary legacy provider fallback. Do not assume the new feed is active or that every city is covered.
 
-Full setup instructions: [EVENT-CATALOGUE-SETUP.md](EVENT-CATALOGUE-SETUP.md).
+## Primary music-data candidate: JamBase Data
 
-## AllEvents: planned primary bulk source
+Official API documentation: https://data.jambase.com/api/docs
 
-- Developer docs: https://developer.allevents.in/docs
-- Bulk endpoint: GET /v1/events/batch
-- Maximum batch size: 1,000 event records per request.
-- Pagination: opaque next_cursor that must be saved and passed back unchanged.
-- Incremental additions: continue from the saved cursor.
-- Changed events: start a separate batch pass with updated_after.
-- Plan: Enterprise only; not included in the free trial, Basic or Growth.
-- Required contract: global / Everywhere coverage and written permission to store, cache and publicly display event data in Gigmate.
-- Attribution: AllEvents' sync guide says public listings must be credited as "Data from AllEvents" with a link to allevents.in.
+JamBase is the best music-specific candidate currently identified for Gigmate:
 
-AllEvents markets a large event index, but the provider's total event/city claims are not a promise that every local gig is indexed. Verify exact countries, city coverage, small-venue music coverage, rate limits, credit cost and redistribution rights with AllEvents before buying a plan. Gigmate currently has no Enterprise key and has not completed an AllEvents batch sync.
+- Event records contain concert/festival information, performer line-ups, artist genres, venues, cities, ticket offers and event links.
+- Event search supports artistName, event title (name), venueName and geographic filters; the filters can be combined to narrow an artist search to a city.
+- Its public FAQ reports 2.8M+ shows, 616k+ artists, 91k+ venues, 20k+ festivals and 60+ reconciled sources. These are provider-reported catalogue metrics, not a guarantee that every event in every country or city is included.
+- Paid plans can access all published future events. Its free Developer REST plan is limited to roughly six months ahead.
+- Its bulk-ingest guidance recommends an initial paginated local import followed by incremental dateModifiedFrom updates.
+- JamBase supports event deletion / merge records so a local copy can be updated when a listing is removed or merged.
+- A synced copy is allowed while a qualifying subscription is active, provided updates and removals are applied. Attribution is required unless a white-label arrangement is agreed.
 
-## Temporary search fallback: Tickets.dev
+### JamBase costs and licence restriction
 
-- Product: https://tickets.dev/ticket-events-api
-- API docs: https://tickets.dev/events-api
-- Endpoint used by the fallback: GET https://api.tickets.dev/v1/events
-- The key is server-side in Supabase as TICKETS_DEV_API_KEY.
-- The free account previously tested for Gigmate returned a 2,500 event-record daily allowance. Once exhausted, uncached pages fail until reset.
-- This source indexes selected ticket marketplaces. It does not guarantee local pub gigs, independent venues or free community music events.
-- Tickets.dev is a temporary fallback only; do not treat its free allowance as a one-million-user production plan.
+Published prices are in USD:
 
-Do not remove the Tickets.dev key until the AllEvents initial import is complete and city/Anywhere searches have been checked.
+| Plan | Monthly calls | Annual-billed equivalent | Monthly-billed price |
+|---|---:|---:|---:|
+| Startup | 20,000 | US$500/month (US$6,000/year) | US$600/month |
+| Pro | 50,000 | US$1,500/month | US$1,800/month |
+| Pro+ | 150,000 | US$2,500/month | US$3,000/month |
+| Enterprise | Custom | Custom | Custom |
 
-## Potential additional providers
+Enterprise has custom quotas, rate limits, SLA and possible bulk data-feed arrangements. The published default Enterprise rate limit is 120,000 requests/hour and 2,000/minute, but that is not a commitment to Gigmate's specific capacity or total price. Request a quote for the initial worldwide import and ongoing delta syncs. The Startup 20,000-call plan should not be assumed sufficient for a full global seed.
 
-Multiple APIs can improve coverage, but only if each provider explicitly permits Gigmate's commercial, multi-artist use and server-side storage/caching:
+Important legal restriction: JamBase's Commercial API Terms allow certain customer-facing commercial features and synced local copies, but also prohibit creating a competing concert/event data service or substitute dataset. Gigmate is a concert-discovery app, so that restriction may apply directly. Do not use JamBase in production unless JamBase confirms in writing that Gigmate's public discovery/search product and its central catalogue are permitted, or provides an explicit exception in the Enterprise order form.
 
-- Bandsintown: multi-artist / platform access requires approval. A standard artist key is not a general worldwide platform feed.
-- Songkick: commercial API access requires a paid licence/partnership. Obtain a current quote and written event-data reuse rights.
-- Eventbrite: the old public event-search API is no longer a general public search option; broader distribution access is partner-gated.
-- Svents: its site terms restrict reuse to personal/non-commercial purposes unless written permission is granted. Do not scrape it for Gigmate without that permission.
-- Ticketmaster: not used by Gigmate; account setup has been blocked and the project must not depend on it.
+The deployed importer enforces this restriction. It refuses to call JamBase unless both JAMBASE_API_KEY is configured and JAMBASE_COMMERCIAL_USE_APPROVED is exactly YES. Keep that approval flag unset until written approval has been obtained.
 
-No additional provider adapters are live today. The central catalogue schema is ready to accept more licensed sources, normalize their event records and deduplicate overlaps.
+## Secondary broad-event candidate: AllEvents
 
-## One million users: what the design does and does not solve
+Official API documentation: https://developer.allevents.in/docs
 
-Central ingestion removes the upstream-provider call from each visitor's search. Provider requests are made by the scheduled importer, with a shared catalogue and search index for every user. That avoids one million users individually consuming event API quotas.
+- The Events in Batch endpoint is Enterprise-only and can return up to 1,000 records per request, with an opaque cursor and updated_after for changed records.
+- The batch endpoint is designed for maintaining a server-side event catalogue, but the published guide does not document a music-only filter.
+- The documented event fields include title, date, venue, location, organiser, categories, description and ticket links. A dedicated artist / performer field is not documented.
+- AllEvents may supplement an artist-focused source, but it is not a sufficient standalone answer for searching every artist in every city.
+- Before signing, require worldwide / all-cities coverage and written rights to store, cache and publicly display data commercially. Confirm initial-import credits, daily update costs, rate limits, music classification and small-venue coverage.
 
-This is necessary but not sufficient to promise one million users. The current Supabase compute, database connections, search throughput and concurrent traffic have not been load-tested at that scale. Growth would require measured load tests, appropriately sized Supabase compute, connection pooling/caching and potentially a separate search service such as OpenSearch or Typesense.
+Gigmate has an AllEvents batch importer deployed, but no Enterprise key or agreement configured.
 
-No upstream dataset can guarantee every gig worldwide. For smaller local acts, Gigmate should add approved venue/organizer feeds and make its public Host feature a reliable submission path. Every feed needs rights that permit event data to be stored and shown to Gigmate users.
+## Other potential providers
 
-## Shared event-result cache
+Every provider must explicitly approve Gigmate's multi-artist / commercial use and permit the exact storage, caching and public-display model before its importer is connected.
 
-The legacy fallback uses public.gigmate_public_feed_cache. It stores provider query pages shared by all visitors. The new central catalogue does not rely on one cache key per user query; it has indexed rows and a server-side search RPC.
+- Bandsintown: artist-focused event / line-up data, but platform-wide multi-artist access requires approval. A standard individual artist key is not a global platform feed.
+- Songkick: commercial API access requires a partnership / licence. Obtain current availability, pricing and data-reuse rights directly from Songkick.
+- Venue and organiser feeds: necessary for pubs, clubs, small venues, local bands and shows that major catalogues miss. Seek permitted feeds or structured exports directly from venues and promoters.
+- Gigmate Host submissions: organisers and venues should be able to publish events directly, with moderation, spam protection and duplicate matching.
 
-## Retired or excluded event sources
+Do not scrape sources whose terms prohibit commercial reuse. Svents' published terms restrict use to personal / non-commercial purposes unless written permission is granted.
 
-- Live Music Locator (Victoria/Melbourne): retired.
-- Commusic Center: requests returned HTTP 429 in Gigmate's deployment environment.
-- Headliner public city feeds: live tests returned no usable event records for Melbourne/London.
-- One Ticket: limited catalogue.
-- Brisbane City Council calendars: Brisbane-only.
-- OpenWeb Ninja and Musick RapidAPI: not configured.
-- StungEvents old endpoints: returned HTTP 410; current Svents terms restrict commercial reuse without written permission.
-- Gigora public JSON endpoint: HTTP 402 payment required in the live probe.
-- Classical Concert Map: not a general global gig feed.
+## Why multiple APIs are the right architecture
+
+Several licensed sources can improve coverage. The correct model is:
+
+1. Each source has an independent server-only importer.
+2. Each importer normalizes records into the same provider-neutral database.
+3. Stable provider IDs are preserved for updates and removals.
+4. A shared deduplication key groups the same show from multiple sources.
+5. Gigmate searches the local indexed catalogue rather than calling each provider for every visitor.
+6. Event cards retain the right provider attribution and event / ticket link.
+
+The central schema is ready for multiple providers. JamBase and AllEvents importer functions are deployed but inactive pending contract approval and API keys. No Bandsintown or Songkick importer is live yet.
+
+## One million users: what this solves and what it does not
+
+Central ingestion separates visitor search traffic from upstream API quota. One million registered users do not each trigger one million JamBase / AllEvents calls; provider usage comes from the scheduled imports and incremental updates. Visitor searches use Gigmate's database and its search index.
+
+This is necessary, but is not a one-million-user capacity guarantee. Supabase compute, database connections, query throughput, cache hit rate, Edge Function concurrency and peak simultaneous searches have not been load-tested at that scale. Growth will need measured load testing, appropriately sized database compute, connection pooling and result caching, and may eventually need a dedicated search service such as OpenSearch or Typesense.
+
+No API can truthfully guarantee every gig in every city. Listings can be absent because an artist / venue is not matched, a local organiser does not publish to the feed, or a show is added late. Multiple licensed feeds, direct venue/promoter partnerships and Gigmate's own public Host submissions are needed to improve the long tail.
+
+## Temporary fallback: Tickets.dev
+
+- Endpoint: GET https://api.tickets.dev/v1/events.
+- Server key: TICKETS_DEV_API_KEY in Supabase Edge Function Secrets.
+- The account previously tested for Gigmate hit a 2,500 event-record daily allowance. Uncached results stop when the allowance is exhausted.
+- It indexes selected ticket marketplaces, not every independent pub gig or free local show.
+- It is a temporary fallback only, not the long-term one-million-user data plan.
+
+Do not remove its key until an approved central feed completes its first import and city / Anywhere searches are verified.
+
+## Shared result cache
+
+The legacy fallback uses public.gigmate_public_feed_cache to share cached provider query pages between visitors. The central catalogue uses indexed event rows and a server-side search function rather than one API request or cache fragment for every visitor's query.
 
 ## Food and drink specials
 
-Gigmate's Community specials search uses the Happy Hour Almanac API:
+Gigmate's Community specials search uses Happy Hour Almanac:
 
 - City registry: https://happyhouralmanac.com/api/cities
 - Venue/offer endpoint: https://happyhouralmanac.com/api/cities/{country_code}/{city_slug}/venues
-- Returns venues, suburbs/areas, addresses, official source links and structured offer records.
-- Gigmate shows actual offer details, price, schedule, conditions, source-check date and official source URL.
-- Only official offers with valid dates and a secure official source are displayed.
-- Supabase Edge Function: search-nearby-specials (version 12).
-- The feed includes published promotions, not every promotion at every venue.
+- The feed returns venue names, areas, addresses, structured offer details and official source links.
+- The app displays the actual offer, price, schedule, conditions, source-check date and official source URL.
+- Edge Function: search-nearby-specials (version 12).
 
 ## Member-created events
 
