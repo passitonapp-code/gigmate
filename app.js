@@ -642,7 +642,7 @@
     $("my-events").innerHTML = "";
     if (!data?.length) { $("my-events").innerHTML = '<p class="muted">You have not created any events yet.</p>'; return; }
     data.forEach(ev => {
-      const row = document.createElement("div"); row.className = "my-event-row";
+      const row = document.createElement("div"); row.className = "my-event-row"; row.dataset.eventId = ev.id;
       const info = document.createElement("div"); info.innerHTML = '<strong>' + escapeHtml(ev.title) + '</strong><small>' + escapeHtml(ev.event_date + " · " + ev.city + " · " + ev.visibility.replace("_", " ")) + '</small>';
       const actions = document.createElement("div"); actions.className = "row-actions";
       const edit = document.createElement("button"); edit.type = "button"; edit.className = "button button-outline small"; edit.textContent = "Edit"; edit.addEventListener("click", () => editEvent(ev.id));
@@ -681,15 +681,51 @@
     const { data, error } = await supabase.rpc("gigmate_create_event_invite", { p_event_id: eventId, p_expires_in_days: 30, p_max_uses: 50 });
     if (error) return notify(error.message);
     const result = Array.isArray(data) ? data[0] : data;
+    if (!result?.code) return notify("The invitation was created, but no password was returned. Please try again.");
     const link = location.origin + location.pathname + "?invite_event=" + encodeURIComponent(eventId) + "#invite-event-panel";
-    const shareText = "Gigmate event invitation\n\nOpen this link:\n" + link + "\n\nThen sign in and enter this event password:\n" + result.code + "\n\nKeep the link and password private.";
-    let linkCopied = false;
-    try { await navigator.clipboard.writeText(link); linkCopied = true; } catch (_) {}
-    window.prompt("Your event password is shown below. Send BOTH the invitation link and this password to your guests. The password is not embedded in the link.", shareText);
-    notify(linkCopied
-      ? "Invitation created. The link is copied and the password is displayed for you to share."
-      : "Invitation created. Copy the link and password from the open dialog and send both to your guests.");
+    const row = [...document.querySelectorAll(".my-event-row")].find(item => item.dataset.eventId === eventId);
+    if (!row) return notify("Invitation created. Reload My Events to view the event password.");
+
+    // The plaintext code is returned only once by the database. Keep it visible
+    // in the owner's event row so the host can copy and share it separately.
+    row.querySelector(".invite-credentials")?.remove();
+    const panel = document.createElement("div");
+    panel.className = "invite-credentials";
+    const heading = document.createElement("strong");
+    heading.textContent = "Invitation password — share separately";
+    const password = document.createElement("code");
+    password.className = "invite-credential-value";
+    password.textContent = result.code;
+    const linkLabel = document.createElement("span");
+    linkLabel.className = "muted small-copy";
+    linkLabel.textContent = "Invitation link (does not contain the password)";
+    const linkValue = document.createElement("code");
+    linkValue.className = "invite-credential-link";
+    linkValue.textContent = link;
+    const actions = document.createElement("div");
+    actions.className = "row-actions";
+    const copyPassword = document.createElement("button");
+    copyPassword.type = "button";
+    copyPassword.className = "button button-outline small";
+    copyPassword.textContent = "Copy password";
+    copyPassword.addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(result.code); notify("Event password copied."); }
+      catch (_) { notify("Select and copy the password shown above."); }
+    });
+    const copyLink = document.createElement("button");
+    copyLink.type = "button";
+    copyLink.className = "button button-outline small";
+    copyLink.textContent = "Copy invitation link";
+    copyLink.addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(link); notify("Invitation link copied."); }
+      catch (_) { notify("Select and copy the invitation link shown above."); }
+    });
+    actions.append(copyPassword, copyLink);
+    panel.append(heading, password, linkLabel, linkValue, actions);
+    row.append(panel);
+    notify("Invitation created. The password and separate link are visible under this event.");
   }
+
   function commusicRows(payload) {
     if (Array.isArray(payload)) return payload;
     for (const key of ["events","data","results","items"]) {
