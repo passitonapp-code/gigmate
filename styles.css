@@ -52,3 +52,10 @@ a{color:inherit;text-decoration:none}button,input,select,textarea{font:inherit}.
 .ad-enquiry-card h4{font-family:'Barlow Condensed';font-size:24px;text-transform:uppercase;margin:0;overflow-wrap:anywhere}
 .ad-enquiry-card .button{align-self:flex-start}
 @media(max-width:680px){.ad-enquiries-list{grid-template-columns:1fr}}
+
+.nearby-specials-controls{display:flex;align-items:end;gap:14px;flex-wrap:wrap;margin:18px 0}
+.nearby-specials-controls .field{min-width:140px}.nearby-specials-controls .button{min-height:43px}
+.venue-special-card .special-offer{white-space:pre-wrap}
+.invite-gate-card{max-width:760px}.invite-gate-card h3{font-family:'Barlow Condensed';font-size:31px;text-transform:uppercase;margin:0 0 8px}
+.invite-password-form{display:flex;align-items:end;gap:12px;margin-top:20px}.invite-password-form .field{flex:1}
+@media(max-width:680px){.invite-password-form{flex-direction:column;align-items:stretch}.invite-password-form .button{align-self:flex-start}}
