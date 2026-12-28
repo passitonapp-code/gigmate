@@ -936,7 +936,10 @@
     if (communityError) msg += " Community events: " + communityError + ".";
     if (commusicResult.error) msg += " Commusic Center: " + commusicResult.error + ".";
     if (setupRequired.includes("OpenWeb Ninja Events")) {
-      msg += " Extra event search is not connected: OpenWeb Ninja's API key must be saved as the Supabase Edge Function secret OPENWEBNINJA_API_KEY. Its Google Events results are limited to 10 cards per query and are not available in every country.";
+      msg += " International event search is not connected: OpenWeb Ninja's API key must be saved as the Supabase Edge Function secret OPENWEBNINJA_API_KEY. It returns up to 10 Google Events cards per query, with country coverage varying.";
+    }
+    if (setupRequired.includes("Musick Australia")) {
+      msg += " Australian gig search is not connected: add a Musick RapidAPI key as the Supabase Edge Function secret MUSICK_RAPIDAPI_KEY. Its free plan allows 100 requests/month; the published 10,000-request plan is $9.99/month.";
     }
     const diagnostics = [...(openResult.data?.providerDiagnostics || []),
       { name: "Commusic Center browser feed", matchedCount: commusicEvents.length, rawCount: commusicResult.rawCount, ...(commusicResult.error ? { error: commusicResult.error } : {}) }];
@@ -955,12 +958,14 @@
     if (!events.length) { root.innerHTML = '<div class="empty-state"><span class="empty-icon">✳</span><h3>No matching listings came back.</h3><p>Try another artist, city or date range. The free feeds do not contain every event.</p></div>'; return; }
     events.forEach(ev => {
       const card = document.createElement("article"); card.className = "event-card"; card.dataset.source = ev.source;
-      const sourceName = ev.source === "headliner" ? "Events provided by Headliner.guide" : ev.source === "openwebninja" ? "Google Events via OpenWeb Ninja" : ev.source === "oneticket" ? "One Ticket" : ev.source === "brisbane-council" ? "Brisbane City Council" : ev.source === "commusic" ? "Commusic Center" : ev.source === "classical" ? "Classical Concert Map" : ev.source === "malro" ? "MALRO open data" : ev.source === "lml" ? "Live Music Locator · Victoria" : "Gigmate community";
+      const sourceName = ev.source === "headliner" ? "Events provided by Headliner.guide" : ev.source === "openwebninja" ? "Google Events via OpenWeb Ninja" : ev.source === "musick" ? "Musick Australia" : ev.source === "oneticket" ? "One Ticket" : ev.source === "brisbane-council" ? "Brisbane City Council" : ev.source === "commusic" ? "Commusic Center" : ev.source === "classical" ? "Classical Concert Map" : ev.source === "malro" ? "MALRO open data" : ev.source === "lml" ? "Live Music Locator · Victoria" : "Gigmate community";
       const sourceTag = ev.source === "headliner"
         ? '<a class="source-tag" href="https://headliner.guide/" target="_blank" rel="noopener noreferrer">Events provided by Headliner.guide ↗</a>'
         : ev.source === "openwebninja"
           ? '<a class="source-tag" href="https://www.openwebninja.com/api/real-time-events-search" target="_blank" rel="noopener noreferrer">Google Events via OpenWeb Ninja ↗</a>'
-          : '<span class="source-tag">' + escapeHtml(sourceName) + '</span>';
+          : ev.source === "musick"
+            ? '<a class="source-tag" href="https://musick.com.au/" target="_blank" rel="noopener noreferrer">Australian gigs via Musick ↗</a>'
+            : '<span class="source-tag">' + escapeHtml(sourceName) + '</span>';
       const location = [ev.venue, ev.city, ev.region, ev.country].filter(Boolean).join(" · ");
       const dateText = ev.date ? new Date(ev.date + "T12:00:00").toLocaleDateString(undefined, { weekday:"short", day:"numeric", month:"short", year:"numeric" }) : "Date TBA";
       const link = safeUrl(ev.url);
