@@ -859,7 +859,7 @@
     if (!events.length) { root.innerHTML = '<div class="empty-state"><span class="empty-icon">✳</span><h3>No matching listings came back.</h3><p>Try another artist, city or date range. The free feeds do not contain every event.</p></div>'; return; }
     events.forEach(ev => {
       const card = document.createElement("article"); card.className = "event-card"; card.dataset.source = ev.source;
-      const sourceName = ev.source === "seatgeek" ? "SeatGeek" : ev.source === "ticketmaster" ? "Ticketmaster" : ev.source === "oneticket" ? "One Ticket" : ev.source === "brisbane-council" ? "Brisbane City Council" : ev.source === "commusic" ? "Commusic Center" : ev.source === "classical" ? "Classical Concert Map" : ev.source === "malro" ? "MALRO open data" : ev.source === "lml" ? "Live Music Locator" : "Gigmate community";
+      const sourceName = ev.source === "seatgeek" ? "SeatGeek" : ev.source === "ticketmaster" ? "Ticketmaster" : ev.source === "oneticket" ? "One Ticket" : ev.source === "stungevents" ? "StungEvents" : ev.source === "brisbane-council" ? "Brisbane City Council" : ev.source === "commusic" ? "Commusic Center" : ev.source === "classical" ? "Classical Concert Map" : ev.source === "malro" ? "MALRO open data" : ev.source === "lml" ? "Live Music Locator" : "Gigmate community";
       const location = [ev.venue, ev.city, ev.region, ev.country].filter(Boolean).join(" · ");
       const dateText = ev.date ? new Date(ev.date + "T12:00:00").toLocaleDateString(undefined, { weekday:"short", day:"numeric", month:"short", year:"numeric" }) : "Date TBA";
       const link = safeUrl(ev.url);
