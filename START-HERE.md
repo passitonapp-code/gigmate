@@ -159,17 +159,17 @@ The website should now show your email in the header. You can edit your display 
 ## Part G — Search for gigs
 
 1. Scroll to **What's happening?**
-2. Enter a band/artist, venue, event name or city in Search.
-3. Choose the date range.
-4. In Location, leave `anywhere` to search the available Live Music Locator gig-guide locations, or enter a location slug such as `melbourne`.
-5. Click **Search gigs**.
+2. Enter a band/artist, venue or event name in Search.
+3. In Location, leave `anywhere` to search the global open-data feed and Gigmate community listings, or enter a city, region or country to narrow the results.
+4. Enter a genre such as Rock, Metal, Punk, Indie, Electronic, Techno, Drum & Bass, Hip-Hop, Jazz or Country. You can also type another genre or subgenre.
+5. Choose the date range and click **Search gigs**.
 
 Each card identifies its provider:
 - **MALRO open data** — a global, free, no-auth cultural-event database. It contains events that organisers or publishers have actually entered. It is not a full commercial concert-tour database.
-- **Live Music Locator** — free, open live-music data. Its current public gig guide focuses on selected Melbourne areas; its `anywhere` option covers locations in its published guide. It is not a complete feed for all Australian or world gigs.
+- **Live Music Locator** — free, open live-music data. Its current public coverage is focused on selected Melbourne areas. It is a supplementary feed only; Gigmate is not restricted to Melbourne because worldwide searches also query MALRO and community events.
 - **Gigmate community** — public listings created by Gigmate members.
 
-A missing event is not proof that the event does not exist. These free feeds are not exhaustive. For a major touring artist, check the artist's official tour page as well.
+A missing event is not proof that the event does not exist. These free feeds are not exhaustive, and genre filters only work where an event's source data includes a genre or related description. For a major touring artist, check the artist's official tour page as well.
 
 ## Part H — Create and manage your own event
 
