@@ -31,8 +31,10 @@ jobs:
         uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
-      - name: Type-check event search function
-        run: deno check supabase/functions/search-open-events/index.ts
+      - name: Type-check event search functions
+        run: |
+          deno check supabase/functions/search-open-events/index.ts
+          deno check supabase/functions/search-nearby-specials/index.ts
       - name: Set up Pages
         uses: actions/configure-pages@v5
       - name: Upload website
