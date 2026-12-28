@@ -676,6 +676,7 @@ Deno.serve(async (request: Request) => {
         providerDiagnostics: diagnostics,
         pagination,
         rateLimited: Boolean(pagination?.quotaLimited),
+        allEventsSetupRequired: Boolean(scopedLocation && !allEventsApiKey),
         setupRequired: [],
         coverageNote: "City-specific searches use AllEvents when ALL_EVENTS_API_KEY is configured, resolving the city and filtering music events by date and artist keyword. Tickets.dev remains the worldwide fallback. Shared event pages are cached for repeat searches.",
         source: usedAllEvents ? { id: "allevents", name: "AllEvents", url: "https://developer.allevents.in/docs" } : { id: "ticketsdev", name: "Tickets.dev", url: "https://tickets.dev/events-api" }
@@ -699,6 +700,7 @@ Deno.serve(async (request: Request) => {
         pagination,
         setupRequired: [],
         rateLimited: dailyLimitReached || Boolean(pagination?.quotaLimited),
+        allEventsSetupRequired: Boolean(scopedLocation && !allEventsApiKey),
         error: userMessage
       }, 200);
     }
