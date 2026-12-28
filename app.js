@@ -421,7 +421,8 @@
         const { data, error } = await supabase.functions.invoke("search-nearby-specials", {
           body: { latitude, longitude, radiusMeters }
         });
-        if (error) throw error;
+        if (error) throw new Error(await invokeErrorMessage(error));
+        if (data?.error) throw new Error(String(data.error));
         const venues = data?.venues || [];
         message.textContent = venues.length
           ? venues.length + " venue" + (venues.length === 1 ? "" : "s") +
@@ -482,7 +483,15 @@
         appendExternalSpecialDirectories(root);
       } catch (err) {
         message.textContent = "The live map offers service is temporarily unavailable: " + (err?.message || "Please use one of the specials directories below.");
-        root.innerHTML = '<p class="muted">Gigmate could not retrieve mapped offers this time. Try the current external listings below.</p>';
+        root.innerHTML = '<p class="muted">Gigmate could not retrieve mapped offers this time. The map provider may be rate-limiting requests. Use the local live search and directory links below.</p>';
+        const nearbySearch = document.createElement("a");
+        nearbySearch.className = "nearby-maps-search";
+        nearbySearch.href = "https://www.google.com/maps/search/?api=1&query=" +
+          encodeURIComponent("food specials happy hour drink specials near " + latitude + "," + longitude);
+        nearbySearch.target = "_blank";
+        nearbySearch.rel = "noopener noreferrer";
+        nearbySearch.textContent = "Search current local food & drink offers ↗";
+        root.append(nearbySearch);
         appendExternalSpecialDirectories(root);
       } finally {
         button.disabled = false;
@@ -755,10 +764,19 @@
 
   function commusicRows(payload) {
     if (Array.isArray(payload)) return payload;
-    for (const key of ["events","data","results","items"]) {
-      if (Array.isArray(payload?.[key])) return payload[key];
-    }
-    return [];
+    const candidates = [
+      payload?.events,
+      payload?.data?.events,
+      payload?.data?.items,
+      payload?.data?.results,
+      payload?.results?.events,
+      payload?.result?.events,
+      payload?.items,
+      payload?.data,
+      payload?.results,
+      payload?._embedded?.events
+    ];
+    return candidates.find(Array.isArray) || [];
   }
 
   function commusicArtistText(value) {
@@ -862,6 +880,18 @@
     return { events, rawCount: raw.length, pages: pageCount };
   }
 
+  async function invokeErrorMessage(error) {
+    const response = error?.context;
+    if (response && typeof response.clone === "function") {
+      try {
+        const payload = await response.clone().json();
+        if (payload?.error) return String(payload.error);
+        if (payload?.message) return String(payload.message);
+      } catch (_) {}
+    }
+    return error?.message || String(error || "Unknown search error.");
+  }
+
   async function runSearch() {
     if (!supabase) return;
     const { start, end } = currentSearchDates(), query = $("search-query").value.trim(), locationName = $("search-location").value.trim() || "anywhere", genreName = $("search-genre").value.trim();
@@ -888,23 +918,34 @@
     const all = [...community, ...openEvents, ...commusicEvents].sort((a,b) => String(a.date).localeCompare(String(b.date)) || String(a.time || "").localeCompare(String(b.time || "")));
     renderResults(all);
     const providerErrors = openResult.data?.errors || [];
-    const requestError = openResult.error?.message || "";
+    const requestError = openResult.error
+      ? await invokeErrorMessage(openResult.error)
+      : String(openResult.data?.error || "");
     const setupRequired = openResult.data?.setupRequired || [];
     let msg = all.length
       ? all.length + " event" + (all.length === 1 ? "" : "s") + " found (" + start + " to " + end + ")."
-      : "No events were returned (" + start + " to " + end + ").";
+      : requestError
+        ? "Gigmate's event search failed: " + requestError
+        : "No gigs matched the connected feeds (" + start + " to " + end + ").";
     const activeFilters = [locationName.toLowerCase() !== "anywhere" ? locationName : "", genreName].filter(Boolean);
     if (activeFilters.length) msg += " Filters: " + activeFilters.join(" · ") + ".";
     if (providerErrors.length || requestError || communityError || commusicResult.error) {
-      msg += " Some event feeds failed; results may be incomplete.";
+      msg += " Some event feeds failed; any results shown may be incomplete.";
     }
-    if (session?.user?.id === GIGMATE_OWNER_ID && setupRequired.includes("Ticketmaster")) {
-      msg += " Owner setup: add TICKETMASTER_API_KEY to Supabase Edge Function secrets to enable Ticketmaster's wider international event feed.";
+    if (providerErrors.length) msg += " Provider errors: " + providerErrors.join(" | ") + ".";
+    if (communityError) msg += " Community events: " + communityError + ".";
+    if (commusicResult.error) msg += " Commusic Center: " + commusicResult.error + ".";
+    if (setupRequired.includes("Ticketmaster")) {
+      msg += " Worldwide catalogue not connected: add a free Ticketmaster Discovery API key (5,000 requests/day) to the Supabase Edge Function secret TICKETMASTER_API_KEY.";
     }
     const diagnostics = [...(openResult.data?.providerDiagnostics || []),
       { name: "Commusic Center browser feed", matchedCount: commusicEvents.length, rawCount: commusicResult.rawCount, ...(commusicResult.error ? { error: commusicResult.error } : {}) }];
     if (diagnostics.length) {
-      const feedSummary = diagnostics.map(item => item.name + ": " + (item.skipped ? "not used for this location" : (item.error ? "error" : String(item.matchedCount ?? 0) + " found"))).join(" · ");
+      const feedSummary = diagnostics.map(item => {
+        if (item.skipped) return item.name + ": not used for this location";
+        if (item.error) return item.name + ": " + String(item.error);
+        return item.name + ": " + String(item.matchedCount ?? 0) + " found";
+      }).join(" · ");
       msg += " Feed results: " + feedSummary + ".";
     }
     $("result-summary").textContent = msg;
@@ -914,7 +955,7 @@
     if (!events.length) { root.innerHTML = '<div class="empty-state"><span class="empty-icon">✳</span><h3>No matching listings came back.</h3><p>Try another artist, city or date range. The free feeds do not contain every event.</p></div>'; return; }
     events.forEach(ev => {
       const card = document.createElement("article"); card.className = "event-card"; card.dataset.source = ev.source;
-      const sourceName = ev.source === "seatgeek" ? "SeatGeek" : ev.source === "ticketmaster" ? "Ticketmaster" : ev.source === "oneticket" ? "One Ticket" : ev.source === "brisbane-council" ? "Brisbane City Council" : ev.source === "commusic" ? "Commusic Center" : ev.source === "classical" ? "Classical Concert Map" : ev.source === "malro" ? "MALRO open data" : ev.source === "lml" ? "Live Music Locator" : "Gigmate community";
+      const sourceName = ev.source === "headliner" ? "Headliner" : ev.source === "seatgeek" ? "SeatGeek" : ev.source === "ticketmaster" ? "Ticketmaster" : ev.source === "oneticket" ? "One Ticket" : ev.source === "brisbane-council" ? "Brisbane City Council" : ev.source === "commusic" ? "Commusic Center" : ev.source === "classical" ? "Classical Concert Map" : ev.source === "malro" ? "MALRO open data" : ev.source === "lml" ? "Live Music Locator" : "Gigmate community";
       const location = [ev.venue, ev.city, ev.region, ev.country].filter(Boolean).join(" · ");
       const dateText = ev.date ? new Date(ev.date + "T12:00:00").toLocaleDateString(undefined, { weekday:"short", day:"numeric", month:"short", year:"numeric" }) : "Date TBA";
       const link = safeUrl(ev.url);
