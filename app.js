@@ -484,7 +484,7 @@
       encodeURIComponent(subject) + "&body=" + encodeURIComponent(body);
     // Open Gmail directly from the form-submit gesture. Visitors do not need
     // a Gigmate account; they press Send in Gmail to deliver the message.
-    const emailWindow = window.open(composeUrl, "_blank", "noopener,noreferrer");
+    const emailWindow = window.open(composeUrl, "_blank");
     if (!emailWindow) window.location.href = composeUrl;
     setMessage("advertiser-form-message","A Gmail draft addressed to passitonapp@gmail.com has been opened. Press Send in Gmail to deliver it.","success");
     if (session && supabase) {
