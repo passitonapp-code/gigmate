@@ -928,6 +928,7 @@
       page: activeSearchPage,
       hasMore: activeSearchHasMore,
       pagination,
+      rateLimited: Boolean(openResult.data?.rateLimited),
       needsKey: (openResult.data?.setupRequired || []).includes("TICKETS_DEV_API_KEY")
     });
 
@@ -941,9 +942,11 @@
       ? all.length + " results shown"
       : setupRequired.includes("TICKETS_DEV_API_KEY")
         ? "One setup step remains: create a free Tickets.dev API key and save it in Supabase as TICKETS_DEV_API_KEY."
-        : requestError
-          ? "Global event search couldn't complete: " + requestError
-          : "No matching ticketed events were returned for these filters and dates.";
+        : openResult.data?.rateLimited
+          ? "Today's free Tickets.dev event-search allowance has been used. Cached searches can still work; new catalogue pages return after 00:00 UTC."
+          : requestError
+            ? "Global event search couldn't complete: " + requestError
+            : "No matching ticketed events were returned for these filters and dates.";
     if (pagination.mode === "genre-filtered") {
       msg += " · " + String(pagination.total || 0) + " " + genreName +
         " matches after checking " + String(pagination.catalogueScanned || 0) +
@@ -971,6 +974,10 @@
   function renderResults(events, context = {}) {
     const root = $("results"); root.innerHTML = "";
     if (!events.length) {
+      if (context.rateLimited) {
+        root.innerHTML = '<div class="empty-state"><span class="empty-icon">◷</span><h3>Daily event-search allowance reached.</h3><p>Gigmate has reached the free Tickets.dev catalogue read limit for today. Previously cached searches can still load; new event pages become available again after 00:00 UTC.</p></div>';
+        return;
+      }
       if (context.needsKey) {
         root.innerHTML = '<div class="empty-state"><span class="empty-icon">✳</span><h3>Connect the global event catalogue.</h3><p>Gigmate is ready to search a worldwide ticketed-event database. Catalogue searches are free; Gigmate does not use paid ticket captures.</p><div class="empty-actions"><a class="button button-primary" href="https://tickets.dev" target="_blank" rel="noopener noreferrer">Get a free API key ↗</a><a class="button button-quiet" href="https://tickets.dev/events-api" target="_blank" rel="noopener noreferrer">Read API details ↗</a></div><p class="form-hint">The private API key is saved in Supabase Edge Function Secrets as TICKETS_DEV_API_KEY.</p></div>';
         return;
