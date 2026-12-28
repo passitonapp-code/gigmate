@@ -38,16 +38,37 @@
     if (!genre) return true;
     const key = genre.replace(/[^a-z0-9]/g, "");
     const aliases = {
-      electronic: ["electronic", "techno", "house", "trance", "dnb", "drumbass", "electro", "edm"],
-      edm: ["electronic", "techno", "house", "trance", "dnb", "drumbass", "electro", "edm"],
-      drumbass: ["drum and bass", "drumbass", "dnb"], dnb: ["drum and bass", "drumbass", "dnb"],
-      hiphop: ["hip hop", "hiphop", "rap"], rap: ["hip hop", "hiphop", "rap"],
-      rb: ["r and b", "r b", "rnb", "rhythm and blues", "soul"], rnb: ["r and b", "r b", "rnb", "rhythm and blues", "soul"],
-      indie: ["indie", "alternative"], alternative: ["alternative", "indie"],
-      classical: ["classical", "orchestral", "opera", "chamber", "choral", "keyboard", "symphony"],
+      rock: ["rock", "rock and roll", "rock n roll", "classic rock", "hard rock", "soft rock", "alternative rock", "alt rock", "indie rock", "punk rock", "progressive rock", "post rock", "garage rock", "blues rock", "southern rock", "rockabilly", "grunge", "post grunge"],
+      metal: ["metal", "heavy metal", "metalcore", "death metal", "black metal", "thrash metal", "power metal", "doom metal", "progressive metal", "nu metal", "deathcore"],
+      punk: ["punk", "punk rock", "post punk", "pop punk", "hardcore punk", "ska punk", "street punk"],
+      hardcore: ["hardcore", "hardcore punk", "metalcore", "post hardcore"],
+      emo: ["emo", "emotional hardcore", "screamo", "post hardcore"],
+      electronic: ["electronic", "techno", "house", "trance", "drum and bass", "dnb", "edm", "electro", "breakbeat", "garage", "ambient", "electronica"],
+      edm: ["electronic", "techno", "house", "trance", "drum and bass", "dnb", "edm", "electro", "breakbeat"],
+      techno: ["techno", "minimal techno", "melodic techno", "acid techno", "hard techno"],
+      house: ["house", "deep house", "tech house", "progressive house", "disco house", "afro house"],
+      drumbass: ["drum and bass", "drum n bass", "dnb", "jungle", "liquid funk"],
+      dnb: ["drum and bass", "drum n bass", "dnb", "jungle", "liquid funk"],
+      hiphop: ["hip hop", "hip-hop", "hiphop", "rap", "trap", "grime"],
+      rap: ["hip hop", "hip-hop", "rap", "trap", "grime"],
+      rb: ["r&b", "r and b", "r b", "rnb", "rhythm and blues", "soul"],
+      rnb: ["r&b", "r and b", "r b", "rnb", "rhythm and blues", "soul"],
+      indie: ["indie", "indie rock", "indie pop", "alternative"],
+      alternative: ["alternative", "alternative rock", "alt rock", "indie"],
+      pop: ["pop", "pop music", "synth pop", "synthpop", "k pop", "j pop", "dance pop", "pop punk"],
+      country: ["country", "americana", "bluegrass", "alt country", "country rock", "folk country"],
+      folk: ["folk", "indie folk", "folk rock", "americana", "bluegrass", "singer songwriter"],
+      jazz: ["jazz", "bebop", "smooth jazz", "jazz fusion", "big band", "swing"],
+      blues: ["blues", "blues rock", "delta blues", "chicago blues"],
+      soul: ["soul", "neo soul", "motown", "funk", "r&b", "rnb"],
+      funk: ["funk", "funk rock", "disco funk", "soul"],
+      reggae: ["reggae", "dancehall", "dub", "roots reggae"],
+      ska: ["ska", "ska punk", "2 tone"],
+      classical: ["classical", "orchestral", "opera", "chamber", "choral", "symphony"],
       orchestra: ["orchestra", "orchestral", "symphony", "classical"],
       orchestral: ["orchestral", "orchestra", "symphony", "classical"],
-      chamber: ["chamber", "classical"], opera: ["opera", "classical"],
+      chamber: ["chamber", "classical"],
+      opera: ["opera", "classical"],
       choral: ["choral", "choir", "classical"]
     };
     const haystack = [event.genre, event.title, event.artist, event.description].join(" ").toLowerCase();
@@ -62,7 +83,7 @@
       const pattern = words.join("[^a-z0-9]+");
       return new RegExp("(^|[^a-z0-9])" + pattern + "($|[^a-z0-9])").test(haystack);
     };
-    return (aliases[key] || [key]).some(matchesTerm);
+    return (aliases[key] || [genre]).some(matchesTerm);
   }
   let supabase = null, session = null, isSignup = false, toastTimer = null, avatarUrl = "", activeConversationId = null, activeConversationPartner = null, messagePollTimer = null;
   const GIGMATE_OWNER_ID = "3bb7e59d-77cf-4978-b541-e75bb517ba21";
