@@ -56,7 +56,7 @@ Public visitors can read published public events. Event owners can manage their 
 
 ## Part C — Deploy the free event search function
 
-The website calls a Supabase function named **search-open-events**. The source code lives in GitHub at:
+The website calls one Supabase function named **search-open-events**. It searches one global event catalogue (Tickets.dev) and reuses cached results. The source code lives in GitHub at:
 https://github.com/passitonapp-code/gigmate/blob/main/supabase/functions/search-open-events/index.ts
 
 Putting the source file in GitHub does not automatically deploy it to Supabase. Deploy it once using Supabase's dashboard editor:
@@ -76,6 +76,20 @@ Putting the source file in GitHub does not automatically deploy it to Supabase. 
 
 Supabase's dashboard supports creating, editing, deploying and testing Edge Functions directly in the browser. The dashboard editor does not provide the same source-control/version history as GitHub, so keep the GitHub source file as the master copy. See the [Supabase dashboard Edge Function guide](https://supabase.com/docs/guides/functions/quickstart-dashboard).
 
+### Add the one global event API key
+
+Gigmate now uses Tickets.dev as its only external event source. Its event catalogue search is free; do not choose a paid capture plan for Gigmate.
+
+1. Open https://tickets.dev and create an account.
+2. Generate a free API key from the account/dashboard.
+3. In the Supabase project, open **Edge Functions → Secrets**.
+4. Add a secret named `TICKETS_DEV_API_KEY`.
+5. Paste the Tickets.dev key as its value and save.
+6. Do not paste this key into GitHub, app.js, index.html or supabase-config.js.
+7. Redeploy **search-open-events** after saving the secret.
+
+The Tickets.dev catalogue endpoint is GET https://api.tickets.dev/v1/events. Its documentation says catalogue reads require an API key but are free and never spend paid capture credits. Gigmate does not use paid ticket-capture or inventory endpoints.
+
 ### Test the Edge Function
 
 1. In Supabase, open **Edge Functions → search-open-events**.
@@ -86,18 +100,17 @@ Supabase's dashboard supports creating, editing, deploying and testing Edge Func
 
 ```json
 {
-  "query": "",
-  "location": "anywhere",
+  "query": "Metallica",
+  "location": "Sydney",
+  "genre": "",
   "startDate": "2026-12-28",
-  "endDate": "2027-01-03"
+  "endDate": "2027-01-31"
 }
 ```
 
 6. Click **Send Request**.
 
-This is an example date range. Change the dates to the dates you want to test. The maximum date range per Gigmate request is 365 days. Live Music Locator is queried only for Victorian locations, in windows no longer than seven days.
-
-A successful response is JSON with `events`, `errors` and `sources`. Empty events are possible when the providers have no matching published gigs. If you see a provider error, note which provider failed and its message.
+Change the query, city and dates when testing another search. A successful response contains an events array and one Tickets.dev provider diagnostic. If the key is missing, the function returns a clear TICKETS_DEV_API_KEY setup message. The GitHub Actions workflow also tests Tickets.dev's public sandbox response shape; sandbox events are fixtures, not real gig listings.
 
 ## Part D — Configure account confirmation links
 
@@ -160,50 +173,15 @@ The website should now show your email in the header. You can edit your display 
 
 1. Scroll to **What's happening?**
 2. Enter a band/artist, venue or event name in Search.
-3. In Location, leave `anywhere` to remove the location filter, or enter a city or country to narrow the search. This does **not** mean Gigmate has a complete worldwide gig database.
-4. Enter a genre such as Rock, Metal, Punk, Indie, Electronic, Techno, Drum & Bass, Hip-Hop, Jazz or Country. You can also type another genre or subgenre.
+3. In Location, leave `anywhere` to search globally, or enter a city or country to narrow the global results.
+4. Enter a genre such as Rock, Metal, Punk, Indie, Electronic, Techno, Drum & Bass, Hip-Hop, Jazz or Country.
 5. Choose the date range and click **Search gigs**.
 
-Each card identifies its provider. Gigmate combines several limited sources:
-- **One Ticket** — public event listings, mainly useful for Australian events; no developer key required.
-- **Headliner.guide** — free venue-calendar feeds for selected cities. Feed coverage can be much smaller than the events on Headliner's website.
-- **OpenWeb Ninja Events** — optional Google Events search. It requires a separate API key, returns up to 10 cards per search query and is not available in every country. See the optional setup below.
-- **Musick Australia** — optional dedicated Australian gig database with more than 11,000 upcoming listings. It requires a RapidAPI key; the free plan is 100 calls/month and the published 10,000-call plan is $9.99/month.
-- **Brisbane City Council** — Brisbane-only open-data events. These are now excluded from Anywhere and Australia searches.
-- **Classical Concert Map** — specialist classical, orchestral, opera, chamber and choral listings.
-- **Live Music Locator** — a Victorian gig guide. These events are only included for searches in its Victorian coverage, never for Anywhere.
-- **Gigmate community** — public listings created by Gigmate members.
-- **Commusic Center** — the browser feed may be unavailable when its public endpoint presents an anti-bot challenge; it is not treated as a dependable global source.
+Gigmate now uses **one global provider only: Tickets.dev**. It indexes upcoming events from multiple major ticket marketplaces. Search phrases are cached in Supabase for 12 hours and the same cached result is reused by all visitors. The city, country, genre and date filters are then applied inside Gigmate.
 
-MALRO is currently disabled because its public endpoint has been returning HTTP 400. Ticketmaster and SeatGeek are not enabled, and you do not need to create accounts for either provider.
+This is not a complete index of every pub gig, independent venue or free community show. It is a unified global catalogue of events appearing on the supported ticket marketplaces.
 
-### Optional: connect OpenWeb Ninja Events
-
-The extra provider is wired into the search function but stays inactive until its key is configured.
-
-1. Open the [OpenWeb Ninja Real-Time Events Search API](https://www.openwebninja.com/api/real-time-events-search).
-2. Its published free plan has no card requirement, but only 50 API requests per month. The paid Pro tier is currently US$25/month for 10,000 requests, with metered overage.
-3. The provider requires a separate OpenWeb Ninja account and API key. If its registration process causes the same email/account-creation problem, stop there; Gigmate does not bypass third-party sign-up.
-4. In Supabase, open **Edge Functions → Secrets** (or **Project Settings → Edge Functions → Secrets**) and add:
-   - Name: `OPENWEBNINJA_API_KEY`
-   - Value: your OpenWeb Ninja API key
-5. Save the secret. Do not paste it into GitHub, `app.js` or any public file.
-
-The API currently reads Google's Events carousel, which has a limit of 10 event cards per query and no pagination. Some countries do not show the carousel. It can improve individual city searches, but it does not turn Gigmate into an exhaustive worldwide events catalogue. Review OpenWeb Ninja's terms and the original event publisher's terms before monetising or reusing event content.
-
-### Optional: connect Musick Australian gigs
-
-Musick is a separate Australian-only live-music database. It can add gigs from cities and regional towns that are not in the other free feeds.
-
-1. Open the [Musick developer page](https://musick.com.au/developers/) and follow its RapidAPI documentation link.
-2. The provider currently lists 100 free API requests/month and a $9.99/month plan for 10,000 requests. The free allowance is for testing and may not be enough for a public app.
-3. Create or use a RapidAPI account, subscribe to the Musick API plan you choose, and copy the API key.
-4. In Supabase, open **Edge Functions → Secrets** and add:
-   - Name: `MUSICK_RAPIDAPI_KEY`
-   - Value: your RapidAPI key
-5. Save the secret. Do not paste it into GitHub, `app.js` or this chat.
-
-Gigmate only calls Musick when the search location is an Australian city or Australia. It is deliberately not used for **Anywhere**, because it contains Australian events only.
+You do not need Ticketmaster, OpenWeb Ninja, Musick RapidAPI, Commusic, Headliner or a Melbourne-only API key. No paid capture endpoint is used.
 
 ## Part H — Create and manage your own event
 
@@ -295,17 +273,11 @@ This project is a working foundation, but complete these checks first:
 
 ## Current event search
 
-Gigmate defaults to a six-month date range. Current no-key search sources include:
-- Brisbane City Council's daily music-events dataset (Brisbane only; paginated, with workshops/classes filtered out).
-- One Ticket's public event catalogue (only published events from its platform; non-music entries filtered out).
-- MALRO's open cultural-event database.
-- Classical Concert Map for classical searches.
-- Live Music Locator for its covered Victorian regions.
-- Gigmate member-created events.
+Gigmate uses one global Tickets.dev events catalogue. It searches artists, events, venues or cities, then applies your chosen city/country, genre and date filters locally. Search phrases are cached for 12 hours in Supabase and shared between all visitors.
 
-Commusic Center has been paused because its API returned an anti-bot challenge (HTTP 429). Ticketmaster and SeatGeek are optional and are not required.
+A free Tickets.dev API key is needed for catalogue access. Catalogue reads are documented as free and do not use paid event-capture credits. Gigmate does not call the paid capture API. See Part C above to add the key securely.
 
-Brisbane City Council data is refreshed daily. One Ticket is not a worldwide gig database; it only covers events published there. No free source we've connected guarantees every major international tour or every city.
+The provider covers events indexed from supported ticket marketplaces; independent bar/pub gigs and events not listed on those marketplaces may be missing.
 
 ## Invite-only event passwords
 
@@ -313,9 +285,11 @@ The host uses **Generate invitation** from Host an event. Gigmate displays the p
 
 Guests must sign in, open the link and enter the password on the invitation page. Only after the password is accepted does Gigmate unlock that event for the guest account. The host can continue to see and manage their own event.
 
-## Nearby venue specials
+## Nearby food and drink specials
 
-Open Community and press **Use my location**. Allow location access and choose the search radius. Gigmate searches OpenStreetMap for nearby pubs, bars, restaurants and cafes. Happy-hour times appear only where the venue's OpenStreetMap record has a `happy_hours` tag. Many venues have no mapped offer; Gigmate marks those as nearby venues and links to Google Maps search for current offers rather than inventing a deal.
+Open Community, enter a city/suburb or press **Use my location**, and choose a search. Gigmate now opens live Google Maps and directory searches for happy hours and meal specials. It no longer queries the unreliable OpenStreetMap Overpass mirrors.
+
+These are live third-party search links, not deals imported or verified by Gigmate. The page does not invent venue offers or claim that a special is current unless the source confirms it.
 
 ## Advertising
 
