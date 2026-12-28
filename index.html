@@ -16,7 +16,7 @@
 <body>
   <div class="noise"></div>
   <header class="topbar">
-    <a class="brand" href="./" aria-label="Gigmate home"><span class="brand-mark">G</span><span>gig<span class="brand-light">mate</span></span></a>
+    <a class="brand" href="#home" aria-label="Gigmate home"><span class="brand-mark">G</span><span>gig<span class="brand-light">mate</span></span></a>
     <nav class="main-nav" aria-label="Main navigation">
       <a href="#discover">Discover</a><a href="#community">Community</a><a href="#messages">Messages</a><a href="#create">Host an event</a><a href="#account">Account</a>
     </nav>
@@ -24,7 +24,7 @@
   </header>
 
   <main>
-    <section class="hero">
+    <section id="home" class="hero app-view active">
       <div class="hero-copy">
         <p class="eyebrow"><span class="live-dot"></span> LIVE MUSIC. REAL PEOPLE.</p>
         <h1>Find your<br><span class="gradient-text">next gig.</span></h1>
@@ -38,7 +38,7 @@
       </div>
     </section>
 
-    <section id="discover" class="section discover-section">
+    <section id="discover" class="section discover-section app-view">
       <div class="section-heading">
         <div><p class="eyebrow">THE GIG GUIDE</p><h2>What's happening?</h2><p class="muted">Search artists, bands, venues or events across cities and countries.</p></div>
         <span class="section-index">01 / DISCOVER</span>
@@ -83,12 +83,12 @@
         </div>
       </div>
       <p class="microcopy">Search the worldwide sources by default. Choose a city shortcut or enter any city, region or country.</p>
-      <div class="results-toolbar"><div id="result-summary" class="result-summary">Choose your dates and search to discover events.</div><div id="source-legend" class="source-legend"><span><i class="legend-dot stung"></i>StungEvents</span><span><i class="legend-dot commusic"></i>Commusic Center</span><span><i class="legend-dot classical"></i>Classical Concert Map</span><span><i class="legend-dot malro"></i>MALRO</span><span><i class="legend-dot lml"></i>Live Music Locator</span><span><i class="legend-dot community"></i>Gigmate community</span></div></div>
+      <div class="results-toolbar"><div id="result-summary" class="result-summary">Choose your dates and search to discover events.</div></div>
       <div id="results" class="results-grid"><div class="empty-state"><span class="empty-icon">✳</span><h3>Your next favourite gig is out there.</h3><p>Search a band or a place to get started.</p></div></div>
-      <p id="source-note" class="source-note">Event sources: <a href="https://stungevents.com/" target="_blank" rel="noopener noreferrer">StungEvents</a> · <a href="https://commusicenter.com/data" target="_blank" rel="noopener noreferrer">Commusic Center</a> · <a href="https://classicalconcertmap.com/" target="_blank" rel="noopener noreferrer">Classical Concert Map</a> · <a href="https://malro.org/" target="_blank" rel="noopener noreferrer">MALRO</a> · <a href="https://lml.live/" target="_blank" rel="noopener noreferrer">Live Music Locator</a>. Coverage and genre data vary by source and country; no free feed lists every concert.</p>
+      <p id="source-note" class="source-note">Gigmate combines public event listings with gigs posted by the community. Availability varies by city and date.</p>
     </section>
 
-    <section id="create" class="section host-section">
+    <section id="create" class="section host-section app-view">
       <div class="section-heading">
         <div><p class="eyebrow">MAKE IT HAPPEN</p><h2>Put a gig on the map.</h2><p class="muted">Host a show, jam, pub gig, house party or community event.</p></div><span class="section-index">02 / HOST</span>
       </div>
@@ -121,7 +121,7 @@
       <div id="my-events-section" class="my-events-section hidden"><div class="subsection-heading"><h3>Your events</h3><span class="eyebrow">MANAGE YOUR LISTINGS</span></div><div id="my-events" class="my-events-list"></div></div>
     </section>
 
-    <section id="account" class="section account-section">
+    <section id="account" class="section account-section app-view">
       <div class="section-heading"><div><p class="eyebrow">YOUR GIGMATE</p><h2>Your account.</h2><p class="muted">Sign in to save your profile, host events and access invitations.</p></div><span class="section-index">03 / ACCOUNT</span></div>
       <div class="account-layout">
         <div class="form-card account-card">
@@ -150,7 +150,7 @@
       </div>
     </section>
 
-    <section id="community" class="section community-section">
+    <section id="community" class="section community-section app-view">
       <div class="section-heading"><div><p class="eyebrow">THE GIGMATE COMMUNITY</p><h2>Find your people.</h2><p class="muted">Discover music fans, follow their profiles and connect around live music.</p></div><span class="section-index">04 / COMMUNITY</span></div>
       <form id="community-search-form" class="community-search">
         <input id="community-search" type="search" maxlength="60" placeholder="Search people by display name…" aria-label="Search community members">
@@ -158,29 +158,31 @@
       </form>
       <p id="community-message" class="form-message" role="status">Loading the community…</p>
       <div id="community-people" class="community-grid"></div>
-      <section id="messages" class="messages-area" aria-label="Private messages">
-        <div class="messages-title"><div><p class="eyebrow">ONE-TO-ONE CHAT</p><h3>Private messages.</h3><p class="muted">Only you and the person you're chatting with can read these messages.</p></div></div>
-        <div class="messaging-shell">
-          <aside class="inbox-panel"><h4>YOUR INBOX</h4><div id="dm-inbox" class="inbox-list"><p class="muted">Sign in to see your messages.</p></div></aside>
-          <section class="chat-panel" aria-label="Selected conversation">
-            <header class="chat-heading"><div><strong id="dm-chat-heading">Choose someone to message</strong><small id="dm-chat-subtitle">Start a conversation from a member's profile above.</small></div></header>
-            <div id="dm-messages" class="chat-messages"><p class="chat-empty">Your private conversations will appear here.</p></div>
-            <form id="dm-form" class="chat-composer">
-              <textarea id="dm-input" maxlength="2000" rows="2" placeholder="Write a message…" disabled></textarea>
-              <button id="dm-send" class="button button-primary" type="submit" disabled>Send ↗</button>
-            </form>
-            <p class="chat-footnote">Please don't share passwords, payment details or sensitive personal information in chat.</p>
-          </section>
-        </div>
-      </section>
+
     </section>
 
-    <section id="invite-event-panel" class="section invite-panel hidden" aria-live="polite">
+    <section id="messages" class="section messages-page app-view" aria-label="Private messages">
+      <div class="messages-title"><div><p class="eyebrow">ONE-TO-ONE CHAT</p><h3>Private messages.</h3><p class="muted">Only you and the person you're chatting with can read these messages.</p></div></div>
+      <div class="messaging-shell">
+        <aside class="inbox-panel"><h4>YOUR INBOX</h4><div id="dm-inbox" class="inbox-list"><p class="muted">Sign in to see your messages.</p></div></aside>
+        <section class="chat-panel" aria-label="Selected conversation">
+          <header class="chat-heading"><div><strong id="dm-chat-heading">Choose someone to message</strong><small id="dm-chat-subtitle">Start a conversation from a member's profile above.</small></div></header>
+          <div id="dm-messages" class="chat-messages"><p class="chat-empty">Your private conversations will appear here.</p></div>
+          <form id="dm-form" class="chat-composer">
+            <textarea id="dm-input" maxlength="2000" rows="2" placeholder="Write a message…" disabled></textarea>
+            <button id="dm-send" class="button button-primary" type="submit" disabled>Send ↗</button>
+          </form>
+          <p class="chat-footnote">Please don't share passwords, payment details or sensitive personal information in chat.</p>
+        </section>
+      </div>
+    </section>
+
+    <section id="invite-event-panel" class="section invite-panel hidden app-view" aria-live="polite">
       <div class="section-heading"><div><p class="eyebrow">YOU'RE INVITED</p><h2>Private event access</h2></div></div>
       <div id="invite-event-content" class="form-card"></div>
     </section>
 
-    <section class="closing-band"><span class="closing-star">✳</span><p>GO OUT. FIND YOUR PEOPLE.<br><strong>MAKE SOME NOISE.</strong></p><a href="#discover" class="button button-light">Find a gig ↗</a></section>
+    <section class="closing-band home-only active"><span class="closing-star">✳</span><p>GO OUT. FIND YOUR PEOPLE.<br><strong>MAKE SOME NOISE.</strong></p><a href="#discover" class="button button-light">Find a gig ↗</a></section>
   </main>
   <footer><a class="brand footer-brand" href="./"><span class="brand-mark">G</span><span>gig<span class="brand-light">mate</span></span></a><p>Built for the live music community.</p><div><a href="./privacy.html">Privacy</a><a href="./terms.html">Terms</a><a href="./DATA-SOURCES.md">Data sources</a></div></footer>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
