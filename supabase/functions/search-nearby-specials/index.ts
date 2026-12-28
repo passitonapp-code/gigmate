@@ -111,8 +111,7 @@ function normaliseVenue(element: any, userLat: number, userLon: number): OSMVenu
     happyHours: drinkSchedule || undefined,
     foodHappyHours: foodSchedule || undefined,
     openingHours: clean(tags.opening_hours, 300) || undefined,
-    mapUrl: "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(locationText) +
-      "&query_place_id=",
+    mapUrl: "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(locationText),
     searchUrl: "https://www.google.com/search?q=" + encodeURIComponent(searchTerm),
     deals
   };
