@@ -295,3 +295,35 @@ for (const city of ["brisbane", "melbourne", "sydney", "perth", "auckland"]) {
     console.log("Headliner " + city + " 60-day feed ERROR: " + String(error));
   }
 }
+
+console.log("\n=== Gigmate Headliner end-to-end test ===");
+try {
+  const response = await fetch(supabaseUrl + "/functions/v1/search-open-events", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "apikey": publicKey,
+      "Authorization": "Bearer " + publicKey
+    },
+    body: JSON.stringify({
+      query: "",
+      location: "Sydney",
+      genre: "",
+      startDate: today,
+      endDate: headlinerEnd
+    }),
+    signal: AbortSignal.timeout(60000)
+  });
+  const payload = await response.json();
+  const events = Array.isArray(payload.events) ? payload.events : [];
+  const headlinerEvents = events.filter((event: any) => event.source === "headliner");
+  console.log("Gigmate Sydney 60-day search: HTTP " + response.status +
+    "; all events=" + events.length + "; Headliner events=" + headlinerEvents.length +
+    "; diagnostics=" + JSON.stringify(payload.providerDiagnostics || []) +
+    "; samples=" + headlinerEvents.slice(0, 8).map((event: any) =>
+      String(event.title || "Untitled") + " (" + String(event.date || "") + ") " +
+      String(event.venue || "") + ", " + String(event.city || "")
+    ).join(" | "));
+} catch (error) {
+  console.log("Gigmate Sydney Headliner end-to-end ERROR: " + String(error));
+}
