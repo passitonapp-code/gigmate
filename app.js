@@ -67,11 +67,11 @@
   }
   function currentSearchDates() {
     const start = $("search-start").value || todayISO();
-    const end = $("search-end").value || addDays(start, 6);
+    const end = $("search-end").value || addDays(start, 30);
     return { start, end };
   }
   async function init() {
-    $("search-start").value = todayISO(); $("search-end").value = addDays(todayISO(), 6);
+    $("search-start").value = todayISO(); $("search-end").value = addDays(todayISO(), 30);
     $("event-date").min = todayISO();
     if (!cfg.supabaseUrl || !cfg.supabasePublishableKey || !window.supabase?.createClient) {
       notify("Supabase configuration is missing. Check supabase-config.js.");
@@ -184,17 +184,24 @@
     const root = $("community-people");
     $("community-message").textContent = "Finding music people…";
     const term = $("community-search").value.trim().replace(/[%,()]/g, " ").slice(0, 50);
-    let request = supabase.from("gigmate_profiles").select("id,display_name,bio,avatar_url").neq("display_name", "").order("display_name").limit(60);
+    let request = supabase.from("gigmate_profiles").select("id,display_name,bio,avatar_url").neq("display_name", "").order("display_name").limit(100);
     if (term) request = request.ilike("display_name", "%" + term + "%");
-    const [{ data: people, error }, { data: following, error: followError }] = await Promise.all([
+    const [peopleResult, ownResult, followResult] = await Promise.all([
       request,
+      session ? supabase.from("gigmate_profiles").select("id,display_name,bio,avatar_url").eq("id", session.user.id).maybeSingle() : Promise.resolve({ data: null, error: null }),
       session ? supabase.from("gigmate_follows").select("following_id").eq("follower_id", session.user.id) : Promise.resolve({ data: [], error: null })
     ]);
-    if (error) { $("community-message").textContent = "Could not load members: " + error.message; return; }
-    if (followError) { $("community-message").textContent = "Could not load follows: " + followError.message; return; }
-    const followed = new Set((following || []).map(row => row.following_id));
+    if (peopleResult.error) { $("community-message").textContent = "Could not load members: " + peopleResult.error.message; return; }
+    if (followResult.error) { $("community-message").textContent = "Could not load follows: " + followResult.error.message; return; }
+    const people = peopleResult.data || [];
+    const ownProfile = ownResult.data;
+    if (ownProfile && (!term || String(ownProfile.display_name || "").toLowerCase().includes(term.toLowerCase())) && !people.some(person => person.id === ownProfile.id)) {
+      people.unshift(ownProfile);
+    }
+    const following = followResult.data || [];
+    const followed = new Set(following.map(row => row.following_id));
     root.innerHTML = "";
-    if (!people?.length) {
+    if (!people.length) {
       $("community-message").textContent = term ? "No members matched that name yet." : "No public profiles yet. Create your profile to be the first.";
       return;
     }
@@ -435,12 +442,12 @@
     const all = [...community, ...openEvents].sort((a,b) => String(a.date).localeCompare(String(b.date)) || String(a.time || "").localeCompare(String(b.time || "")));
     renderResults(all);
     const errors = openResult.error ? openResult.error.message : (openResult.data?.errors || []).join(" ");
+    let msg = all.length + " event" + (all.length === 1 ? "" : "s") + " found (" + start + " to " + end + ").";
     const diagnostics = openResult.data?.providerDiagnostics || [];
     if (diagnostics.length) {
       const checks = diagnostics.map(source => source.name + ": " + (source.matchedCount ?? 0) + " matches" + (source.rawCount != null ? " from " + source.rawCount + " raw records" : "") + (source.error ? " (" + source.error + ")" : "")).join(" · ");
       msg += " Source checks: " + checks + ".";
     }
-    let msg = all.length + " event" + (all.length === 1 ? "" : "s") + " found (" + start + " to " + end + ").";
     const activeFilters = [locationName.toLowerCase() !== "anywhere" ? locationName : "", genreName].filter(Boolean);
     if (activeFilters.length) msg += " Filters: " + activeFilters.join(" · ") + ".";
     if (errors || communityError) msg += " Some source(s) did not respond; " + [errors, communityError].filter(Boolean).join(" ");
