@@ -183,6 +183,11 @@ await probeAlternativeUrl("StungEvents global Metallica search", stungBase + "/s
 await probeAlternativeUrl("Svents current Melbourne page", "https://svents.com/city/au/melbourne/concerts");
 await probeAlternativeUrl("Svents guessed JSON search", "https://svents.com/api/events?city=Melbourne&category=concerts&limit=20");
 await probeAlternativeUrl("Svents guessed artist search", "https://svents.com/api/search?q=Metallica");
+
+await probeAlternativeUrl("Svents global Metallica search page", "https://svents.com/search?q=Metallica");
+await probeAlternativeUrl("Svents London concerts page", "https://svents.com/city/gb/london/concerts");
+await probeAlternativeUrl("Svents terms", "https://svents.com/terms");
+
 await Deno.writeTextFile("headliner-probe-summary.json", JSON.stringify(headlinerProbeReport, null, 2));
 console.log("Updated live event-source probe report.");
 
