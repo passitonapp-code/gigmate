@@ -291,3 +291,14 @@ Gigmate now supports SeatGeek as an alternative to Ticketmaster. It is strongest
 The SeatGeek API documentation describes the API as free and open, but its current terms reserve the right to limit access or charge fees. The reviewed docs do not publish a fixed daily quota. SeatGeek also requires attribution and its terms may restrict how data is used. Do not assume unlimited requests or monetisation rights. The app caches provider responses to reduce repeated calls.
 
 Ticketmaster remains optional. Gigmate can operate its other feeds without either provider, but broad major-artist coverage requires an authorised event-data source.
+
+
+## Current event search and provider access
+
+Gigmate no longer depends on Ticketmaster or SeatGeek. Both integrations are optional: skip the Ticketmaster and SeatGeek key instructions below unless those providers actually approve your developer accounts.
+
+The no-key search currently uses Commusic Center's public, paginated global event API, MALRO, Classical Concert Map for classical searches, Live Music Locator for Victoria, and member-created events. Commusic Center returns up to 50 records per page; Gigmate fetches additional pages for Anywhere and artist searches to avoid only searching the first 50 entries. Results still depend on the source catalogues and are not guaranteed to cover every event worldwide.
+
+**Important:** Live Music Locator's Anywhere is only its published Victorian gig guide, not the whole world. Gigmate now maps supported Victorian regional searches separately and no longer labels unlocated LML results as Melbourne.
+
+An optional Australia-only provider, Musick Live Music API, lists 100 free requests/month and an A$9.99/month plan for 10,000 requests/month. It is not configured in Gigmate; don't subscribe until you decide that Australia-only coverage and the request allowance meet your needs.
