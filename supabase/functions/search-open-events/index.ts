@@ -204,7 +204,7 @@ async function searchMalro(query: string, location: string, startDate: string, e
   const searchClause = escapedQuery
     ? " AND (LOWER(CAST(events.city AS TEXT)) LIKE '%" + escapedQuery + "%' OR LOWER(CAST(events.street AS TEXT)) LIKE '%" + escapedQuery + "%' OR LOWER(CAST(events.featuring AS TEXT)) LIKE '%" + escapedQuery + "%' OR LOWER(CAST(events.description AS TEXT)) LIKE '%" + escapedQuery + "%' OR LOWER(CAST(events.type AS TEXT)) LIKE '%" + escapedQuery + "%')"
     : "";
-  const locationTerms = normalText(location).trim() === "anywhere" ? [] : normalText(location).split(/[,\\s]+/).filter(Boolean);
+  const locationTerms = normalText(location).trim() === "anywhere" ? [] : normalText(location).split(/[,\s]+/).filter(Boolean);
   const locationClause = locationTerms.map(term => {
     const safeTerm = safeLike(term);
     return "(LOWER(COALESCE(events.city,'')) LIKE '%" + safeTerm + "%' OR LOWER(COALESCE(events.street,'')) LIKE '%" + safeTerm + "%' OR LOWER(COALESCE(events.country,'')) LIKE '%" + safeTerm + "%')";
