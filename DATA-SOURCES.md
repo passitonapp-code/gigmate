@@ -21,7 +21,9 @@
 - Parameters: `city`, `limit` (maximum 50), and `offset`.
 - Responses are cached for ten minutes by Gigmate; the API asks clients to keep request volume reasonable.
 - Attribution: Gigmate links to Commusic Center data in the site footer.
-- Gigmate requests one page of up to 50 listings per search to avoid unnecessary concurrent requests.
+- The API supports `offset` pagination, returning up to 50 listings per page. Gigmate now fetches up to three pages for a general Anywhere search and up to five pages for an artist/band search, or five pages for a city-specific artist search. Requests are cached for ten minutes per page to reduce repeated calls.
+- The developer page describes this as a global dataset with upcoming events and city filtering. Coverage is based on its open-source inputs and is not guaranteed for every city or artist.
+- The API documentation asks clients to keep request volume reasonable and requires a visible attribution link to Commusic Center. Automated access should use this API only; do not scrape the website.
 
 ## MALRO — open cultural-event data
 
@@ -50,7 +52,8 @@
 - Endpoint: `GET /gigs/query`
 - Parameters: `location`, `date_from`, and `date_to`.
 - The public unauthenticated date window is limited to seven days per request.
-- The source's published gig guide is focused on Melbourne/Victoria, so Gigmate queries it for Victorian searches and for Anywhere searches (where returned Victorian listings can add to the global result set).
+- This is a Victorian gig guide, not a worldwide source. Its documented region keys include Melbourne, Geelong/Bellarine, Goldfields, Great Ocean Road, High Country, the Murray, Grampians, Gippsland, Phillip Island, Daylesford/Macedon Ranges, Mornington Peninsula and Yarra Valley/Dandenong Ranges.
+- `Anywhere` returns the published gig guide's covered Victorian listings only; it does not mean worldwide. Gigmate includes those listings as one regional source in the global search.
 - Attribution: "Data courtesy of Live Music Locator: https://lml.live".
 
 ## Gigmate community event listings
@@ -61,7 +64,7 @@ The exact address for a private event is held in a separate database table prote
 
 ## Coverage limitations
 
-Gigmate combines Ticketmaster (once configured), Commusic Center, MALRO, Classical Concert Map for classical searches, Live Music Locator for Victorian searches, and events posted by Gigmate members.
+Gigmate's no-key event sources are Commusic Center (global open feed, paginated), MALRO (open cultural listings), Classical Concert Map (classical only), and Live Music Locator (Victoria only), alongside events posted by Gigmate members. Ticketmaster and SeatGeek remain optional integrations and are not required or enabled unless approved API credentials are supplied.
 
 No included source guarantees every gig or tour date worldwide. In particular, open feeds may not contain small venue shows, independently promoted gigs or every event in Tokyo, Singapore and other cities. A city search with no results does not prove that no gigs are taking place; it means the connected feeds did not return a matching listing for that date range.
 
@@ -83,3 +86,13 @@ Check each provider's current terms and attribution requirements before commerci
 - This integration is optional and only runs after `SEATGEEK_CLIENT_ID` is configured.
 
 Gigmate can combine SeatGeek (once configured), Ticketmaster (once configured), Commusic Center, MALRO, Classical Concert Map for classical searches, Live Music Locator for Victorian searches, and events posted by Gigmate members. Neither SeatGeek nor Ticketmaster is a mandatory dependency.
+
+
+## Australia-wide optional source: Musick Live Music API
+
+- Documentation: https://musick.com.au/developers/
+- Data: upcoming Australian gigs and venues, with artist, city, date, venue and ticket-link fields; no international events.
+- API paths: `GET /v1/gigs`, `GET /v1/venues` through its RapidAPI listing.
+- Published pricing: Basic 100 requests/month free; Pro A$9.99/month for 10,000 requests/month; higher-volume paid plans are also listed.
+- This is **not connected** to Gigmate. It would require a RapidAPI key and the provider's current host/terms to be confirmed. The free 100-request plan is not enough to be a dependable source for a public app with multiple users.
+- Source: https://musick.com.au/developers/
