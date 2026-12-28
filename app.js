@@ -105,13 +105,27 @@
       $("dm-messages").innerHTML = '<p class="chat-empty">Your private conversations will appear here.</p>';
     }
   }
+  function syncSearchDateBounds() {
+    const from = $("search-start");
+    const to = $("search-end");
+    if (!from || !to) return;
+    if (from.value && to.value && from.value > to.value) {
+      const earlier = to.value;
+      to.value = from.value;
+      from.value = earlier;
+    }
+    to.min = from.value || todayISO();
+    from.max = to.value || "";
+  }
   function currentSearchDates() {
+    syncSearchDateBounds();
     const start = $("search-start").value || todayISO();
     const end = $("search-end").value || addDays(start, 364);
     return { start, end };
   }
   async function init() {
     $("search-start").value = todayISO(); $("search-end").value = addDays(todayISO(), 364);
+    syncSearchDateBounds();
     $("event-date").min = todayISO();
     if (!cfg.supabaseUrl || !cfg.supabasePublishableKey || !window.supabase?.createClient) {
       notify("Supabase configuration is missing. Check supabase-config.js.");
@@ -135,6 +149,8 @@
   }
   function bindUi() {
     $("search-form").addEventListener("submit", (e) => { e.preventDefault(); runSearch(); });
+    $("search-start").addEventListener("change", syncSearchDateBounds);
+    $("search-end").addEventListener("change", syncSearchDateBounds);
     document.querySelectorAll(".city-chip").forEach(button => {
       button.addEventListener("click", () => {
         $("search-location").value = button.dataset.city || "anywhere";
@@ -168,7 +184,6 @@
     $("community-search-form").addEventListener("submit", (e) => { e.preventDefault(); loadCommunity(); });
     $("dm-form").addEventListener("submit", sendPrivateMessage);
     $("event-form").addEventListener("submit", saveEvent);
-    $("advertiser-form").addEventListener("submit", submitAdvertiserEnquiry);
     $("invite-password-form").addEventListener("submit", (e) => { e.preventDefault(); redeemInviteFromUrl(); });
     $("use-my-location").addEventListener("click", findNearbyVenueSpecials);
     $("cancel-edit-btn").addEventListener("click", resetEventForm);
@@ -450,49 +465,6 @@
         '<a class="button button-primary small" href="mailto:' + escapeHtml(item.contact_email) + '?subject=' + encodeURIComponent("Gigmate advertising enquiry") + '">Reply by email ↗</a>';
       list.append(card);
     });
-  }
-
-  async function submitAdvertiserEnquiry(e) {
-    e.preventDefault();
-    if ($("ad-company-url").value.trim()) return;
-    const websiteText = $("ad-website").value.trim();
-    const website = websiteText ? safeUrl(websiteText) : null;
-    if (websiteText && !website) return setMessage("advertiser-form-message","Enter a valid http or https website link.","error");
-    const payload = {
-      owner_id: session?.user?.id || null,
-      business_name: $("ad-business").value.trim(),
-      contact_email: $("ad-email").value.trim(),
-      website_url: website,
-      placement: $("ad-placement").value,
-      budget: $("ad-budget").value.trim() || null,
-      message: $("ad-message").value.trim() || null
-    };
-    const subject = "Gigmate advertising enquiry — " + payload.business_name;
-    const body = [
-      "New Gigmate advertising enquiry",
-      "",
-      "Business: " + payload.business_name,
-      "Contact email: " + payload.contact_email,
-      "Website: " + (payload.website_url || "Not supplied"),
-      "Placement: " + payload.placement,
-      "Monthly budget: " + (payload.budget || "Not supplied"),
-      "",
-      "Campaign details:",
-      payload.message || "Not supplied"
-    ].join("\\n");
-    const composeUrl = "https://mail.google.com/mail/?view=cm&fs=1&to=passitonapp%40gmail.com&su=" +
-      encodeURIComponent(subject) + "&body=" + encodeURIComponent(body);
-    // Open Gmail directly from the form-submit gesture. Visitors do not need
-    // a Gigmate account; they press Send in Gmail to deliver the message.
-    const emailWindow = window.open(composeUrl, "_blank");
-    if (!emailWindow) window.location.href = composeUrl;
-    setMessage("advertiser-form-message","A Gmail draft addressed to passitonapp@gmail.com has been opened. Press Send in Gmail to deliver it.","success");
-    if (session && supabase) {
-      const { error } = await supabase.from("gigmate_ad_enquiries").insert(payload);
-      if (!error && session.user.id === GIGMATE_OWNER_ID) loadAdvertiserInbox();
-      if (error) setMessage("advertiser-form-message","Gmail draft opened. The private inbox copy could not be saved: " + error.message,"error");
-    }
-    $("advertiser-form").reset();
   }
 
   async function toggleFollow(userId, isFollowing) {
