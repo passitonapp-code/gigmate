@@ -64,6 +64,11 @@ Gigmate merges public event listings from multiple sources. Search results are f
 - The structured JSON feed contains shows from venues' own calendars, which can be fewer than Headliner's full website embed. Headliner requires visible credit and a link on each event; Gigmate links to the Headliner event page.
 - The provider refreshes feeds every few hours. It is a regional supplement, not a universal worldwide concert database.
 
+## Retired providers
+
+- **StungEvents** — the former public API endpoint now returns HTTP 410 and explicitly says the service has moved to Svents and the API was not carried over. Do not use the old `api.stungevents.com` endpoints.
+- **Ticketmaster and SeatGeek** — not active integrations and not required for setup.
+
 ## OpenWeb Ninja — optional international event search
 
 - API: https://www.openwebninja.com/api/real-time-events-search
