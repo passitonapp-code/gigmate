@@ -288,13 +288,18 @@ async function searchGlobalCatalogue(
   apiKey: string,
   diagnostic: Record<string, unknown>
 ): Promise<{ events: GigmateEvent[]; pagination: Record<string, unknown> }> {
-  // Tickets.dev treats "to" as exclusive; add one day because Gigmate's
-  // date picker treats the selected end date as inclusive.
-  const apiEnd = addDays(endDate, 1);
+  // Fetch a rolling year once per artist/city/page, then apply each visitor's
+  // selected date range locally. This means two visitors with different date
+  // filters reuse the same shared page instead of spending quota twice.
+  // Tickets.dev's "to" parameter is exclusive.
+  const apiStart = new Date().toISOString().slice(0, 10);
+  const apiEnd = addDays(apiStart, 365);
   const normalQuery = normalText(query).replace(/\s+/g, " ").trim() || "__global_browse__";
-  const payload = await fetchSharedPayload(
-    "ticketsdev:global-query:" + normalQuery + ":from:" + startDate + ":to:" + endDate + ":page:" + page,
-    async () => {
+  // Preserve page-one cache keys created by earlier Gigmate versions.
+  const cacheKey = page === 1
+    ? "ticketsdev:global-query:" + normalQuery
+    : "ticketsdev:global-query:" + normalQuery + ":page:" + page;
+  const payload = await fetchSharedPayload(cacheKey, async () => {
     const usage = await ticketsUsage(apiKey);
     const remaining = Number(usage?.eventsRemainingToday);
     if (Number.isFinite(remaining) && remaining < 100) {
@@ -306,7 +311,7 @@ async function searchGlobalCatalogue(
     const pageSize = 100;
     const url = new URL("https://api.tickets.dev/v1/events");
     if (query) url.searchParams.set("query", query);
-    url.searchParams.set("from", startDate);
+    url.searchParams.set("from", apiStart);
     url.searchParams.set("to", apiEnd);
     url.searchParams.set("page", String(page));
     url.searchParams.set("pageSize", String(pageSize));
@@ -398,10 +403,23 @@ Deno.serve(async (request: Request) => {
         const providerPages = Math.max(1, Number(firstPage.pagination.numberOfPages || 1));
         const pagesToScan = Math.min(providerPages, maxScanPages);
         const seen = new Set<string>();
+        let quotaLimited = false;
         for (let page = 1; page <= pagesToScan; page++) {
-          const result = page === 1
-            ? firstPage
-            : await searchGlobalCatalogue(apiQuery, startDate, endDate, page, apiKey, {});
+          let result: { events: GigmateEvent[]; pagination: Record<string, unknown> };
+          try {
+            result = page === 1
+              ? firstPage
+              : await searchGlobalCatalogue(apiQuery, startDate, endDate, page, apiKey, {});
+          } catch (error) {
+            const message = String((error as Error)?.message || error);
+            if (/TICKETS_DAILY_LIMIT|Daily catalog limit reached|rate_limited|HTTP 429/i.test(message)) {
+              quotaLimited = true;
+              scanTruncated = true;
+              console.warn("Gigmate genre scan stopped at page " + page + " because the daily catalogue allowance is exhausted.");
+              break;
+            }
+            throw error;
+          }
           for (const event of result.events) {
             const key = event.id || [event.title, event.date, event.city].join("|");
             if (seen.has(key)) continue;
@@ -410,7 +428,7 @@ Deno.serve(async (request: Request) => {
             if (matchesLocation(event, location) && matchesGenre(event, genre)) events.push(event);
           }
         }
-        scanTruncated = providerPages > pagesToScan;
+        scanTruncated = scanTruncated || providerPages > pagesToScan;
         events.sort((a,b) => a.date.localeCompare(b.date) || String(a.time || "").localeCompare(String(b.time || "")));
         const matchedTotal = events.length;
         const startIndex = (requestedPage - 1) * 100;
@@ -421,10 +439,11 @@ Deno.serve(async (request: Request) => {
           pageSize: 100,
           total: matchedTotal,
           numberOfPages: Math.max(1, Math.ceil(matchedTotal / 100)),
-          hasMore: startIndex + 100 < matchedTotal,
+          hasMore: !quotaLimited && (startIndex + 100 < matchedTotal),
           catalogueTotal,
           catalogueScanned,
-          scanTruncated
+          scanTruncated,
+          quotaLimited
         };
         firstDiagnostic.matchedCount = matchedTotal;
         firstDiagnostic.genre = genre;
