@@ -1,102 +1,62 @@
-# Gigmate event sources, caching and specials
+# Gigmate event data and caching
 
-Gigmate's default gig search uses free public data feeds. It does not require a Ticketmaster developer account, OpenWeb Ninja key or Musick RapidAPI key.
+## One global event provider: Tickets.dev
 
-## Commusic Center — free music events API
+Gigmate's only external gig-search provider is the Tickets.dev unified event catalogue.
 
-- Developer page: https://commusicenter.com/developers
-- Endpoint: `GET https://commusicenter.com/api/v1/events`
-- Authentication: no API key; CORS-enabled.
-- Parameters: `city`, `limit` (up to 50), `offset`.
-- The provider describes the dataset as upcoming live-music events refreshed nightly, with CDN caching.
-- Gigmate requests up to 100 events for a city and up to 200 for an Anywhere search, then applies the selected artist, genre and date filters locally.
-- Shared dataset cache: 6 hours in Supabase. Searches with different artist/date/genre filters reuse the cached city/global dataset.
-- Attribution is required. Gigmate links the Commusic Center label to https://commusicenter.com/data. Underlying data terms and attribution remain applicable.
+- Product: https://tickets.dev/ticket-events-api
+- API reference: https://tickets.dev/events-api
+- Endpoint: GET https://api.tickets.dev/v1/events
+- Authentication: one API key in the x-api-key header.
+- Search: artist, event name, venue, city, marketplace event URL or event ID.
+- Filters: date window, marketplace source and page/page size.
+- Page size: up to 100 events.
+- Coverage: the provider documents more than one million upcoming events indexed across 12 major ticket marketplaces, including Ticketmaster, StubHub, SeatGeek, TickPick, Vivid Seats, Gametime, Viagogo, GoTickets, Paciolan, Telecharge, Broadway Direct and Cirque du Soleil. Coverage is for events indexed from these marketplaces, not every independent pub gig or unlisted show.
+- The catalogue returns the event name, venue, city/country, date/time, performers and source marketplace URLs. It does not include ticket prices or inventory.
+- Cost: Tickets.dev states that catalogue reads require an API key but are free and never consume paid capture credits. Gigmate only uses /v1/events; paid capture endpoints are not called.
 
-## Headliner — free regional event feeds
+### One-time setup
 
-- Feed guide: https://headliner.guide/brisbane/feeds
-- JSON endpoint pattern: `https://headliner.guide/api/feeds/v1/headliner-{city}/events.json`
-- Authentication: no API key.
-- Supports `from`, `to`, `type`, `genre`, `venue`, `limit` and `page`. Feed pages support up to 200 events.
-- The regional JSON feeds are built from participating venues' own calendars. They may have fewer events than Headliner's website/embeds, particularly in some cities. A zero-result JSON feed does not mean the city has no gigs.
-- Gigmate uses supported city feeds and caches each regional catalogue for 2 hours.
-- Every event retains a visible Headliner attribution link.
-- Coverage varies by city; the feed is not a complete worldwide tour database.
+1. Create an account/key at https://tickets.dev.
+2. In Supabase Project → Edge Functions → Secrets, add TICKETS_DEV_API_KEY.
+3. Keep the key server-side. Never put it in app.js, index.html or supabase-config.js.
 
-## One Ticket — public event API
+### Shared result cache
 
-- Developer guide: https://oneticket.com.au/developers
-- Endpoint: `GET https://oneticket.com.au/api/v1/events`
-- Authentication: no key or sign-in; public events only.
-- Supports keyword, city, date range, limit and cursor pagination.
-- The provider documents 120 reads/minute per network and response caching.
-- Gigmate fetches generic city/global event pages and applies artist, genre and date filters locally. Feed datasets are shared-cached for 1 hour.
-- Private, unlisted and password-protected events are not returned by this API.
+- Table: public.gigmate_public_feed_cache.
+- The event function stores the raw result under a normalized global search phrase.
+- Each query cache expires after 12 hours.
+- Cache rows are shared by every Gigmate visitor, not stored separately in each browser.
+- Date, city/country and genre filters are applied locally after retrieving the cached global results.
+- The search requests one page of up to 100 events per query and does not capture inventory/prices or call any paid endpoint.
 
-## Brisbane City Council — music dataset
+The provider also publishes a sandbox key (tk_test_sandbox) for fixture-based API integration tests. Sandbox responses are not live events and are only used in CI to validate the response parser.
 
-- Dataset: https://data.brisbane.qld.gov.au/explore/dataset/music-events/
-- API: `https://data.brisbane.qld.gov.au/api/explore/v2.1/catalog/datasets/music-events/records`
-- Authentication: no API key.
-- Brisbane-only source, used only for Brisbane searches.
-- Gigmate reads up to five 100-record pages and caches the result for 24 hours.
-- Licence: Creative Commons Attribution 4.0.
+## Retired providers
 
-## Live Music Locator — Victoria
+The following sources have been removed from active Gigmate event search. There are no city-specific or Melbourne-only API fallbacks:
 
-- Website and API documentation: https://lml.live/ and https://www.livemusiclocator.com.au/docs
-- Endpoint: `GET https://api.lml.live/gigs/query`
-- Authentication: no API key.
-- Victoria-only coverage. Each request is limited to a seven-day date window.
-- Gigmate queries at most four weekly windows (28 days) in parallel and caches each window for 12 hours. This deliberately avoids the old behaviour of making up to 52 sequential requests on a one-year date search.
-- Searches outside the source's Victoria coverage do not use this feed.
-
-## Classical Concert Map — selected classical searches
-
-- Documentation: https://classicalconcertmap.com/api-docs/
-- No API key. Used only when a classical/orchestral/opera/chamber/choral genre is selected.
-- Coverage varies by country and participating concert listings.
-
-## Shared public-feed cache
-
-- Table: `public.gigmate_public_feed_cache`.
-- Created by `supabase/migrations/002_gigmate_public_feed_cache.sql`.
-- Row Level Security is enabled and direct access is revoked from `anon` and `authenticated`. Only the Edge Function's Supabase secret key accesses it.
-- Provider datasets are keyed by source and region/city, not by artist or genre. Different users and different search filters reuse the same stored result until its refresh window expires.
-- This makes repeat searches substantially cheaper and reduces provider rate-limit pressure. A first search for a new city still needs to fetch its feed, and free sources do not promise complete coverage or unlimited use.
+- Live Music Locator (Victoria/Melbourne).
+- Commusic Center (server requests returned HTTP 429 in Gigmate's deployment environment).
+- Headliner regional feeds (not consistent across the required cities).
+- One Ticket (limited catalogue).
+- Brisbane City Council calendar/music feeds (Brisbane-only).
+- OpenWeb Ninja and Musick RapidAPI (paid-key services not required by the current design).
+- StungEvents (now renamed Svents; old API endpoints returned HTTP 410).
+- Gigora public JSON endpoint (HTTP 402 payment required in the live probe).
+- Classical Concert Map (not part of the general global gig search).
+- OpenStreetMap Overpass (retired for food/drink specials after intermittent HTTP 504/406 and timeouts).
 
 ## Food and drink specials
 
-Gigmate no longer queries public OpenStreetMap Overpass mirrors for specials. Those mirrors were timing out and OpenStreetMap generally does not contain actual restaurant promotions, menu prices or current deal times.
+Gigmate's specials page does not call Overpass. It allows a visitor to enter a suburb/city or use geolocation and opens current map searches and directory searches for food and drink offers.
 
-The Community page now provides location-based live search links:
-- Google Maps search for nearby food and drink offers.
-- Google Search for happy hours and meal specials.
-- Search shortcuts for I'm Keen (https://imkeen.com.au/), Eat Drink Cheap (https://www.eatdrinkcheap.com.au/) and The Happiest Hour (https://thehappiesthour.com/).
+Searches are links to third-party results, not imported or verified Gigmate promotions. A future in-app offers catalogue should be sourced from venue-owned offers or a feed that explicitly permits reuse.
 
-These links open current third-party search results. They are not imported Gigmate offers, and Gigmate does not claim that a promotion is verified or still active unless its source confirms it. A future in-app offers catalogue should use venue-owned or explicitly reusable promotion feeds, or specials posted by verified venues.
+## Member-created events
 
-## Gigmate member-created events
-
-Members can create public, invite-only or private events.
-
-- Public events appear in public search and Community.
-- Invite-only events are not listed in public search or Community. The host generates a password, sees it when it is created, and shares it separately from the invitation link.
-- Guests must sign in and enter the password before event details can be read. The password is never embedded in the link.
-- Private events are visible only to their host.
-- Exact addresses for private events are stored separately and protected by database Row Level Security.
-
-## Retired or optional sources
-
-- OpenWeb Ninja Events: not enabled; no key is needed for the default event search.
-- Musick RapidAPI: not enabled; no key is needed for the default event search.
-- Ticketmaster and SeatGeek: not active integrations and not required.
-- StungEvents: legacy endpoint returned HTTP 410; do not use.
-- MALRO: removed from active event sources after its public SQL endpoint returned HTTP 400.
-- Overpass/OpenStreetMap specials lookup: retired due intermittent timeouts and lack of real promotion data.
-- Commusic Center is queried through its documented API only; Gigmate does not scrape its website.
+Members can create public, invite-only or private events. Invite-only events require the host's password; the password is not embedded in the invite link. Exact addresses are held separately and protected by Row Level Security.
 
 ## Coverage limitations
 
-A city search with no results does not mean there are no gigs there. It means the public feeds connected to Gigmate did not return a matching listing for the selected location, filters and dates. Headliner's JSON feed depends on participating venue calendars, One Ticket only returns events published on its platform, and Commusic's data depends on its source coverage. Gigmate cannot guarantee every artist, independent venue or tour date worldwide.
+Tickets.dev indexes major ticketing marketplaces, not every event published on the open web. Independent pub gigs, local community shows and events without supported ticket listings may be absent. The global search is not city-specific, but its event coverage still depends on the catalogue provider.
