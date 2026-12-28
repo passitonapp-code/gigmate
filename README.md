@@ -9,7 +9,7 @@ A responsive music and live-event discovery app.
 - index.html, styles.css, app.js: website, gig discovery, community, profiles, event hosting and invitations.
 - supabase-config.js: public Supabase project URL and publishable browser key.
 - supabase/migrations/: database tables, Row Level Security, invite-code RPCs and the shared public-feed cache.
-- supabase/functions/search-open-events/index.ts: one global Tickets.dev event catalogue integration with shared caching.
+- supabase/functions/search-open-events/index.ts: AllEvents city search plus the Tickets.dev global fallback, with shared caching.
 - supabase/functions/search-nearby-specials/index.ts: retired Overpass compatibility endpoint; the frontend no longer calls it.
 - .github/workflows/deploy-pages.yml: GitHub Pages deployment and automated checks.
 - scripts/check-event-sources.ts: live API sandbox and frontend regression checks.
@@ -19,9 +19,9 @@ A responsive music and live-event discovery app.
 
 ## Features
 
-- Global event discovery from a single unified catalogue covering major ticket marketplaces.
+- Event discovery from AllEvents city listings and the Tickets.dev global catalogue fallback.
 - Search by artist, event, venue or city, with local date, city/country and genre filtering.
-- A private Supabase cache stores each global query for 12 hours and shares it between all visitors.
+- A private Supabase cache shares event pages between visitors (AllEvents city pages for 8 hours; Tickets.dev query pages for 12 hours).
 - Free Tickets.dev catalogue reads. No paid captures are used by Gigmate's event search.
 - Public Gigmate community event search.
 - Supabase email/password account signup and login.
@@ -32,18 +32,24 @@ A responsive music and live-event discovery app.
 - Food and drink specials imported from Happy Hour Almanac's official-source feed. Gigmate displays the venue, suburb, actual offer, price, schedule, source-check date and official source link inside the app.
 - Responsive desktop/mobile design and PWA app shell.
 
-## Global event search setup
+## Event search providers and setup
 
-Gigmate uses Tickets.dev's /v1/events catalogue as its only external gig-data source.
+Gigmate uses two server-side event sources:
 
-1. Create a free Tickets.dev account and generate an API key: https://tickets.dev
-2. In the Supabase dashboard for the Gigmate project, open Edge Functions → Secrets.
-3. Add a secret named TICKETS_DEV_API_KEY and paste the key as its value.
-4. Redeploy search-open-events (the deployed function is already configured to read this secret).
+- **Tickets.dev** is the worldwide fallback for global/Anywhere searches. Its free account has a daily event-record read allowance; when that allowance is exhausted, uncached global searches cannot be completed until reset.
+- **AllEvents** is the city-specific search provider. For a selected city, it can search music events by date and artist/keyword and is not dependent on Tickets.dev's daily catalogue allowance. It is the preferred provider when its key is configured.
 
-The key is stored only in Supabase. It is not included in browser JavaScript or this repository.
+To activate the city-specific provider:
 
-Tickets.dev documents event catalogue searches as free and never charged as paid capture credits. The catalogue covers more than one million upcoming events indexed from supported ticket marketplaces. Search returns event title, venue, date, performers and source links. It does not return live prices or inventory; Gigmate does not call paid capture endpoints. A key is required even though catalogue reads are free.
+1. Create an AllEvents developer account at https://developer.allevents.in/.
+2. Generate the free trial API key. The trial advertises 100 credits and does not require a credit card.
+3. In the Supabase dashboard for the Gigmate project, open **Edge Functions → Secrets**.
+4. Add a secret named `ALL_EVENTS_API_KEY` and paste the key as its value.
+5. Save the secret. The deployed `search-open-events` function reads it server-side.
+
+The key must stay in Supabase. Never put it in `app.js`, `index.html`, or `supabase-config.js`, and do not paste it into GitHub. The AllEvents free trial includes city suggestion and city event listings; its global cross-city Events Search endpoint is a paid-plan feature. Do not assume worldwide Anywhere searches are covered by the free trial.
+
+Tickets.dev remains configured as a separate fallback and its key is stored as `TICKETS_DEV_API_KEY`. Neither provider returns guaranteed coverage of every independent pub gig or unlisted show.
 
 ## Shared caching and costs
 
