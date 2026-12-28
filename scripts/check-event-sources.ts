@@ -1,5 +1,5 @@
 const today = new Date().toISOString().slice(0, 10);
-const end = new Date(Date.now() + 179 * 86400000).toISOString().slice(0, 10);
+const end = new Date(Date.now() + 364 * 86400000).toISOString().slice(0, 10);
 
 function getRows(payload: any): any[] {
   if (Array.isArray(payload)) return payload;
