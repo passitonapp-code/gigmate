@@ -155,10 +155,56 @@ for (const location of ["Gold Coast", "Brisbane", "Sydney", "Anywhere"]) {
 
 console.log("\nRock genre search check");
 const rockWorld = await invokeGigmate("", "Anywhere", 1, "Rock");
-assert(rockWorld.providerDiagnostics?.[0]?.query === "Rock", "Genre search did not query Tickets.dev for Rock");
-console.log("Rock genre query sent to the global catalogue · matching results=" + rockWorld.events.length);
-const rockGoldCoast = await invokeGigmate("", "Gold Coast", 1, "Rock");
-console.log("Gold Coast rock search returned " + rockGoldCoast.events.length + " locally matching ticketed events.");
+assert(rockWorld.pagination?.mode === "genre-filtered", "Worldwide genre search did not use multi-page genre filtering");
+console.log("Worldwide Rock genre search · " + rockWorld.events.length + " matches · scanned " +
+  String(rockWorld.pagination?.catalogueScanned) + " of " + String(rockWorld.pagination?.catalogueTotal) + " catalogue events.");
+const rockBrisbane = await invokeGigmate("", "Brisbane", 1, "Rock");
+assert(rockBrisbane.pagination?.mode === "genre-filtered", "Brisbane Rock search did not use multi-page genre filtering");
+assert(Number(rockBrisbane.pagination?.catalogueScanned || 0) > 100,
+  "Brisbane Rock search only scanned the first 100 catalogue events");
+console.log("Brisbane Rock search · " + rockBrisbane.events.length + " matches · scanned " +
+  String(rockBrisbane.pagination?.catalogueScanned) + " of " + String(rockBrisbane.pagination?.catalogueTotal) + " catalogue events.");
+const classicRockBrisbane = await invokeGigmate("", "Brisbane", 1, "Classic Rock");
+assert(classicRockBrisbane.pagination?.mode === "genre-filtered", "Classic Rock search did not use multi-page genre filtering");
+assert(Number(classicRockBrisbane.pagination?.catalogueScanned || 0) > 100,
+  "Classic Rock search only scanned the first 100 catalogue events");
+console.log("Brisbane Classic Rock search · " + classicRockBrisbane.events.length + " matches · scanned " +
+  String(classicRockBrisbane.pagination?.catalogueScanned) + " of " + String(classicRockBrisbane.pagination?.catalogueTotal) + " catalogue events.");
+
+
+console.log("\nSource-verified food and drink specials tests");
+async function invokeSpecials(location: string): Promise<any> {
+  const response = await fetch(supabaseUrl + "/functions/v1/search-nearby-specials", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "apikey": publishableKey,
+      "Authorization": "Bearer " + publishableKey
+    },
+    body: JSON.stringify({ location, page: 1 }),
+    signal: AbortSignal.timeout(60000)
+  });
+  const body = await response.text();
+  let payload: any;
+  try { payload = JSON.parse(body); }
+  catch { throw new Error("Gigmate specials function returned non-JSON HTTP " + response.status + ": " + body.slice(0, 500)); }
+  assert(response.ok, "Gigmate specials function returned HTTP " + response.status);
+  assert(Array.isArray(payload.offers), "Gigmate specials response is missing offers[]");
+  assert(!payload.error, "Gigmate specials returned an error for " + location + ": " + String(payload.error || ""));
+  assert(payload.offers.every((offer: any) =>
+    offer.venueName && offer.title && offer.sourceUrl && offer.verification === "official"),
+    "Specials must include a venue, actual offer, official source URL and official verification");
+  console.log("Gigmate " + location + " specials · venues=" + (payload.venues?.length || 0) +
+    " · current official offers=" + payload.offers.length);
+  console.log("Specials sample: " + payload.offers.slice(0, 3).map((offer: any) =>
+    offer.venueName + " · " + offer.area + " · " + offer.title + (offer.price != null ? " · " + offer.currency + " " + offer.price : "")
+  ).join(" || "));
+  return payload;
+}
+const brisbaneSpecials = await invokeSpecials("Brisbane");
+const melbourneSpecials = await invokeSpecials("Melbourne");
+assert(brisbaneSpecials.offers.length > 0, "Brisbane returned no official venue offers");
+assert(melbourneSpecials.offers.length > 0, "Melbourne returned no official venue offers");
 
 console.log("\nPagination checks");
 const worldPage1 = await invokeGigmate("", "Anywhere", 1);
@@ -190,16 +236,25 @@ assert(edgeCode.includes("api.tickets.dev/v1/events"), "Global Tickets.dev catal
 assert(edgeCode.includes("TICKETS_DEV_API_KEY"), "Tickets.dev secret is not read by the function");
 assert(edgeCode.includes("gigmate_public_feed_cache") && edgeCode.includes("12 * 60 * 60 * 1000"),
   "12-hour shared Supabase cache is missing");
-assert(!app.includes('functions.invoke("search-nearby-specials"'),
-  "Frontend still calls the retired Overpass function");
-assert(app.includes("google.com/maps/search/?api=1&query="),
-  "Location-based specials map search link is missing");
+assert(app.includes('functions.invoke("search-nearby-specials"'),
+  "Frontend is not calling the source-verified venue specials function");
+assert(app.includes("actual-special-card") && app.includes("Offer source"),
+  "Venue offers are not rendered as actual deal cards");
+assert(!app.includes("google.com/search?q=") && !app.includes("google.com/maps/search/?api=1&query="),
+  "Specials renderer still generates search-engine links");
 assert(app.includes("specials-search-form") && app.includes("searchVenueSpecialsFromInput"),
   "Specials search form is not wired");
 assert(html.includes('id="specials-search-form"') && html.includes('id="specials-location"'),
   "Specials search form/input is missing");
-assert(css.includes(".specials-hero") && css.includes(".specials-search-card"),
-  "Redesigned specials styles are missing");
-assert(worker.includes("gigmate-shell-v14"), "Service worker cache was not refreshed");
+assert(css.includes(".specials-hero") && css.includes(".actual-special-card"),
+  "Source-verified specials card styles are missing");
+assert(html.includes('class="mobile-tabbar"'), "Mobile app tab bar is missing");
+assert(app.includes('document.querySelectorAll(".main-nav a, .mobile-tabbar a")'),
+  "Mobile app tab bar does not track the active page");
+assert(worker.includes("gigmate-shell-v15"), "Service worker cache was not refreshed");
+assert(edgeCode.includes("classicRockActs") && edgeCode.includes("catalogueScanned"),
+  "Multi-page rock genre matching is missing");
+assert(specialsCode.includes("happyhouralmanac.com/api/cities") && specialsCode.includes('verification !== "official"'),
+  "Happy Hour Almanac source-verified offers integration is missing");
 console.log("Frontend checks passed: one global provider, no Melbourne/local-only gig feeds, no Overpass request, specials search wired.");
-console.log("Smoke tests completed: sandbox response contract, live Tickets.dev key acceptance, artist searches, city-only searches, worldwide browsing, and frontend source checks passed.");
+console.log("Smoke tests completed: live event search, multi-page Rock and Classic Rock genre filtering, official Brisbane/Melbourne specials, mobile app navigation, pagination and frontend checks passed.");
