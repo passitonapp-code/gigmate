@@ -110,7 +110,7 @@ function eventMatchesLocation(event: GigmateEvent, location: string): boolean {
     "united kingdom": ["united kingdom", "great britain", "uk", "gb"],
     usa: ["usa", "us", "united states", "united states of america"], us: ["usa", "us", "united states", "united states of america"],
     "united states": ["united states", "united states of america", "usa", "us"],
-    australia: ["australia", "au"], au: ["au", "australia"],
+australia: ["australia", "au"], au: ["au", "australia"], qld: ["qld", "queensland"], queensland: ["queensland", "qld"],
     "new zealand": ["new zealand", "nz"], nz: ["nz", "new zealand"],
     germany: ["germany", "de"], de: ["de", "germany"],
     france: ["france", "fr"], fr: ["fr", "france"],
