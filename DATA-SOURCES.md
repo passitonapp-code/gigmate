@@ -24,13 +24,12 @@ Gigmate's only external gig-search provider is the Tickets.dev unified event cat
 ### Shared result cache
 
 - Table: public.gigmate_public_feed_cache.
-- The event function stores the raw result under a normalized global search phrase.
-- Each query cache expires after 12 hours.
+- Event pages are cached by normalized query, date range and page for 12 hours.
 - Cache rows are shared by every Gigmate visitor, not stored separately in each browser.
-- Date, city/country and genre filters are applied locally after retrieving the cached global results.
-- The search requests one page of up to 100 events per query and does not capture inventory/prices or call any paid endpoint.
-
-The public sandbox key (tk_test_sandbox) checks the API response envelope. In Gigmate's CI it returned HTTP 200 with a valid events[] array but no fixture events, so it does not test live event matching. Real results require a live Tickets.dev key.
+- Normal event browsing requests 100 events at a time.
+- A genre search scans up to 20 cached/provider pages (2,000 events) for the selected date and location before applying Gigmate's text/artist genre matcher.
+- Tickets.dev does not currently return a structured music genre/category field. Rock and Classic Rock matching uses event/performer text and a curated list of well-known classic-rock acts; it cannot classify every unknown act perfectly.
+- The free Tickets.dev account used for Gigmate reported a 2,500 event-record daily catalogue allowance. Check GET /v1/usage for the current account value. Once exhausted, fresh event pages wait until 00:00 UTC; results already in Gigmate's 12-hour shared cache remain available.
 
 ## Retired providers
 
@@ -49,9 +48,17 @@ The following sources have been removed from active Gigmate event search. There 
 
 ## Food and drink specials
 
-Gigmate's specials page does not call Overpass. It allows a visitor to enter a suburb/city or use geolocation and opens current map searches and directory searches for food and drink offers.
+Gigmate's Community specials search is connected to the Happy Hour Almanac data API:
 
-Searches are links to third-party results, not imported or verified Gigmate promotions. A future in-app offers catalogue should be sourced from venue-owned offers or a feed that explicitly permits reuse.
+- API city registry: https://happyhouralmanac.com/api/cities
+- Venue/offer endpoint: https://happyhouralmanac.com/api/cities/{country_code}/{city_slug}/venues
+- The API returns venue names, areas/suburbs, addresses, official website/source links and structured offer records.
+- Gigmate displays the venue and actual offer inside the app, including price, serving, schedule, conditions, source-check date and the official venue/source link.
+- Only offers marked official, not due for recheck, with valid dates and a secure official source URL are displayed.
+- Supabase Edge Function: search-nearby-specials (version 12); shared result cache: six hours.
+- The current Australian city registry includes Melbourne, Sydney, Brisbane, Perth, Adelaide and Gold Coast. The directory has broader international coverage; use the city registry to check available locations.
+- Suburb aliases are mapped to their indexed metro city and area where available. If a suburb isn't found, enter its nearest supported city.
+- The feed contains published offers, not every venue in every suburb. A zero-result response means no qualifying offer was returned for that location/page; Gigmate does not fill gaps with search links or invented deals.
 
 ## Member-created events
 
