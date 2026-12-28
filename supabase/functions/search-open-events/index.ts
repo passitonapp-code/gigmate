@@ -395,7 +395,7 @@ async function searchMalro(query: string, location: string, startDate: string, e
   const url = new URL("https://malro.org/sql/query");
   // MALRO expects an encoded SQLite statement. URLSearchParams uses "+" for
   // spaces, which the SQLite endpoint rejects; keep spaces as "%20".
-  url.search = "format=json&query=" + encodeURIComponent(sql);
+  url.search = "format=json&query=" + encodeURI(sql);
   const body = await fetchJson(url, 15000, 600000);
   const rows = extractEvents(body);
   const normalised = rows.map((row: any) => normaliseMalro(row, startDate, endDate))
