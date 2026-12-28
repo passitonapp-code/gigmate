@@ -241,7 +241,11 @@ for (const location of ["Brisbane", "Melbourne", "Anywhere"]) {
     const events = Array.isArray(payload.events) ? payload.events : [];
     console.log("Gigmate exact next-three-days " + location + ": HTTP " + response.status +
       "; events=" + events.length + "; providerDiagnostics=" + JSON.stringify(payload.providerDiagnostics || []) +
+      "; setupRequired=" + JSON.stringify(payload.setupRequired || []) +
       "; errors=" + JSON.stringify(payload.errors || payload.error || ""));
+    if (location === "Anywhere" && events.some((event: any) => event.source === "lml")) {
+      console.log("ERROR: Anywhere search incorrectly included Victoria-only Live Music Locator results.");
+    }
     console.log("Gigmate exact next-three-days " + location + " samples: " + events.slice(0, 8).map((event: any) =>
       String(event.title || "Untitled") + " (" + String(event.date || "") + ") [" +
       String(event.source || "") + "] " + String(event.city || "") + ", " + String(event.country || "")
