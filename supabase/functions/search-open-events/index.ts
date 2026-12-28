@@ -6,7 +6,7 @@ const corsHeaders = {
 
 type GigmateEvent = {
   id: string;
-  source: "malro" | "lml" | "classical" | "ticketmaster" | "seatgeek" | "oneticket" | "brisbane-council" | "stungevents";
+  source: "malro" | "lml" | "classical" | "ticketmaster" | "seatgeek" | "oneticket" | "brisbane-council";
   title: string;
   artist?: string;
   genre?: string;
@@ -427,92 +427,6 @@ function isLikelyMusicPerformance(event: GigmateEvent, query: string): boolean {
   return performanceTerms.test(text);
 }
 
-function normaliseStungEvent(item: any): GigmateEvent | null {
-  const venue = item?.venue && typeof item.venue === "object" ? item.venue : {};
-  const rawDate = item.start_utc || item.start_at || item.start_datetime || item.start || item.date || item.datetime || "";
-  const date = safeIsoDate(rawDate);
-  if (!date) return null;
-  const artists = listText(item.artists || item.performers || item.artist || item.headliner || item.lineup);
-  const city = venue.city || item.city || item.city_name || item.locality || "";
-  const country = venue.country || item.country || item.country_name || "";
-  const venueName = venue.name || item.venue_name || (typeof item.venue === "string" ? item.venue : "");
-  const rawGenres = listText(item.genres || item.genre || item.subgenre || item.tags);
-  const category = listText(item.category || item.categories);
-  const time = item.local_time || item.start_time ||
-    (String(rawDate).includes("T") ? String(rawDate).slice(11, 16) : "");
-  const eventUrl = item.ticket_url || item.event_url || item.url ||
-    (item.slug ? "https://www.stungevents.com/events/" + encodeURIComponent(String(item.slug)) : "");
-  return {
-    id: "stungevents-" + String(item.id || item.slug || [item.title, date, city].join("-")),
-    source: "stungevents",
-    title: item.title || item.name || item.event_name || artists || "Live music event",
-    artist: artists || undefined,
-    genre: rawGenres || (category && !/^concerts?$/i.test(category) ? category : undefined),
-    venue: venueName || undefined,
-    city: city || undefined,
-    region: venue.region || item.region || item.state || undefined,
-    country: country || undefined,
-    date,
-    time: time || undefined,
-    price: item.price_text || item.price || "",
-    url: eventUrl || undefined,
-    description: item.description || item.summary || item.excerpt || "",
-    image: item.image_url || item.image || undefined
-  };
-}
-
-async function searchStungEvents(
-  query: string,
-  location: string,
-  genre: string,
-  startDate: string,
-  endDate: string,
-  diagnostic: Record<string, unknown> = {}
-): Promise<GigmateEvent[]> {
-  const url = new URL("https://api.stungevents.com/events");
-  const place = location.split(",").map((part: string) => part.trim()).filter(Boolean);
-  const wholeLocation = normalText(location).trim();
-  if (wholeLocation && wholeLocation !== "anywhere") {
-    const city = place[0] || "";
-    const cityIsCountry = !!countryCodeFor(city) && place.length === 1;
-    if (cityIsCountry) url.searchParams.set("country", city);
-    else if (city) url.searchParams.set("city", city);
-    if (place.length > 1) url.searchParams.set("country", place[place.length - 1]);
-  }
-  url.searchParams.set("category", "concerts");
-  url.searchParams.set("from", startDate);
-  url.searchParams.set("to", endDate);
-  url.searchParams.set("limit", "100");
-
-  const rows: any[] = [];
-  let pagesRequested = 0;
-  for (let page = 0; page < 2; page++) {
-    const pageUrl = new URL(url.toString());
-    pageUrl.searchParams.set("offset", String(page * 100));
-    const payload = await fetchJson(pageUrl, 15000, 300000);
-    const records = extractEvents(payload);
-    rows.push(...records);
-    pagesRequested++;
-    if (records.length < 100) break;
-  }
-
-  const normalised = rows.map(normaliseStungEvent)
-    .filter((event: GigmateEvent | null): event is GigmateEvent => !!event);
-  const matched = normalised.filter(event =>
-    eventInRange(event, startDate, endDate) &&
-    eventMatchesQuery(event, query) &&
-    eventMatchesGenre(event, genre) &&
-    eventMatchesLocation(event, location)
-  );
-  diagnostic.rawCount = rows.length;
-  diagnostic.normalisedCount = normalised.length;
-  diagnostic.matchedCount = matched.length;
-  diagnostic.pagesRequested = pagesRequested;
-  diagnostic.catalogue = "StungEvents public concert feed";
-  diagnostic.note = "Free public JSON endpoint; category=concerts";
-  return matched;
-}
-
 function normaliseOneTicket(item: any, requestedLocation: string): GigmateEvent | null {
   const rawDate = item.start_at || item.startAt || item.start || item.starts_at || item.startsAt ||
     item.start_datetime || item.startDate || item.starts_on || item.event_date || item.date || item.datetime || "";
@@ -888,7 +802,6 @@ Deno.serve(async (request: Request) => {
       }] : []),
       { name: "MALRO", run: (detail: Record<string, unknown>) => searchMalro(query, location, startDate, endDate, detail) },
       { name: "One Ticket", run: (detail: Record<string, unknown>) => searchOneTicket(query, location, startDate, endDate, detail) },
-      { name: "StungEvents", run: (detail: Record<string, unknown>) => searchStungEvents(query, location, genre, startDate, endDate, detail) },
       { name: "Brisbane City Council music", run: (detail: Record<string, unknown>) => searchBrisbaneCouncil(query, location, startDate, endDate, detail) },
       { name: "Brisbane City Council full calendar", run: (detail: Record<string, unknown>) => searchBrisbaneCouncilCalendar(query, location, startDate, endDate, detail) },
       { name: "Classical Concert Map", run: (detail: Record<string, unknown>) => searchClassicalMap(genre, location, startDate, endDate) },
@@ -928,7 +841,6 @@ Deno.serve(async (request: Request) => {
         { id: "malro", name: "MALRO", attribution: "Open cultural event data", url: "https://malro.org/" },
         { id: "lml", name: "Live Music Locator", attribution: "Data courtesy of Live Music Locator: https://lml.live", url: "https://lml.live/" },
         { id: "oneticket", name: "One Ticket", attribution: "Public event data from One Ticket", url: "https://oneticket.com.au/" },
-        { id: "stungevents", name: "StungEvents", attribution: "Public event listings via StungEvents", url: "https://stungevents.com/" },
         { id: "brisbane-council", name: "Brisbane City Council", attribution: "Brisbane City Council open data (CC BY 4.0)", url: "https://data.brisbane.qld.gov.au/explore/dataset/music-events/" }
       ],
       coverageNote: "Gigmate combines global and regional free event sources. Coverage differs by provider and country; no source contains every gig worldwide."
