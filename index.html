@@ -18,7 +18,7 @@
   <header class="topbar">
     <a class="brand" href="./" aria-label="Gigmate home"><span class="brand-mark">G</span><span>gig<span class="brand-light">mate</span></span></a>
     <nav class="main-nav" aria-label="Main navigation">
-      <a href="#discover">Discover</a><a href="#community">Community</a><a href="#create">Host an event</a><a href="#account">Account</a>
+      <a href="#discover">Discover</a><a href="#community">Community</a><a href="#messages">Messages</a><a href="#create">Host an event</a><a href="#account">Account</a>
     </nav>
     <div class="header-right"><span id="session-label" class="session-label">Not signed in</span><button id="logout-btn" class="button button-quiet small hidden" type="button">Sign out</button></div>
   </header>
@@ -158,6 +158,21 @@
       </form>
       <p id="community-message" class="form-message" role="status">Loading the community…</p>
       <div id="community-people" class="community-grid"></div>
+      <section id="messages" class="messages-area" aria-label="Private messages">
+        <div class="messages-title"><div><p class="eyebrow">ONE-TO-ONE CHAT</p><h3>Private messages.</h3><p class="muted">Only you and the person you're chatting with can read these messages.</p></div></div>
+        <div class="messaging-shell">
+          <aside class="inbox-panel"><h4>YOUR INBOX</h4><div id="dm-inbox" class="inbox-list"><p class="muted">Sign in to see your messages.</p></div></aside>
+          <section class="chat-panel" aria-label="Selected conversation">
+            <header class="chat-heading"><div><strong id="dm-chat-heading">Choose someone to message</strong><small id="dm-chat-subtitle">Start a conversation from a member's profile above.</small></div></header>
+            <div id="dm-messages" class="chat-messages"><p class="chat-empty">Your private conversations will appear here.</p></div>
+            <form id="dm-form" class="chat-composer">
+              <textarea id="dm-input" maxlength="2000" rows="2" placeholder="Write a message…" disabled></textarea>
+              <button id="dm-send" class="button button-primary" type="submit" disabled>Send ↗</button>
+            </form>
+            <p class="chat-footnote">Please don't share passwords, payment details or sensitive personal information in chat.</p>
+          </section>
+        </div>
+      </section>
     </section>
 
     <section id="invite-event-panel" class="section invite-panel hidden" aria-live="polite">
