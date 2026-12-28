@@ -7,6 +7,33 @@ function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error("SMOKE TEST FAILED: " + message);
 }
 
+console.log("Happy Hour Almanac public offer feed probe");
+async function probeOfferFeed(url: string, label: string) {
+  try {
+    const response = await fetch(url, { headers: { "Accept": "application/json" }, signal: AbortSignal.timeout(15000) });
+    const body = await response.text();
+    let data: any = null;
+    try { data = JSON.parse(body); } catch (_) {}
+    console.log(label + ": HTTP " + response.status + " · content-type=" + String(response.headers.get("content-type") || "") +
+      " · body=" + (data ? JSON.stringify({
+        rootKeys: Object.keys(data),
+        arrayKeys: Object.keys(data).filter(key => Array.isArray(data[key])),
+        sampleKeys: (() => {
+          for (const value of Object.values(data)) {
+            if (Array.isArray(value) && value.length && value[0] && typeof value[0] === "object") return Object.keys(value[0]);
+          }
+          return [];
+        })(),
+        preview: body.slice(0, 260)
+      }) : body.slice(0, 260)));
+  } catch (error) {
+    console.log(label + ": unavailable · " + String(error).slice(0, 180));
+  }
+}
+await probeOfferFeed("https://happyhouralmanac.com/api/cities", "HHA cities");
+await probeOfferFeed("https://happyhouralmanac.com/api/cities/au/melbourne/venues?limit=1", "HHA Melbourne offers");
+await probeOfferFeed("https://happyhouralmanac.com/api/cities/au/brisbane/venues?limit=1", "HHA Brisbane offers");
+
 console.log("Tickets.dev public sandbox integration test");
 const globalBrowseUrl = new URL("https://api.tickets.dev/v1/events");
 globalBrowseUrl.searchParams.set("from", "2027-04-18");
