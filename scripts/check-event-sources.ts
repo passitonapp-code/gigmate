@@ -243,8 +243,12 @@ for (const location of ["Brisbane", "Melbourne", "Anywhere"]) {
       "; events=" + events.length + "; providerDiagnostics=" + JSON.stringify(payload.providerDiagnostics || []) +
       "; setupRequired=" + JSON.stringify(payload.setupRequired || []) +
       "; errors=" + JSON.stringify(payload.errors || payload.error || ""));
-    if (location === "Anywhere" && events.some((event: any) => event.source === "lml")) {
-      console.log("ERROR: Anywhere search incorrectly included Victoria-only Live Music Locator results.");
+    if ((location === "Anywhere" || location === "Australia") &&
+      events.some((event: any) => event.source === "lml" || event.source === "brisbane-council")) {
+      console.log("ERROR: Broad search incorrectly included a Victoria-only or Brisbane-only event feed.");
+    }
+    if ((payload.setupRequired || []).includes("Ticketmaster")) {
+      console.log("ERROR: Ticketmaster should not be a Gigmate setup requirement.");
     }
     console.log("Gigmate exact next-three-days " + location + " samples: " + events.slice(0, 8).map((event: any) =>
       String(event.title || "Untitled") + " (" + String(event.date || "") + ") [" +
