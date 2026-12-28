@@ -276,3 +276,18 @@ The integration searches Ticketmaster for music listings and merges those result
 
 
 **Important before monetising:** Ticketmaster's general API terms restrict deriving revenue from the API or its content except where separately permitted. Do not add paid placements, sponsorships or ad monetisation linked to Ticketmaster-sourced content until the relevant permission or commercial/affiliate arrangement is confirmed. The terms also require visitor-data and advertising disclosures in the privacy policy or page footer.
+
+
+## Optional major-artist search provider: SeatGeek
+
+Gigmate now supports SeatGeek as an alternative to Ticketmaster. It is strongest in the US and Canada, with less complete international coverage, so it cannot guarantee every major tour worldwide.
+
+1. Create an account at https://developer.seatgeek.com/.
+2. Create an application and obtain its `client_id` (do not put the client secret in the website).
+3. Open https://supabase.com/dashboard/project/zwkwvvgjuqqtsvztsthm/functions/secrets
+4. Add **Key** `SEATGEEK_CLIENT_ID` and **Value** your SeatGeek client ID.
+5. Save, then refresh Gigmate.
+
+The SeatGeek API documentation describes the API as free and open, but its current terms reserve the right to limit access or charge fees. The reviewed docs do not publish a fixed daily quota. SeatGeek also requires attribution and its terms may restrict how data is used. Do not assume unlimited requests or monetisation rights. The app caches provider responses to reduce repeated calls.
+
+Ticketmaster remains optional. Gigmate can operate its other feeds without either provider, but broad major-artist coverage requires an authorised event-data source.
