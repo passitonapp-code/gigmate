@@ -56,7 +56,7 @@ Public visitors can read published public events. Event owners can manage their 
 
 ## Part C — Deploy the free event search function
 
-The website calls one Supabase function named **search-open-events**. It searches one global event catalogue (Tickets.dev) and reuses cached results. The source code lives in GitHub at:
+The website calls one Supabase function named **search-open-events**. It uses AllEvents for a selected city when ALL_EVENTS_API_KEY is configured, with Tickets.dev as a global/Anywhere fallback. Both sources use shared caching. The source code lives in GitHub at:
 https://github.com/passitonapp-code/gigmate/blob/main/supabase/functions/search-open-events/index.ts
 
 Putting the source file in GitHub does not automatically deploy it to Supabase. Deploy it once using Supabase's dashboard editor:
@@ -76,19 +76,20 @@ Putting the source file in GitHub does not automatically deploy it to Supabase. 
 
 Supabase's dashboard supports creating, editing, deploying and testing Edge Functions directly in the browser. The dashboard editor does not provide the same source-control/version history as GitHub, so keep the GitHub source file as the master copy. See the [Supabase dashboard Edge Function guide](https://supabase.com/docs/guides/functions/quickstart-dashboard).
 
-### Add the one global event API key
+### Add the city event-search API key
 
-Gigmate now uses Tickets.dev as its only external event source. Its event catalogue search is free; do not choose a paid capture plan for Gigmate.
+Gigmate's city-specific searches use AllEvents when its key is configured. The advertised free developer trial includes 100 credits and does not require a credit card. City suggestions and city event listings are available in the trial; the global cross-city Events Search endpoint requires a paid plan.
 
-1. Open https://tickets.dev and create an account.
-2. Generate a free API key from the account/dashboard.
-3. In the Supabase project, open **Edge Functions → Secrets**.
-4. Add a secret named `TICKETS_DEV_API_KEY`.
-5. Paste the Tickets.dev key as its value and save.
+1. Open https://developer.allevents.in/ and create a developer account.
+2. Generate the free trial API key.
+3. In your Supabase project, open **Edge Functions → Secrets**.
+4. Add a secret named `ALL_EVENTS_API_KEY`.
+5. Paste the AllEvents key as its value and save.
 6. Do not paste this key into GitHub, app.js, index.html or supabase-config.js.
-7. Redeploy **search-open-events** after saving the secret.
 
-The Tickets.dev catalogue endpoint is GET https://api.tickets.dev/v1/events. Its documentation says catalogue reads require an API key but are free and never spend paid capture credits. Gigmate does not use paid ticket-capture or inventory endpoints.
+The Edge Function calls AllEvents from Supabase, not from the visitor's browser. It resolves the entered city, searches music listings for the selected date range, and applies the artist/keyword. The 100 trial credits are for testing, not a production capacity guarantee.
+
+Keep the separate `TICKETS_DEV_API_KEY` configured for global/Anywhere fallback searches. Tickets.dev's free event-record allowance is limited per day, so it must not be treated as an unlimited worldwide feed.
 
 ### Test the Edge Function
 
@@ -110,7 +111,7 @@ The Tickets.dev catalogue endpoint is GET https://api.tickets.dev/v1/events. Its
 
 6. Click **Send Request**.
 
-Change the query, city and dates when testing another search. A successful response contains an events array and one Tickets.dev provider diagnostic. If the key is missing, the function returns a clear TICKETS_DEV_API_KEY setup message. The GitHub Actions workflow also tests Tickets.dev's public sandbox response shape; sandbox events are fixtures, not real gig listings.
+Change the query, city and dates when testing another search. A successful response contains an events array and an AllEvents or Tickets.dev provider diagnostic, depending on the key and search location. If the key is missing, the function returns a clear TICKETS_DEV_API_KEY setup message. The GitHub Actions workflow also tests Tickets.dev's public sandbox response shape; sandbox events are fixtures, not real gig listings.
 
 ## Part D — Configure account confirmation links
 
