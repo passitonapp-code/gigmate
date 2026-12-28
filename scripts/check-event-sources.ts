@@ -46,7 +46,7 @@ function eventText(item: any): string {
 
 function isLikelyPerformance(item: any): boolean {
   const value = eventText(item).toLowerCase();
-  if (/\b(workshop|masterclass|lesson|lessons|training|course|class|classes|storytime|story time|baby rhyme|babies|weaving|painting|paint and sip|craft|retreat|yoga|volunteer|walking tour|museum tour)\b/i.test(value)) return false;
+  if (/\b(workshop|masterclass|lesson|lessons|training|course|class|classes|storytime|story time|baby rhyme|babies|baby|toddler|infants?|first 5 forever|cheeky monkey|rhymes?|weaving|painting|paint and sip|craft|retreat|yoga|volunteer|walking tour|museum tour|guided tour|talk|panel|lecture|book launch|heritage stories)\b/i.test(value)) return false;
   return /\b(music|concert|gig|band|festival|live|dj|tour|tribute|singer|songwriter|orchestra|symphony|opera|jazz|rock|metal|punk|hip.?hop|rap|blues|classical|pop|electronic|techno|house|drum.?and.?bass|country|folk|reggae|choir|ensemble|performance|musician|vocalist)\b/i.test(value);
 }
 
