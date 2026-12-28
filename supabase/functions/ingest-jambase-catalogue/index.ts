@@ -11,6 +11,27 @@ const COMMERCIAL_APPROVED = Deno.env.get("JAMBASE_COMMERCIAL_USE_APPROVED") || "
 const PER_PAGE = 100;
 const MAX_PAGES_PER_RUN = 5;
 
+class ProviderRateLimitError extends Error {
+  retryAt: string;
+  constructor(message: string, retryAt: string) {
+    super(message);
+    this.name = "ProviderRateLimitError";
+    this.retryAt = retryAt;
+  }
+}
+
+function retryAfterAt(value: string | null): string {
+  const now = Date.now();
+  if (value && /^\d+$/.test(value.trim())) {
+    return new Date(now + Math.max(1, Number(value.trim())) * 1000).toISOString();
+  }
+  if (value) {
+    const parsed = Date.parse(value);
+    if (Number.isFinite(parsed) && parsed > now) return new Date(parsed).toISOString();
+  }
+  return new Date(now + 60_000).toISOString();
+}
+
 function getServiceKey(): string {
   let key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")?.trim() || "";
   try {
@@ -177,13 +198,20 @@ async function requestPage(params: URLSearchParams): Promise<any> {
     try { payload = JSON.parse(raw); } catch {
       throw new Error("JamBase returned non-JSON HTTP " + response.status + ": " + raw.slice(0, 400));
     }
-    if (response.status === 429 || response.status === 503) {
-      if (attempt < 2) {
-        const retrySeconds = Number(response.headers.get("Retry-After") || 0);
-        const waitMs = Math.min(20000, Math.max(1000, retrySeconds > 0 ? retrySeconds * 1000 : (attempt + 1) * 3000));
-        await new Promise(resolve => setTimeout(resolve, waitMs));
-        continue;
-      }
+    if (response.status === 429) {
+      const retryAt = retryAfterAt(response.headers.get("Retry-After"));
+      throw new ProviderRateLimitError(
+        "JamBase rate limit reached; next retry is scheduled for " + retryAt + ".",
+        retryAt
+      );
+    }
+    if (response.status >= 500 && attempt < 2) {
+      const retrySeconds = Number(response.headers.get("Retry-After") || 0);
+      const waitMs = retrySeconds > 0
+        ? Math.min(20000, retrySeconds * 1000)
+        : Math.min(12000, (attempt + 1) * 3000);
+      await new Promise(resolve => setTimeout(resolve, waitMs));
+      continue;
     }
     break;
   }
@@ -256,6 +284,16 @@ Deno.serve(async (request: Request) => {
     if (!state) throw new Error("Could not read JamBase sync state.");
 
     const alreadyComplete = Boolean(state.initial_sync_complete);
+    const retryAt = state.retry_after_at ? Date.parse(state.retry_after_at) : 0;
+    if (retryAt && retryAt > now.getTime()) {
+      await saveState({ sync_lock_until: null });
+      return json({
+        ok: true,
+        skipped: true,
+        reason: "JamBase rate-limit backoff is active.",
+        retryAfterAt: state.retry_after_at
+      });
+    }
     if (alreadyComplete && state.last_changes_sync_at &&
         now.getTime() - Date.parse(state.last_changes_sync_at) < 12 * 60 * 60 * 1000) {
       await saveState({ sync_lock_until: null });
@@ -283,6 +321,7 @@ Deno.serve(async (request: Request) => {
     let removalsComplete = true;
     while (processedPages < MAX_PAGES_PER_RUN) {
       const params = new URLSearchParams({ perPage: String(PER_PAGE), page: String(page) });
+      if (!isDelta) params.set("eventDateFrom", now.toISOString().slice(0, 10));
       if (isDelta && from !== null) {
         params.set("dateModifiedFrom", new Date(from * 1000).toISOString());
       }
@@ -292,7 +331,12 @@ Deno.serve(async (request: Request) => {
         throw new Error("JamBase says the saved change checkpoint is too old for complete removal data. A full catalogue reconciliation is required; the checkpoint was not advanced.");
       }
 
-      const events = Array.isArray(payload?.events) ? payload.events : [];
+      if (!Array.isArray(payload?.events) || !payload?.pagination ||
+          !Number.isInteger(Number(payload.pagination.page)) ||
+          !Number.isInteger(Number(payload.pagination.totalPages))) {
+        throw new Error("JamBase response is missing the documented events/pagination structure. The sync checkpoint was not advanced.");
+      }
+      const events = payload.events;
       const removals = events.filter((item: any) =>
         ["deleted", "trashed", "merged"].includes(normalise(item?.deletionStatus))
       );
@@ -310,7 +354,7 @@ Deno.serve(async (request: Request) => {
 
       totalPages = Number(payload?.pagination?.totalPages || 0);
       const returnedPage = Number(payload?.pagination?.page || page);
-      if (returnedPage >= totalPages || totalPages === 0) {
+      if (returnedPage >= totalPages) {
         if (isDelta) {
           checkpointToSave = runStart;
           page = 1;
@@ -353,6 +397,7 @@ Deno.serve(async (request: Request) => {
         patch.changes_since = from;
       }
     }
+    patch.retry_after_at = null;
     await saveState(patch);
     return json({
       ok: true,
@@ -368,7 +413,14 @@ Deno.serve(async (request: Request) => {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    try { await saveState({ last_error: message.slice(0, 1800), sync_lock_until: null }); } catch (_) {}
+    const retryAt = error instanceof ProviderRateLimitError ? error.retryAt : null;
+    try {
+      await saveState({
+        last_error: message.slice(0, 1800),
+        retry_after_at: retryAt,
+        sync_lock_until: null
+      });
+    } catch (_) {}
     return json({ ok: false, error: message }, 502);
   } finally {
     if (lockAcquired) {
