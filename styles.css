@@ -59,3 +59,5 @@ a{color:inherit;text-decoration:none}button,input,select,textarea{font:inherit}.
 .invite-gate-card{max-width:760px}.invite-gate-card h3{font-family:'Barlow Condensed';font-size:31px;text-transform:uppercase;margin:0 0 8px}
 .invite-password-form{display:flex;align-items:end;gap:12px;margin-top:20px}.invite-password-form .field{flex:1}
 @media(max-width:680px){.invite-password-form{flex-direction:column;align-items:stretch}.invite-password-form .button{align-self:flex-start}}
+
+.nearby-maps-search{display:inline-flex;margin:0 0 8px;font-size:11px;font-weight:800;text-decoration:underline;text-underline-offset:4px}
