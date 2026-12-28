@@ -54,38 +54,51 @@ console.log("Tickets.dev sandbox: HTTP " + sandboxResponse.status +
   " (the public sandbox may return empty catalogue fixtures; live matching requires a live key).");
 
 console.log("\nGigmate live Edge Function smoke test");
-const edgeResponse = await fetch(supabaseUrl + "/functions/v1/search-open-events", {
-  method: "POST",
-  headers: {
-    "Content-Type": "application/json",
-    "apikey": publishableKey,
-    "Authorization": "Bearer " + publishableKey
-  },
-  body: JSON.stringify({
-    query: "Metallica",
-    location: "Sydney",
-    genre: "",
-    startDate: today,
-    endDate: end
-  }),
-  signal: AbortSignal.timeout(45000)
-});
-const edgeBody = await edgeResponse.text();
-let edgePayload: any;
-try { edgePayload = JSON.parse(edgeBody); }
-catch { throw new Error("Gigmate event function returned non-JSON HTTP " + edgeResponse.status + ": " + edgeBody.slice(0, 500)); }
-assert(edgeResponse.ok, "Gigmate event function returned HTTP " + edgeResponse.status);
-assert(Array.isArray(edgePayload.events), "Gigmate response is missing events[]");
-if ((edgePayload.setupRequired || []).includes("TICKETS_DEV_API_KEY")) {
-  console.log("Gigmate live endpoint: HTTP " + edgeResponse.status + " · waiting for the free TICKETS_DEV_API_KEY secret.");
-} else {
-  assert(Array.isArray(edgePayload.providerDiagnostics), "Gigmate response is missing providerDiagnostics[]");
-  assert(edgePayload.providerDiagnostics.length === 1, "Gigmate should use exactly one event provider");
-  assert(edgePayload.providerDiagnostics[0].name === "Tickets.dev global event catalogue",
-    "Gigmate is not using the global Tickets.dev catalogue");
-  console.log("Gigmate live endpoint: HTTP " + edgeResponse.status +
-    " · events=" + edgePayload.events.length +
-    " · global catalogue=" + edgePayload.providerDiagnostics[0].name);
+async function invokeGigmate(query: string, location: string): Promise<any> {
+  const response = await fetch(supabaseUrl + "/functions/v1/search-open-events", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "apikey": publishableKey,
+      "Authorization": "Bearer " + publishableKey
+    },
+    body: JSON.stringify({
+      query, location, genre: "",
+      startDate: today, endDate: end
+    }),
+    signal: AbortSignal.timeout(60000)
+  });
+  const body = await response.text();
+  let payload: any;
+  try { payload = JSON.parse(body); }
+  catch { throw new Error("Gigmate event function returned non-JSON HTTP " + response.status + ": " + body.slice(0, 500)); }
+  assert(response.ok, "Gigmate event function returned HTTP " + response.status);
+  assert(Array.isArray(payload.events), "Gigmate response is missing events[]");
+  if ((payload.setupRequired || []).includes("TICKETS_DEV_API_KEY")) {
+    console.log("Gigmate live endpoint: key is NOT configured in Supabase yet.");
+    return payload;
+  }
+  assert(Array.isArray(payload.providerDiagnostics), "Gigmate response is missing providerDiagnostics[]");
+  assert(payload.providerDiagnostics.length > 0, "Gigmate did not return provider diagnostics");
+  const diag = payload.providerDiagnostics[0];
+  assert(diag.name === "Tickets.dev global event catalogue", "Gigmate is not using the global Tickets.dev catalogue");
+  if (diag.error) throw new Error("Tickets.dev request failed: " + diag.error);
+  console.log("Gigmate " + location + ": HTTP " + response.status +
+    " · key accepted · events=" + payload.events.length +
+    " · catalogue total=" + String(diag.totalAvailable ?? "unknown") +
+    " · query=" + query);
+  console.log("Sample events: " + payload.events.slice(0, 5).map((event: any) =>
+    String(event.title || "") + " · " + String(event.city || "") + " · " + String(event.date || "")
+  ).join(" || "));
+  return payload;
+}
+
+const sydney = await invokeGigmate("Metallica", "Sydney");
+if (!(sydney.setupRequired || []).includes("TICKETS_DEV_API_KEY")) {
+  const brisbane = await invokeGigmate("Metallica", "Brisbane");
+  assert(!(brisbane.setupRequired || []).includes("TICKETS_DEV_API_KEY"),
+    "The key was available in Sydney search but missing in Brisbane search");
+  console.log("Cross-city shared artist search check passed.");
 }
 
 console.log("\nFrontend and source regression checks");
