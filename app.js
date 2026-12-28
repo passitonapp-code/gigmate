@@ -44,6 +44,25 @@
     const node = $(id); if (!node) return;
     node.textContent = message || ""; node.className = "form-message" + (kind ? " " + kind : "");
   }
+  function navigateTo(viewId, updateHistory = true) {
+    const target = $(viewId);
+    if (!target || !target.classList.contains("app-view") || target.classList.contains("hidden")) return false;
+    document.querySelectorAll(".app-view").forEach(view => view.classList.toggle("active", view.id === viewId));
+    document.querySelectorAll(".home-only").forEach(view => view.classList.toggle("active", viewId === "home"));
+    document.querySelectorAll(".main-nav a").forEach(link => {
+      if (link.getAttribute("href") === "#" + viewId) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    });
+    if (updateHistory && location.hash !== "#" + viewId) {
+      history.pushState({}, "", location.pathname + location.search + "#" + viewId);
+    }
+    window.scrollTo(0, 0);
+    return true;
+  }
+  function showInitialView() {
+    const requested = (location.hash || "#home").slice(1);
+    if (!navigateTo(requested, false)) navigateTo("home", false);
+  }
   function setAuthUi() {
     $("session-label").textContent = session?.user?.email || "Not signed in";
     $("logout-btn").classList.toggle("hidden", !session);
@@ -76,10 +95,10 @@
     if (!cfg.supabaseUrl || !cfg.supabasePublishableKey || !window.supabase?.createClient) {
       notify("Supabase configuration is missing. Check supabase-config.js.");
       setMessage("auth-message", "Supabase is not configured. Check supabase-config.js.", "error");
-      bindUi(); renderConfigWarning(); return;
+      bindUi(); showInitialView(); renderConfigWarning(); return;
     }
     supabase = window.supabase.createClient(cfg.supabaseUrl, cfg.supabasePublishableKey);
-    bindUi();
+    bindUi(); showInitialView();
     const { data } = await supabase.auth.getSession();
     session = data.session; setAuthUi();
     supabase.auth.onAuthStateChange((_event, nextSession) => {
@@ -98,9 +117,22 @@
     document.querySelectorAll(".city-chip").forEach(button => {
       button.addEventListener("click", () => {
         $("search-location").value = button.dataset.city || "anywhere";
-        $("discover").scrollIntoView({ behavior: "smooth", block: "start" });
+        navigateTo("discover");
         runSearch();
       });
+    });
+    document.addEventListener("click", event => {
+      const anchor = event.target instanceof Element ? event.target.closest('a[href^="#"]') : null;
+      if (!anchor) return;
+      const viewId = decodeURIComponent(anchor.getAttribute("href").slice(1));
+      if ($(viewId)?.classList.contains("app-view")) {
+        event.preventDefault();
+        navigateTo(viewId);
+      }
+    });
+    window.addEventListener("popstate", () => {
+      const viewId = (location.hash || "#home").slice(1);
+      if (!navigateTo(viewId, false)) navigateTo("home", false);
     });
     $("auth-form").addEventListener("submit", handleAuth);
     $("auth-mode-btn").addEventListener("click", () => {
@@ -183,29 +215,54 @@
     if (!supabase) return;
     const root = $("community-people");
     $("community-message").textContent = "Finding music people…";
-    const term = $("community-search").value.trim().replace(/[%,()]/g, " ").slice(0, 50);
-    let request = supabase.from("gigmate_profiles").select("id,display_name,bio,avatar_url").neq("display_name", "").order("display_name").limit(100);
-    if (term) request = request.ilike("display_name", "%" + term + "%");
-    const [peopleResult, ownResult, followResult] = await Promise.all([
-      request,
+    const term = $("community-search").value.trim().replace(/[%,()]/g, " ").slice(0, 50).toLowerCase();
+    const [peopleResult, legacyResult, ownResult, followResult] = await Promise.all([
+      supabase.from("gigmate_profiles").select("id,display_name,bio,avatar_url").neq("display_name", "").order("display_name").limit(200),
+      supabase.from("profiles").select("id,display_name,username,home_city,country,avatar_url,bio").order("display_name").limit(200),
       session ? supabase.from("gigmate_profiles").select("id,display_name,bio,avatar_url").eq("id", session.user.id).maybeSingle() : Promise.resolve({ data: null, error: null }),
       session ? supabase.from("gigmate_follows").select("following_id").eq("follower_id", session.user.id) : Promise.resolve({ data: [], error: null })
     ]);
     if (peopleResult.error) { $("community-message").textContent = "Could not load members: " + peopleResult.error.message; return; }
     if (followResult.error) { $("community-message").textContent = "Could not load follows: " + followResult.error.message; return; }
-    const people = peopleResult.data || [];
-    const ownProfile = ownResult.data;
-    if (ownProfile && (!term || String(ownProfile.display_name || "").toLowerCase().includes(term.toLowerCase())) && !people.some(person => person.id === ownProfile.id)) {
-      people.unshift(ownProfile);
+
+    const merged = new Map();
+    (peopleResult.data || []).forEach(person => merged.set(person.id, { ...person, searchNames: [person.display_name || ""] }));
+    (legacyResult.data || []).forEach(oldProfile => {
+      const person = merged.get(oldProfile.id) || {
+        id: oldProfile.id,
+        display_name: oldProfile.display_name || oldProfile.username || "Gigmate member",
+        bio: oldProfile.bio || "",
+        avatar_url: oldProfile.avatar_url || ""
+      };
+      person.searchNames = [
+        ...(person.searchNames || []),
+        oldProfile.display_name || "",
+        oldProfile.username || "",
+        oldProfile.home_city || "",
+        oldProfile.country || ""
+      ];
+      if (!person.display_name) person.display_name = oldProfile.display_name || oldProfile.username || "Gigmate member";
+      if (!person.bio) person.bio = oldProfile.bio || "";
+      if (!person.avatar_url) person.avatar_url = oldProfile.avatar_url || "";
+      person.username = oldProfile.username || "";
+      merged.set(oldProfile.id, person);
+    });
+    if (ownResult.data && !merged.has(ownResult.data.id)) {
+      merged.set(ownResult.data.id, { ...ownResult.data, searchNames: [ownResult.data.display_name || ""] });
     }
+
+    const people = [...merged.values()].filter(person =>
+      !term || (person.searchNames || [person.display_name]).join(" ").toLowerCase().includes(term)
+    ).sort((a, b) => String(a.display_name || "").localeCompare(String(b.display_name || "")));
     const following = followResult.data || [];
     const followed = new Set(following.map(row => row.following_id));
     root.innerHTML = "";
     if (!people.length) {
-      $("community-message").textContent = term ? "No members matched that name yet." : "No public profiles yet. Create your profile to be the first.";
+      $("community-message").textContent = term ? "No members matched that name or username yet." : "No public profiles yet. Create your profile to be the first.";
       return;
     }
     $("community-message").textContent = people.length + " music fan" + (people.length === 1 ? "" : "s") + " in the community.";
+    if (legacyResult.error) $("community-message").textContent += " Username search is temporarily unavailable.";
     people.forEach(person => {
       const isYou = !!session && person.id === session.user.id;
       const card = document.createElement("article"); card.className = "community-card" + (isYou ? " community-card-you" : "");
@@ -245,7 +302,7 @@
     if (error) return notify("Could not start a conversation: " + error.message);
     await openConversation(data, person);
     await loadInbox();
-    $("messages").scrollIntoView({ behavior: "smooth", block: "start" });
+    navigateTo("messages");
   }
   async function loadInbox() {
     const root = $("dm-inbox");
@@ -400,7 +457,7 @@
     $("event-time").value = data.start_time || ""; $("event-price").value = data.price_text || ""; $("event-link").value = data.ticket_url || "";
     $("event-visibility").value = data.visibility; $("event-description").value = data.description || ""; $("event-address").value = privateData?.exact_address || "";
     $("event-form-title").textContent = "Edit your event"; $("save-event-btn").textContent = "Save changes ↗"; $("cancel-edit-btn").classList.remove("hidden");
-    $("create").scrollIntoView({ behavior: "smooth" });
+    navigateTo("create");
   }
   async function deleteEvent(id) {
     if (!confirm("Delete this event? This cannot be undone.")) return;
@@ -441,16 +498,16 @@
     const openEvents = (openResult.data?.events || []).filter(ev => matchesGenreFilter(ev, genreName) && matchesLocationFilter(ev, locationName));
     const all = [...community, ...openEvents].sort((a,b) => String(a.date).localeCompare(String(b.date)) || String(a.time || "").localeCompare(String(b.time || "")));
     renderResults(all);
-    const errors = openResult.error ? openResult.error.message : (openResult.data?.errors || []).join(" ");
-    let msg = all.length + " event" + (all.length === 1 ? "" : "s") + " found (" + start + " to " + end + ").";
-    const diagnostics = openResult.data?.providerDiagnostics || [];
-    if (diagnostics.length) {
-      const checks = diagnostics.map(source => source.name + ": " + (source.matchedCount ?? 0) + " matches" + (source.rawCount != null ? " from " + source.rawCount + " raw records" : "") + (source.error ? " (" + source.error + ")" : "")).join(" · ");
-      msg += " Source checks: " + checks + ".";
-    }
+    const providerErrors = openResult.data?.errors || [];
+    const requestError = openResult.error?.message || "";
+    let msg = all.length
+      ? all.length + " event" + (all.length === 1 ? "" : "s") + " found (" + start + " to " + end + ")."
+      : "No events were returned (" + start + " to " + end + ").";
     const activeFilters = [locationName.toLowerCase() !== "anywhere" ? locationName : "", genreName].filter(Boolean);
     if (activeFilters.length) msg += " Filters: " + activeFilters.join(" · ") + ".";
-    if (errors || communityError) msg += " Some source(s) did not respond; " + [errors, communityError].filter(Boolean).join(" ");
+    if (providerErrors.length || requestError || communityError) {
+      msg += " Some free event feeds are temporarily unavailable, so results may be incomplete.";
+    }
     $("result-summary").textContent = msg;
   }
   function renderResults(events) {
@@ -470,6 +527,7 @@
     if (!pendingInvite.get("invite_event") || !pendingInvite.get("code")) return;
     $("invite-event-panel").classList.remove("hidden");
     $("invite-event-content").textContent = session ? "Checking your invitation…" : "You have an invitation. Sign in or create your Gigmate account above, then this page will redeem the code.";
+    navigateTo("invite-event-panel");
     if (session) await redeemInviteFromUrl();
   }
   async function redeemInviteFromUrl() {
@@ -485,7 +543,7 @@
     $("invite-event-content").innerHTML = '<div class="event-meta"><span>INVITATION ACCEPTED</span><span class="source-tag">Gigmate private event</span></div><h3>' + escapeHtml(event.title) + '</h3><p>' + escapeHtml([event.artist, event.event_date, event.start_time, event.venue, event.city, event.region, event.country].filter(Boolean).join(" · ")) + '</p><p>' + escapeHtml(event.description || "") + '</p>' + (detail?.exact_address ? '<p><strong>Private address:</strong> ' + escapeHtml(detail.exact_address) + '</p>' : '') + '<p class="form-hint">This event is visible to your signed-in account because you redeemed its invitation.</p>';
     history.replaceState({}, "", location.pathname + location.hash);
     pendingInvite.delete("invite_event"); pendingInvite.delete("code");
-    $("invite-event-panel").scrollIntoView({ behavior: "smooth" });
+    navigateTo("invite-event-panel");
   }
   init().catch(err => { console.error(err); notify("Gigmate could not finish starting. Check your Supabase setup."); });
 })();
