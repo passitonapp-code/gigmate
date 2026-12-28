@@ -54,8 +54,8 @@
         <label class="search-field"><span>SEARCH</span><input id="search-query" type="search" placeholder="Try an artist, venue or city…" maxlength="100"></label>
         <label class="search-field"><span>LOCATION</span><input id="search-location" type="text" placeholder="Anywhere worldwide, or enter a city" value="anywhere" maxlength="80"></label>
         <label class="search-field"><span>GENRE</span><input id="search-genre" type="search" list="genre-options" placeholder="Any genre" maxlength="60"></label>
-        <label class="search-field date-field"><span>FROM</span><input id="search-start" type="date" required></label>
-        <label class="search-field date-field"><span>TO</span><input id="search-end" type="date" required></label>
+        <label class="search-field date-field"><span>FROM · EARLIEST DATE</span><input id="search-start" type="date" required></label>
+        <label class="search-field date-field"><span>TO · LATEST DATE</span><input id="search-end" type="date" required></label>
         <button class="button button-primary search-button" type="submit">Search gigs <span>↗</span></button>
       </form>
       <datalist id="genre-options">
@@ -155,10 +155,15 @@
           </form>
         </div>
       </div>
+      <div id="ad-enquiries-admin" class="ad-enquiries-admin hidden">
+        <div class="subsection-heading"><h3>Advertising enquiries</h3><span class="eyebrow">PRIVATE OWNER INBOX</span></div>
+        <p id="ad-enquiries-message" class="form-message" role="status">Loading enquiries…</p>
+        <div id="ad-enquiries-list" class="ad-enquiries-list"></div>
+      </div>
     </section>
 
     <section id="community" class="section community-section app-view">
-      <div class="section-heading"><div><p class="eyebrow">THE GIGMATE COMMUNITY</p><h2>Find your people.</h2><p class="muted">Members, events created by the community, and good local offers in one place.</p></div><span class="section-index">04 / COMMUNITY</span></div>
+      <div class="section-heading"><div><p class="eyebrow">THE GIGMATE COMMUNITY</p><h2>Find your people.</h2><p class="muted">Member events, music people and verified nearby food & drink specials.</p></div><span class="section-index">04 / COMMUNITY</span></div>
 
       <section class="community-block">
         <div class="subsection-heading"><h3>Community events</h3><span class="eyebrow">MEMBER-CREATED GIGS & MEETUPS</span></div>
@@ -187,27 +192,6 @@
         <div id="community-people" class="community-grid"></div>
       </section>
 
-      <section id="advertising" class="community-block advertising-contact-block">
-        <div class="ad-sales-heading"><div><p class="eyebrow">REACH THE GIGMATE CROWD</p><h3>Advertise with Gigmate.</h3><p class="muted">Promote your venue, brand, music shop, gig or festival with a banner placement.</p></div></div>
-        <form id="advertiser-form" class="form-card community-submit-card">
-          <div class="form-grid">
-            <label class="field"><span>BUSINESS / BRAND *</span><input id="ad-business" required maxlength="120" placeholder="Your business name"></label>
-            <label class="field"><span>CONTACT EMAIL *</span><input id="ad-email" type="email" required maxlength="254" placeholder="you@business.com"></label>
-            <label class="field"><span>WEBSITE</span><input id="ad-website" type="url" maxlength="500" placeholder="https://…"></label>
-            <label class="field"><span>PLACEMENT</span><select id="ad-placement"><option>Website banner</option><option>Discover page</option><option>Community page</option><option>Venue special sponsorship</option><option>Not sure yet</option></select></label>
-            <label class="field"><span>MONTHLY BUDGET (OPTIONAL)</span><input id="ad-budget" maxlength="80" placeholder="e.g. $100–$250"></label>
-            <label class="field wide"><span>WHAT WOULD YOU LIKE TO PROMOTE?</span><textarea id="ad-message" rows="3" maxlength="1500" placeholder="Tell us about your campaign, dates and audience."></textarea></label>
-            <div class="form-honeypot" aria-hidden="true"><label>Leave this field empty<input id="ad-company-url" type="text" tabindex="-1" autocomplete="off"></label></div>
-          </div>
-          <p class="form-hint">No account is needed to enquire. We'll contact you to discuss availability, artwork and pricing. No payment is taken in the app yet.</p>
-          <div class="form-actions"><button class="button button-primary" type="submit">Send advertising enquiry ↗</button><span id="advertiser-form-message" class="form-message" role="status"></span></div>
-        </form>
-        <div id="ad-enquiries-admin" class="ad-enquiries-admin hidden">
-          <div class="subsection-heading"><h3>Advertising enquiries</h3><span class="eyebrow">PRIVATE OWNER INBOX</span></div>
-          <p id="ad-enquiries-message" class="form-message" role="status">Loading enquiries…</p>
-          <div id="ad-enquiries-list" class="ad-enquiries-list"></div>
-        </div>
-      </section>
     </section>
 
     <section id="messages" class="section messages-page app-view" aria-label="Private messages">
