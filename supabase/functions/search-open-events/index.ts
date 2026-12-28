@@ -609,11 +609,11 @@ async function searchCentralEventCatalogue(
       return null;
     }
     const result = await response.json();
-    if (!result?.ready) return null;
-
     const events = Array.isArray(result.events) ? result.events : [];
     const total = Number(result.total || 0);
-    if (events.length === 0 && (query || genre || (location && location.toLowerCase() !== "anywhere"))) return null;
+    // A partial set of previously discovered events is still useful. A database
+    // miss must fall through to the free provider so new artists can be added.
+    if (events.length === 0) return null;
     return json({
       events,
       errors: [],
