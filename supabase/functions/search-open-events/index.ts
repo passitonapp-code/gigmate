@@ -252,8 +252,8 @@ async function searchGlobalCatalogue(
     return await response.json();
   });
   const rows = Array.isArray(payload?.events) ? payload.events : [];
-  const normalised = rows.map(normaliseEvent).filter((event: GigmateEvent | null): event is GigmateEvent => !!event);
-  const results = normalised.filter(event => event.date >= startDate && event.date <= endDate);
+  const normalised: GigmateEvent[] = rows.map(normaliseEvent).filter((event: GigmateEvent | null): event is GigmateEvent => !!event);
+  const results = normalised.filter((event: GigmateEvent) => event.date >= startDate && event.date <= endDate);
   diagnostic.name = "Tickets.dev global event catalogue";
   diagnostic.query = query;
   diagnostic.rawCount = rows.length;
