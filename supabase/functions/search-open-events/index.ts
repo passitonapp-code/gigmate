@@ -24,24 +24,6 @@ type GigmateEvent = {
 
 const memoryCache = new Map<string, { expiresAt: number; payload: any }>();
 const cacheFlights = new Map<string, Promise<any>>();
-let usageCache: { expiresAt: number; payload: any } | null = null;
-
-async function ticketsUsage(apiKey: string): Promise<any | null> {
-  if (usageCache && usageCache.expiresAt > Date.now()) return usageCache.payload;
-  try {
-    const response = await fetch("https://api.tickets.dev/v1/usage", {
-      headers: { "x-api-key": apiKey, "Accept": "application/json" },
-      signal: AbortSignal.timeout(8000)
-    });
-    if (!response.ok) return null;
-    const payload = await response.json();
-    usageCache = { expiresAt: Date.now() + 30000, payload };
-    return payload;
-  } catch (_) {
-    return null;
-  }
-}
-
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
   status,
   headers: {
@@ -280,6 +262,78 @@ function normaliseEvent(item: any): GigmateEvent | null {
   };
 }
 
+
+async function persistTicketsCatalogueEvents(events: GigmateEvent[]): Promise<number> {
+  const credentials = sharedCacheCredentials();
+  if (!credentials || !events.length) return 0;
+
+  const now = new Date().toISOString();
+  const records = events
+    .filter(event => event.source === "ticketsdev" && event.date && event.title)
+    .map(event => {
+      const providerEventId = String(event.id || "").replace(/^ticketsdev-/, "").slice(0, 240);
+      const dedupeParts = [event.title, event.artist || "", event.venue || "", event.city || "", event.date]
+        .map(value => normalText(value).replace(/\\s+/g, " ").trim());
+      return {
+        provider: "ticketsdev",
+        provider_event_id: providerEventId,
+        dedupe_key: dedupeParts.join("|").slice(0, 700),
+        title: clean(event.title, 250),
+        artist: event.artist ? clean(event.artist, 500) : null,
+        genre: event.genre ? clean(event.genre, 250) : null,
+        categories: event.genre ? event.genre.split(/[,|]/).map(value => clean(value, 80)).filter(Boolean) : [],
+        venue: event.venue ? clean(event.venue, 250) : null,
+        city: event.city ? clean(event.city, 120) : null,
+        region: event.region ? clean(event.region, 120) : null,
+        country: event.country ? clean(event.country, 120) : null,
+        event_date: event.date,
+        local_time: event.time || null,
+        price_text: event.price || null,
+        event_url: event.url || null,
+        ticket_url: event.url || null,
+        description: event.description ? clean(event.description, 2000) : null,
+        image_url: event.image || null,
+        is_music: true,
+        status: "active",
+        last_seen_at: now
+      };
+    })
+    .filter(record => record.provider_event_id.length > 0);
+
+  if (!records.length) return 0;
+
+  let saved = 0;
+  for (let offset = 0; offset < records.length; offset += 100) {
+    const batch = records.slice(offset, offset + 100);
+    try {
+      const response = await fetch(
+        credentials.url + "/rest/v1/gigmate_event_catalogue?on_conflict=provider,provider_event_id",
+        {
+          method: "POST",
+          headers: {
+            "apikey": credentials.key,
+            "Authorization": "Bearer " + credentials.key,
+            "Content-Type": "application/json",
+            "Prefer": "resolution=merge-duplicates,return=minimal"
+          },
+          body: JSON.stringify(batch),
+          signal: AbortSignal.timeout(8000)
+        }
+      );
+      if (!response.ok) {
+        const detail = await response.text();
+        console.warn("Gigmate Tickets.dev catalogue write returned HTTP " + response.status + ": " + detail.slice(0, 300));
+        break;
+      }
+      saved += batch.length;
+    } catch (error) {
+      console.warn("Gigmate Tickets.dev catalogue write failed: " + String(error));
+      break;
+    }
+  }
+  return saved;
+}
+
 async function searchGlobalCatalogue(
   query: string,
   startDate: string,
@@ -300,14 +354,6 @@ async function searchGlobalCatalogue(
     ? "ticketsdev:global-query:" + normalQuery
     : "ticketsdev:global-query:" + normalQuery + ":page:" + page;
   const payload = await fetchSharedPayload(cacheKey, async () => {
-    const usage = await ticketsUsage(apiKey);
-    const remaining = Number(usage?.eventsRemainingToday);
-    if (Number.isFinite(remaining) && remaining < 100) {
-      const dailyLimit = Number(usage?.eventsPerDay) || 2500;
-      throw new Error("TICKETS_DAILY_LIMIT: Only " + remaining.toLocaleString() +
-        " catalogue event reads remain today, fewer than one complete page. The free daily allowance is " +
-        dailyLimit.toLocaleString() + " and resets at 00:00 UTC. Cached searches can still be served.");
-    }
     const pageSize = 100;
     const url = new URL("https://api.tickets.dev/v1/events");
     if (query) url.searchParams.set("query", query);
@@ -567,6 +613,7 @@ async function searchCentralEventCatalogue(
 
     const events = Array.isArray(result.events) ? result.events : [];
     const total = Number(result.total || 0);
+    if (events.length === 0 && (query || genre || (location && location.toLowerCase() !== "anywhere"))) return null;
     return json({
       events,
       errors: [],
@@ -622,7 +669,9 @@ Deno.serve(async (request: Request) => {
     if (centralCatalogueResponse) return centralCatalogueResponse;
 
     const apiKey = Deno.env.get("TICKETS_DEV_API_KEY")?.trim() || "";
-    const allEventsApiKey = Deno.env.get("ALL_EVENTS_API_KEY")?.trim() || "";
+    // Gigmate currently uses only the free Tickets.dev event catalogue.
+    // AllEvents' global search endpoints are not part of the free trial.
+    const allEventsApiKey = "";
     const scopedLocation = location.toLowerCase() !== "anywhere" ? location : "";
     if (!apiKey && !(allEventsApiKey && scopedLocation)) {
       return json({
@@ -641,6 +690,7 @@ Deno.serve(async (request: Request) => {
     const diagnostics: Record<string, unknown>[] = [];
     let pagination: Record<string, unknown> = {};
     let events: GigmateEvent[] = [];
+    const ticketsEventsToPersist: GigmateEvent[] = [];
     let catalogueTotal = 0;
     let catalogueScanned = 0;
     let scanTruncated = false;
@@ -708,7 +758,10 @@ Deno.serve(async (request: Request) => {
               if (seen.has(key)) continue;
               seen.add(key);
               catalogueScanned++;
-              if (matchesLocation(event, location) && (!genre || matchesGenre(event, genre))) events.push(event);
+              if (matchesLocation(event, location) && (!genre || matchesGenre(event, genre))) {
+                events.push(event);
+                if (event.source === "ticketsdev") ticketsEventsToPersist.push(event);
+              }
             }
           }
           scanTruncated = scanTruncated || providerPages > pagesToScan;
@@ -740,10 +793,20 @@ Deno.serve(async (request: Request) => {
           events = primaryPage.events.filter(event =>
             matchesLocation(event, location) && (!genre || matchesGenre(event, genre))
           );
+          ticketsEventsToPersist.push(...events.filter(event => event.source === "ticketsdev"));
           primaryDiagnostic.matchedCount = events.length;
           diagnostics.push(primaryDiagnostic);
           pagination = primaryPage.pagination;
         }
+      }
+
+      const catalogueSaved = await persistTicketsCatalogueEvents(ticketsEventsToPersist);
+      if (catalogueSaved) {
+        diagnostics.push({
+          name: "Gigmate central event catalogue",
+          savedToDatabase: catalogueSaved,
+          storage: "Persistent shared catalogue; repeat searches can be served without another provider read."
+        });
       }
 
       return json({
@@ -752,10 +815,10 @@ Deno.serve(async (request: Request) => {
         providerDiagnostics: diagnostics,
         pagination,
         rateLimited: Boolean(pagination?.quotaLimited),
-        allEventsSetupRequired: Boolean(scopedLocation && !allEventsApiKey),
+        allEventsSetupRequired: false,
         setupRequired: [],
-        coverageNote: "City-specific searches use AllEvents when ALL_EVENTS_API_KEY is configured, resolving the city and filtering music events by date and artist keyword. Tickets.dev remains the worldwide fallback. Shared event pages are cached for repeat searches.",
-        source: usedAllEvents ? { id: "allevents", name: "AllEvents", url: "https://developer.allevents.in/docs" } : { id: "ticketsdev", name: "Tickets.dev", url: "https://tickets.dev/events-api" }
+        coverageNote: "Gigmate searches its own stored event catalogue first. When a search has not yet been stored, it checks the free Tickets.dev global ticket-event catalogue, filters by location, genre and date, and saves matching music results for future searches. Coverage is limited to events indexed from supported ticket marketplaces; independent pub and bar gigs may be missing.",
+        source: { id: "ticketsdev", name: "Tickets.dev", url: "https://tickets.dev/events-api" }
       });
     } catch (error) {
       const message = String((error as Error)?.message || error);
@@ -776,7 +839,7 @@ Deno.serve(async (request: Request) => {
         pagination,
         setupRequired: [],
         rateLimited: dailyLimitReached || Boolean(pagination?.quotaLimited),
-        allEventsSetupRequired: Boolean(scopedLocation && !allEventsApiKey),
+        allEventsSetupRequired: false,
         error: userMessage
       }, 200);
     }
