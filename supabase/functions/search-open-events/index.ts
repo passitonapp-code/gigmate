@@ -920,7 +920,6 @@ Deno.serve(async (request: Request) => {
         name: "Ticketmaster",
         run: (detail: Record<string, unknown>) => searchTicketmaster(query, location, genre, startDate, endDate, ticketmasterKey, detail)
       }] : []),
-      { name: "MALRO", run: (detail: Record<string, unknown>) => searchMalro(query, location, startDate, endDate, detail) },
       { name: "One Ticket", run: (detail: Record<string, unknown>) => searchOneTicket(query, location, startDate, endDate, detail) },
       ...(headlinerRegionFor(location) ? [{
         name: "Headliner",
@@ -962,7 +961,6 @@ Deno.serve(async (request: Request) => {
         { id: "seatgeek", name: "SeatGeek", attribution: "Event data provided by SeatGeek", url: "https://seatgeek.com/" },
         { id: "ticketmaster", name: "Ticketmaster", attribution: "Event data provided by Ticketmaster", url: "https://www.ticketmaster.com/" },
         { id: "classical", name: "Classical Concert Map", attribution: "Concert listings courtesy of Classical Concert Map", url: "https://classicalconcertmap.com/" },
-        { id: "malro", name: "MALRO", attribution: "Open cultural event data", url: "https://malro.org/" },
         { id: "lml", name: "Live Music Locator", attribution: "Data courtesy of Live Music Locator: https://lml.live", url: "https://lml.live/" },
         { id: "oneticket", name: "One Ticket", attribution: "Public event data from One Ticket", url: "https://oneticket.com.au/" },
         { id: "headliner", name: "Headliner", attribution: "Events provided by Headliner.guide", url: "https://headliner.guide/" },
