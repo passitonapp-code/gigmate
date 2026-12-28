@@ -202,7 +202,7 @@ select jsonb_build_object(
   'ready', coalesce((
     select bool_or(initial_sync_complete)
     from public.gigmate_event_sync_state
-    where provider in ('allevents', 'jambase', 'bandsintown', 'songkick')
+    where provider in ('jambase', 'bandsintown', 'songkick')
   ), false),
   'total', (select count(*) from deduped),
   'events', coalesce((
