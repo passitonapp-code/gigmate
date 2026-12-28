@@ -224,18 +224,22 @@ async function searchGlobalCatalogue(
   query: string,
   startDate: string,
   endDate: string,
+  page: number,
   apiKey: string,
   diagnostic: Record<string, unknown>
-): Promise<GigmateEvent[]> {
-  const today = new Date().toISOString().slice(0, 10);
-  const apiEnd = addDays(today, 365);
-  const cacheKey = "ticketsdev:global-query:" + (normalText(query).replace(/\s+/g, " ").trim() || "__global_browse__");
+): Promise<{ events: GigmateEvent[]; pagination: Record<string, unknown> }> {
+  // Tickets.dev treats "to" as exclusive; add one day because Gigmate's
+  // date picker treats the selected end date as inclusive.
+  const apiEnd = addDays(endDate, 1);
+  const normalQuery = normalText(query).replace(/\s+/g, " ").trim() || "__global_browse__";
+  const cacheKey = "ticketsdev:global-query:" + normalQuery +
+    ":from:" + startDate + ":to:" + endDate + ":page:" + page;
   const payload = await fetchSharedPayload(cacheKey, async () => {
     const url = new URL("https://api.tickets.dev/v1/events");
     if (query) url.searchParams.set("query", query);
-    url.searchParams.set("from", today);
+    url.searchParams.set("from", startDate);
     url.searchParams.set("to", apiEnd);
-    url.searchParams.set("page", "1");
+    url.searchParams.set("page", String(page));
     url.searchParams.set("pageSize", "100");
     const response = await fetch(url, {
       headers: {
@@ -254,15 +258,25 @@ async function searchGlobalCatalogue(
   const rows = Array.isArray(payload?.events) ? payload.events : [];
   const normalised: GigmateEvent[] = rows.map(normaliseEvent).filter((event: GigmateEvent | null): event is GigmateEvent => !!event);
   const results = normalised.filter((event: GigmateEvent) => event.date >= startDate && event.date <= endDate);
+  const pagination = {
+    page: Number(payload?.page || page),
+    pageSize: Number(payload?.pageSize || 100),
+    total: Number(payload?.total || rows.length),
+    numberOfPages: Number(payload?.numberOfPages || Math.ceil(Number(payload?.total || rows.length) / Number(payload?.pageSize || 100))),
+    hasMore: Boolean(payload?.hasMore)
+  };
   diagnostic.name = "Tickets.dev global event catalogue";
   diagnostic.query = query;
   diagnostic.rawCount = rows.length;
   diagnostic.matchedCount = results.length;
-  diagnostic.totalAvailable = Number(payload?.total || rows.length);
+  diagnostic.totalAvailable = pagination.total;
+  diagnostic.page = pagination.page;
+  diagnostic.numberOfPages = pagination.numberOfPages;
+  diagnostic.hasMore = pagination.hasMore;
   diagnostic.cached = true;
   diagnostic.cacheWindow = "12 hours shared across all visitors";
-  diagnostic.pageSize = 100;
-  return results;
+  diagnostic.pageSize = pagination.pageSize;
+  return { events: results, pagination };
 }
 
 Deno.serve(async (request: Request) => {
@@ -274,6 +288,7 @@ Deno.serve(async (request: Request) => {
     const userQuery = clean(input.query);
     const location = clean(input.location || "anywhere", 100);
     const genre = clean(input.genre, 60);
+    const requestedPage = Math.min(200, Math.max(1, Math.floor(Number(input.page) || 1)));
     let startDate = input.startDate;
     let endDate = input.endDate;
     const validDate = (value: unknown) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + "T00:00:00Z"));
@@ -299,34 +314,42 @@ Deno.serve(async (request: Request) => {
     // With no artist query, search the city name (and optional genre) directly.
     // Adding "concert" can make phrase matching return unrelated results such as
     // "West Coast" for "Gold Coast", which the local filter then correctly drops.
-    // For worldwide browsing with no genre, keep the broad "concert" query.
+    // Search the artist first when supplied. Otherwise search the location
+    // itself and apply the chosen genre locally; phrase queries like
+    // "Gold Coast concert" can cause unrelated "West Coast" matches.
+    // A genre-only search uses the genre as the provider query.
     const scopedLocation = location.toLowerCase() !== "anywhere" ? location : "";
-    const apiQuery = userQuery || [scopedLocation, genre].filter(Boolean).join(" ") || "concert";
+    const apiQuery = userQuery || scopedLocation || genre || "concert";
     const diagnostics: Record<string, unknown>[] = [];
     try {
       const primaryDiagnostic: Record<string, unknown> = {};
-      const primaryEvents = await searchGlobalCatalogue(apiQuery, startDate, endDate, apiKey, primaryDiagnostic);
-      let events = primaryEvents.filter(event => matchesLocation(event, location) && matchesGenre(event, genre));
+      const primaryPage = await searchGlobalCatalogue(apiQuery, startDate, endDate, requestedPage, apiKey, primaryDiagnostic);
+      let events = primaryPage.events.filter(event => matchesLocation(event, location) && matchesGenre(event, genre));
       primaryDiagnostic.matchedCount = events.length;
       diagnostics.push(primaryDiagnostic);
+      let pagination = primaryPage.pagination;
 
       if (!events.length && userQuery && scopedLocation) {
         const fallbackQuery = [userQuery, scopedLocation].join(" ");
         const fallbackDiagnostic: Record<string, unknown> = {};
-        const fallbackEvents = await searchGlobalCatalogue(fallbackQuery, startDate, endDate, apiKey, fallbackDiagnostic);
-        const recovered = fallbackEvents.filter(event => matchesLocation(event, location) && matchesGenre(event, genre));
+        const fallbackPage = await searchGlobalCatalogue(fallbackQuery, startDate, endDate, requestedPage, apiKey, fallbackDiagnostic);
+        const recovered = fallbackPage.events.filter(event => matchesLocation(event, location) && matchesGenre(event, genre));
         fallbackDiagnostic.matchedCount = recovered.length;
         fallbackDiagnostic.fallback = true;
         diagnostics.push(fallbackDiagnostic);
-        if (recovered.length) events = recovered;
+        if (recovered.length) {
+          events = recovered;
+          pagination = fallbackPage.pagination;
+        }
       }
 
       return json({
         events,
         errors: [],
         providerDiagnostics: diagnostics,
+        pagination,
         setupRequired: [],
-        coverageNote: "One worldwide ticket-event catalogue. Repeated artist searches are shared across cities; city, country, genre and date filters are applied locally. A city-qualified fallback runs only when the global artist results have no local match.",
+        coverageNote: "One worldwide ticket-event catalogue. Use Load more to request subsequent pages. The catalogue supplies event names, dates, venues and performers but does not provide a structured genre or event-category field; genre matching is therefore best-effort against available text.",
         source: { id: "ticketsdev", name: "Tickets.dev", url: "https://tickets.dev/events-api" }
       });
     } catch (error) {
