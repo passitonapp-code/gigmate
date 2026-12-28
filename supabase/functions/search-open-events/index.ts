@@ -296,10 +296,12 @@ Deno.serve(async (request: Request) => {
     // Cache the artist/performer search globally first, so every city can
     // reuse the same result. A city-qualified retry is only made if the global
     // first page has no event in that city; that fallback is shared-cached too.
-    // With no artist query, use a location/genre + concert search, or "concert"
-    // for worldwide browsing.
+    // With no artist query, search the city name (and optional genre) directly.
+    // Adding "concert" can make phrase matching return unrelated results such as
+    // "West Coast" for "Gold Coast", which the local filter then correctly drops.
+    // For worldwide browsing with no genre, keep the broad "concert" query.
     const scopedLocation = location.toLowerCase() !== "anywhere" ? location : "";
-    const apiQuery = userQuery || [scopedLocation, genre, "concert"].filter(Boolean).join(" ") || "concert";
+    const apiQuery = userQuery || [scopedLocation, genre].filter(Boolean).join(" ") || "concert";
     const diagnostics: Record<string, unknown>[] = [];
     try {
       const primaryDiagnostic: Record<string, unknown> = {};
