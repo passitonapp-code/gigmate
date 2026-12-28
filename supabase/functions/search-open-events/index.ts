@@ -372,10 +372,10 @@ function normaliseMalro(row: any, startDate: string, endDate: string): GigmateEv
 async function searchMalro(query: string, location: string, startDate: string, endDate: string, diagnostic: Record<string, unknown> = {}): Promise<GigmateEvent[]> {
   const endExclusive = addDays(endDate, 1);
   const safeLike = (value: string) => value.replace(/'/g, "''").replace(/[%_]/g, " ");
-  const escapedQuery = safeLike(query).toLowerCase();
-  const searchClause = escapedQuery
-    ? " AND (LOWER(CAST(events.city AS TEXT)) LIKE '%" + escapedQuery + "%' OR LOWER(CAST(events.street AS TEXT)) LIKE '%" + escapedQuery + "%' OR LOWER(CAST(events.featuring AS TEXT)) LIKE '%" + escapedQuery + "%' OR LOWER(CAST(events.description AS TEXT)) LIKE '%" + escapedQuery + "%' OR LOWER(CAST(events.type AS TEXT)) LIKE '%" + escapedQuery + "%')"
-    : "";
+  const queryTerms = normalText(query).split(/[^a-z0-9]+/).filter(Boolean).map(safeLike);
+  const searchClause = queryTerms.map(term =>
+    " AND (LOWER(COALESCE(CAST(events.city AS TEXT),'')) LIKE '%" + term + "%' OR LOWER(COALESCE(CAST(events.street AS TEXT),'')) LIKE '%" + term + "%' OR LOWER(COALESCE(CAST(events.featuring AS TEXT),'')) LIKE '%" + term + "%' OR LOWER(COALESCE(CAST(events.description AS TEXT),'')) LIKE '%" + term + "%' OR LOWER(COALESCE(CAST(events.type AS TEXT),'')) LIKE '%" + term + "%')"
+  ).join("");
   const locationTerms = normalText(location).trim() === "anywhere" ? [] : normalText(location).split(/[,\s]+/).filter(Boolean);
   const locationClause = locationTerms.map(term => {
     const safeTerm = safeLike(term);
@@ -601,7 +601,7 @@ function normaliseClassical(item: any): GigmateEvent | null {
   };
 }
 async function searchClassicalMap(genre: string, location: string, startDate: string, endDate: string): Promise<GigmateEvent[]> {
-  if (!isClassicalGenre(genre)) return [];
+  if (genre && !isClassicalGenre(genre)) return [];
   let cityId = "";
   let countryCode = "";
   if (location && normalText(location) !== "anywhere") {
@@ -729,7 +729,7 @@ Deno.serve(async (request: Request) => {
       return json({ error: "Choose valid start and end dates." }, 400);
     }
     const days = Math.round((Date.parse(endDate + "T00:00:00Z") - Date.parse(startDate + "T00:00:00Z")) / 86400000) + 1;
-    if (days > 180) return json({ error: "Choose a date range of 180 days or less." }, 400);
+    if (days > 365) return json({ error: "Choose a date range of 365 days or less." }, 400);
 
     const ticketmasterKey = Deno.env.get("TICKETMASTER_API_KEY")?.trim() || "";
     const seatgeekClientId = Deno.env.get("SEATGEEK_CLIENT_ID")?.trim() || "";
@@ -747,7 +747,7 @@ Deno.serve(async (request: Request) => {
       { name: "One Ticket", run: (detail: Record<string, unknown>) => searchOneTicket(query, location, startDate, endDate, detail) },
       { name: "Brisbane City Council", run: (detail: Record<string, unknown>) => searchBrisbaneCouncil(query, location, startDate, endDate, detail) },
       { name: "Classical Concert Map", run: (detail: Record<string, unknown>) => searchClassicalMap(genre, location, startDate, endDate) },
-      ...(shouldSearchLml(location) ? [{ name: "Live Music Locator", run: (detail: Record<string, unknown>) => searchLml(query, location, genre, startDate, endDate) }] : [])
+      ...(shouldSearchLml(location) ? [{ name: "Live Music Locator", run: (detail: Record<string, unknown>) => searchLml(query, location, genre, startDate, endDate < addDays(startDate, 179) ? endDate : addDays(startDate, 179)) }] : [])
     ];
     const settled = await Promise.allSettled(providers.map(async provider => {
       const detail: Record<string, unknown> = { name: provider.name };
