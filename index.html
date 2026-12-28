@@ -26,7 +26,7 @@
   <aside class="ad-banner-wrap" aria-label="Gigmate advertising">
     <div class="ad-banner">
       <div><p class="eyebrow">ADVERTISE WITH GIGMATE</p><strong>Your brand in front of music fans.</strong><span>Promote a venue, show, festival or music business.</span></div>
-      <a class="button button-primary" href="#community">Advertise here ↗</a>
+      <a class="button button-primary" href="mailto:passitonapp@gmail.com?subject=Gigmate%20advertising%20enquiry">Advertise here ↗</a>
     </div>
   </aside>
 
@@ -168,23 +168,13 @@
 
       <section class="community-block venue-specials-block">
         <div class="subsection-heading"><h3>Food & drink specials</h3><span class="eyebrow">OFFERS FROM VENUES</span></div>
-        <p class="muted">Happy hours, meal deals, gig-night discounts and other offers from local venues.</p>
+        <p class="muted">Find nearby pubs, bars, restaurants and cafes. Gigmate shows mapped happy-hour information where venues have published it in OpenStreetMap.</p>
+        <div class="nearby-specials-controls">
+          <label class="field"><span>SEARCH RADIUS</span><select id="venue-radius"><option value="1500">1.5 km</option><option value="3000" selected>3 km</option><option value="5000">5 km</option><option value="10000">10 km</option></select></label>
+          <button id="use-my-location" type="button" class="button button-primary">◎ Use my location</button>
+        </div>
+        <p id="venue-specials-message" class="form-message" role="status">Choose “Use my location” to find nearby venues and any happy-hour times recorded in OpenStreetMap. Your coordinates are used for this search and are not saved by Gigmate.</p>
         <div id="venue-specials" class="venue-specials-grid"></div>
-        <form id="venue-special-form" class="form-card community-submit-card">
-          <div class="form-title"><h3>Post a venue special</h3><span class="eyebrow">FOR VENUES</span></div>
-          <div class="form-grid">
-            <label class="field"><span>VENUE NAME *</span><input id="special-venue" required maxlength="120" placeholder="e.g. The Corner Hotel"></label>
-            <label class="field"><span>CITY / SUBURB *</span><input id="special-city" required maxlength="80" placeholder="e.g. Richmond"></label>
-            <label class="field"><span>COUNTRY *</span><input id="special-country" required maxlength="80" value="Australia"></label>
-            <label class="field"><span>OFFER TITLE *</span><input id="special-title" required maxlength="120" placeholder="e.g. $15 burger before the show"></label>
-            <label class="field wide"><span>THE OFFER *</span><input id="special-offer" required maxlength="300" placeholder="Describe the food or drink deal and when it applies"></label>
-            <label class="field wide"><span>MORE DETAILS</span><textarea id="special-details" rows="2" maxlength="1200" placeholder="Conditions, gig-night details, booking requirements…"></textarea></label>
-            <label class="field"><span>OFFER VALID UNTIL</span><input id="special-valid-until" type="date"></label>
-            <label class="field"><span>VENUE WEBSITE / MENU</span><input id="special-website" type="url" maxlength="500" placeholder="https://…"></label>
-          </div>
-          <p class="form-hint">Sign in with a Gigmate account to post. Specials appear publicly and can be removed by the account that posted them.</p>
-          <div class="form-actions"><button class="button button-primary" type="submit">Publish special ↗</button><span id="special-form-message" class="form-message" role="status"></span></div>
-        </form>
       </section>
 
       <section class="community-block">
@@ -238,12 +228,23 @@
 
     <section id="invite-event-panel" class="section invite-panel hidden app-view" aria-live="polite">
       <div class="section-heading"><div><p class="eyebrow">YOU'RE INVITED</p><h2>Private event access</h2></div></div>
-      <div id="invite-event-content" class="form-card"></div>
+      <div class="form-card invite-gate-card">
+        <div id="invite-password-step">
+          <h3>Enter your event password.</h3>
+          <p class="muted">The host must give you the password separately. It is not included in the invitation link.</p>
+          <form id="invite-password-form" class="invite-password-form">
+            <label class="field"><span>EVENT PASSWORD</span><input id="invite-password" type="password" autocomplete="off" required maxlength="128" placeholder="Enter the password from your host"></label>
+            <button id="unlock-event-btn" class="button button-primary" type="submit">Unlock event ↗</button>
+          </form>
+          <p id="invite-password-message" class="form-message" role="status"></p>
+        </div>
+        <div id="invite-event-details" class="hidden"></div>
+      </div>
     </section>
 
     <section class="closing-band home-only active"><span class="closing-star">✳</span><p>GO OUT. FIND YOUR PEOPLE.<br><strong>MAKE SOME NOISE.</strong></p><a href="#discover" class="button button-light">Find a gig ↗</a></section>
   </main>
-  <footer><a class="brand footer-brand" href="#home"><span class="brand-mark">G</span><span>gig<span class="brand-light">mate</span></span></a><p>Built for the live music community.</p><div><a href="https://www.livemusiclocator.com.au/docs" target="_blank" rel="noopener noreferrer">Live Music Locator data</a><a href="https://musick.com.au/developers/" target="_blank" rel="noopener noreferrer">Australian live music data</a><a href="./privacy.html">Privacy</a><a href="./terms.html">Terms</a><a href="./DATA-SOURCES.md">Data sources</a></div></footer>
+  <footer><a class="brand footer-brand" href="#home"><span class="brand-mark">G</span><span>gig<span class="brand-light">mate</span></span></a><p>Built for the live music community.</p><div><a href="https://www.livemusiclocator.com.au/docs" target="_blank" rel="noopener noreferrer">Live Music Locator data</a><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">Nearby venue data © OpenStreetMap contributors</a><a href="https://musick.com.au/developers/" target="_blank" rel="noopener noreferrer">Australian live music data</a><a href="./privacy.html">Privacy</a><a href="./terms.html">Terms</a><a href="./DATA-SOURCES.md">Data sources</a></div></footer>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 </body>
 </html>
