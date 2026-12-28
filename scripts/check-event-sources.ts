@@ -92,6 +92,26 @@ console.log("One Ticket samples: " + oneTicketMusic.slice(0, 8).map(row =>
   String(row.title || row.name || "Untitled") + " (" + dateOf(row) + ")"
 ).join(" | "));
 
+const stungUrl = new URL("https://api.stungevents.com/events");
+stungUrl.searchParams.set("city", "Brisbane");
+stungUrl.searchParams.set("category", "concerts");
+stungUrl.searchParams.set("from", today);
+stungUrl.searchParams.set("to", end);
+stungUrl.searchParams.set("limit", "10");
+const stungBrisbane = await probe("StungEvents Brisbane concerts", stungUrl);
+console.log("StungEvents Brisbane samples: " + stungBrisbane.slice(0, 8).map((row: any) =>
+  String(row.title || "Untitled") + " (" + String(row.start_utc || row.start || "") + ") [" +
+  String(row.category || row.genre || "") + "] " + String(row.venue_name || row.city || "")
+).join(" | "));
+
+const stungGlobalUrl = new URL("https://api.stungevents.com/events");
+stungGlobalUrl.searchParams.set("category", "concerts");
+stungGlobalUrl.searchParams.set("from", today);
+stungGlobalUrl.searchParams.set("to", end);
+stungGlobalUrl.searchParams.set("limit", "10");
+const stungGlobal = await probe("StungEvents global concerts", stungGlobalUrl);
+console.log("StungEvents global concert records: " + stungGlobal.length);
+
 console.log("Commusic server-side requests can return an anti-bot challenge; Gigmate now queries its documented CORS-enabled API directly from the visitor browser.");
 const supabaseUrl = "https://zwkwvvgjuqqtsvztsthm.supabase.co";
 const publicKey = "sb_publishable_ig9puyn6qRlZHpLdP5nn9Q_MNxp0wed";
