@@ -176,7 +176,8 @@ try {
   const venues = Array.isArray(payload.venues) ? payload.venues : [];
   const invalid = venues.filter((venue: any) => !Array.isArray(venue.deals) || !venue.deals.length);
   console.log("Gigmate Brisbane nearby specials: HTTP " + response.status +
-    "; actual offers=" + venues.length + "; invalid venue-only records=" + invalid.length);
+    "; actual offers=" + venues.length + "; invalid venue-only records=" + invalid.length +
+    (payload.error ? "; error=" + String(payload.error).slice(0, 500) : ""));
   console.log("Gigmate Brisbane nearby offer samples: " + venues.slice(0, 8).map((venue: any) =>
     String(venue.name || "Unnamed venue") + " · " +
     String(venue.address || "") + " · " +
