@@ -15,7 +15,7 @@ The live flow is:
 - Serve matching searches from Gigmate's database for 12 hours; refresh them from the free catalogue after that window.
 - Keep provider query pages in the shared cache for 12 hours.
 
-This means a first search for a previously unseen band can call the external free catalogue. Once the event results are stored, later matching searches can use Gigmate's own database instead.
+This means a first search for a previously unseen band can call the external free catalogue. Once the event results are stored, matching searches use Gigmate's own database for 12 hours; the next search after that freshness window refreshes the results from the free catalogue.
 
 ## No new provider signup or provider email is required
 
