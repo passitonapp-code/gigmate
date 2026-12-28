@@ -51,8 +51,8 @@ function isLikelyPerformance(item: any): boolean {
 }
 
 const malroUrl = new URL("https://malro.org/sql/query");
-malroUrl.searchParams.set("format", "json");
-malroUrl.searchParams.set("query", "SELECT events.id,events.status,events.city,events.country FROM events WHERE events.status='published' LIMIT 5");
+const malroSql = "SELECT events.id,events.status,events.city,events.country FROM events WHERE events.status='published' LIMIT 5";
+malroUrl.search = "format=json&query=" + encodeURIComponent(malroSql);
 const malroRows = await probe("MALRO documented SQL API", malroUrl);
 console.log("MALRO sample rows: " + malroRows.length);
 
