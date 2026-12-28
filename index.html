@@ -60,10 +60,31 @@
         <option value="Folk"></option><option value="Reggae"></option><option value="Ska"></option><option value="Classical"></option>
         <option value="World"></option><option value="Acoustic"></option>
       </datalist>
-      <p class="microcopy">Search worldwide by default. Add a city, region or country to narrow the results, and choose a genre to refine them.</p>
-      <div class="results-toolbar"><div id="result-summary" class="result-summary">Choose your dates and search to discover events.</div><div id="source-legend" class="source-legend"><span><i class="legend-dot malro"></i>MALRO</span><span><i class="legend-dot lml"></i>Live Music Locator</span><span><i class="legend-dot community"></i>Gigmate community</span></div></div>
+      <div class="city-suggestions" aria-label="Recommended city searches">
+        <span class="city-suggestions-label">TRY A CITY</span>
+        <div class="city-chip-list">
+          <button type="button" class="city-chip" data-city="Sydney">Sydney</button>
+          <button type="button" class="city-chip" data-city="Melbourne">Melbourne</button>
+          <button type="button" class="city-chip" data-city="Brisbane">Brisbane</button>
+          <button type="button" class="city-chip" data-city="Perth">Perth</button>
+          <button type="button" class="city-chip" data-city="Auckland">Auckland</button>
+          <button type="button" class="city-chip" data-city="Singapore">Singapore</button>
+          <button type="button" class="city-chip" data-city="Tokyo">Tokyo</button>
+          <button type="button" class="city-chip" data-city="Seoul">Seoul</button>
+          <button type="button" class="city-chip" data-city="Berlin">Berlin</button>
+          <button type="button" class="city-chip" data-city="Paris">Paris</button>
+          <button type="button" class="city-chip" data-city="London">London</button>
+          <button type="button" class="city-chip" data-city="New York">New York</button>
+          <button type="button" class="city-chip" data-city="Los Angeles">Los Angeles</button>
+          <button type="button" class="city-chip" data-city="Toronto">Toronto</button>
+          <button type="button" class="city-chip" data-city="Cape Town">Cape Town</button>
+          <button type="button" class="city-chip" data-city="Sao Paulo">Sao Paulo</button>
+        </div>
+      </div>
+      <p class="microcopy">Search the worldwide sources by default. Choose a city shortcut or enter any city, region or country.</p>
+      <div class="results-toolbar"><div id="result-summary" class="result-summary">Choose your dates and search to discover events.</div><div id="source-legend" class="source-legend"><span><i class="legend-dot stung"></i>StungEvents</span><span><i class="legend-dot commusic"></i>Commusic Center</span><span><i class="legend-dot classical"></i>Classical Concert Map</span><span><i class="legend-dot malro"></i>MALRO</span><span><i class="legend-dot lml"></i>Live Music Locator</span><span><i class="legend-dot community"></i>Gigmate community</span></div></div>
       <div id="results" class="results-grid"><div class="empty-state"><span class="empty-icon">✳</span><h3>Your next favourite gig is out there.</h3><p>Search a band or a place to get started.</p></div></div>
-      <p id="source-note" class="source-note">MALRO is a global open cultural-event dataset, while Gigmate community listings can come from any country. Live Music Locator currently describes coverage in selected Melbourne areas. These sources are not exhaustive and results vary by location. Data courtesy of Live Music Locator: https://lml.live.</p>
+      <p id="source-note" class="source-note">Gigmate combines international event listings from StungEvents, Commusic Center, MALRO and Classical Concert Map, plus regional feeds and community events. Coverage and music genres vary by source and country; no free feed lists every concert. Data courtesy of Live Music Locator: https://lml.live.</p>
     </section>
 
     <section id="create" class="section host-section">
