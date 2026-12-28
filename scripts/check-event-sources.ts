@@ -66,7 +66,7 @@ const edgeResponse = await fetch(supabaseUrl + "/functions/v1/search-open-events
     location: "Sydney",
     genre: "",
     startDate: today,
-    endDate
+    endDate: end
   }),
   signal: AbortSignal.timeout(45000)
 });
