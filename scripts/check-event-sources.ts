@@ -8,6 +8,24 @@ function assert(condition: unknown, message: string): asserts condition {
 }
 
 console.log("Tickets.dev public sandbox integration test");
+const globalBrowseUrl = new URL("https://api.tickets.dev/v1/events");
+globalBrowseUrl.searchParams.set("from", "2027-04-18");
+globalBrowseUrl.searchParams.set("to", "2027-04-19");
+globalBrowseUrl.searchParams.set("page", "1");
+globalBrowseUrl.searchParams.set("pageSize", "20");
+const globalBrowseResponse = await fetch(globalBrowseUrl, {
+  headers: { "x-api-key": "tk_test_sandbox", "Accept": "application/json" },
+  signal: AbortSignal.timeout(30000)
+});
+const globalBrowseBody = await globalBrowseResponse.text();
+let globalBrowsePayload: any;
+try { globalBrowsePayload = JSON.parse(globalBrowseBody); }
+catch { throw new Error("Tickets.dev global browse did not return JSON: " + globalBrowseBody.slice(0, 500)); }
+assert(globalBrowseResponse.ok, "Tickets.dev no-query global browse returned HTTP " + globalBrowseResponse.status + ": " + globalBrowseBody.slice(0, 500));
+assert(Array.isArray(globalBrowsePayload.events), "Tickets.dev no-query global browse response does not contain events[]");
+console.log("Tickets.dev no-query browse: HTTP " + globalBrowseResponse.status +
+  " · fixture events=" + globalBrowsePayload.events.length);
+
 const sandboxUrl = new URL("https://api.tickets.dev/v1/events");
 sandboxUrl.searchParams.set("query", "john mayer sphere");
 sandboxUrl.searchParams.set("from", "2027-04-18");
