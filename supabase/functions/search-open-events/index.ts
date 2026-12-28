@@ -136,6 +136,8 @@ function extractEvents(payload: any): any[] {
   if (Array.isArray(payload)) return payload;
   if (Array.isArray(payload?.events)) return payload.events;
   if (Array.isArray(payload?.results)) return payload.results;
+  if (Array.isArray(payload?.records)) return payload.records;
+  if (Array.isArray(payload?.result)) return payload.result;
   if (Array.isArray(payload?.data)) return payload.data;
   if (Array.isArray(payload?.items)) return payload.items;
   if (Array.isArray(payload?.concerts)) return payload.concerts;
@@ -437,7 +439,7 @@ async function searchCommusic(query: string, location: string, genre: string, st
   // Global event search needs pagination. The API returns at most 50 rows per
   // request, so fetching only offset=0 biases Anywhere results toward the first
   // city in the feed. Each page is cached for ten minutes by fetchJson().
-  const pageCount = query ? 5 : (requestedCity ? 1 : 3);
+  const pageCount = 10;
   const raw: any[] = [];
   let pagesRequested = 0;
   for (let page = 0; page < pageCount; page++) {
@@ -459,7 +461,7 @@ async function searchCommusic(query: string, location: string, genre: string, st
   diagnostic.matchedCount = matched.length;
   diagnostic.requestedCity = location;
   diagnostic.pagesRequested = pagesRequested;
-  diagnostic.note = requestedCity ? "City-filtered request" : "Paginated global feed";
+  diagnostic.note = requestedCity ? "City-filtered request (up to 500 rows)" : "Paginated global feed (up to 500 rows)";
   return matched;
 }
 
@@ -626,7 +628,7 @@ Deno.serve(async (request: Request) => {
       return json({ error: "Choose valid start and end dates." }, 400);
     }
     const days = Math.round((Date.parse(endDate + "T00:00:00Z") - Date.parse(startDate + "T00:00:00Z")) / 86400000) + 1;
-    if (days > 31) return json({ error: "Choose a date range of 31 days or less." }, 400);
+    if (days > 180) return json({ error: "Choose a date range of 180 days or less." }, 400);
 
     const ticketmasterKey = Deno.env.get("TICKETMASTER_API_KEY")?.trim() || "";
     const seatgeekClientId = Deno.env.get("SEATGEEK_CLIENT_ID")?.trim() || "";
