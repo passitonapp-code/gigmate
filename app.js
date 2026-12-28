@@ -112,6 +112,7 @@
     e.preventDefault();
     if (!session) return notify("Sign in before creating an event.");
     const id = $("event-id").value, payload = eventPayload(), address = $("event-address").value.trim();
+    if (address && payload.visibility === "public") return setMessage("event-form-message", "For safety, change visibility to Invite-only or Private before adding an exact street address.", "error");
     if (!payload.ticket_url && $("event-link").value.trim()) return setMessage("event-form-message", "Enter a valid http or https link.", "error");
     $("save-event-btn").disabled = true; setMessage("event-form-message", "Saving…");
     try {
@@ -120,8 +121,8 @@
       else result = await supabase.from("gigmate_events").insert({ ...payload, owner_id: session.user.id }).select("id").single();
       if (result.error) throw result.error;
       const eventId = result.data.id;
+      $("event-id").value = eventId;
       if (address) {
-        if (payload.visibility === "public") throw new Error("For safety, change visibility to Invite-only or Private before adding an exact street address.");
         const detail = await supabase.from("gigmate_private_details").upsert({ event_id: eventId, exact_address: address, updated_at: new Date().toISOString() });
         if (detail.error) throw detail.error;
       } else if (id) {
@@ -152,6 +153,7 @@
       actions.append(edit, remove);
       if (ev.visibility === "invite_only") {
         const invite = document.createElement("button"); invite.type = "button"; invite.className = "button button-primary small"; invite.textContent = "Generate invitation"; invite.addEventListener("click", () => createInvitation(ev.id)); actions.append(invite);
+        const revoke = document.createElement("button"); revoke.type = "button"; revoke.className = "button button-quiet small"; revoke.textContent = "Revoke invites"; revoke.addEventListener("click", () => revokeInvitations(ev.id)); actions.append(revoke);
       }
       row.append(info, actions); $("my-events").append(row);
     });
@@ -172,6 +174,11 @@
     if (!confirm("Delete this event? This cannot be undone.")) return;
     const { error } = await supabase.from("gigmate_events").delete().eq("id", id);
     if (error) notify(error.message); else { notify("Event deleted."); loadMyEvents(); runSearch(); }
+  }
+  async function revokeInvitations(eventId) {
+    if (!confirm("Revoke the current invitation and remove guest access for this event?")) return;
+    const { error } = await supabase.rpc("gigmate_revoke_event_invites", { p_event_id: eventId });
+    if (error) notify(error.message); else notify("Invitations revoked. Guests can no longer access this event.");
   }
   async function createInvitation(eventId) {
     const { data, error } = await supabase.rpc("gigmate_create_event_invite", { p_event_id: eventId, p_expires_in_days: 30, p_max_uses: 50 });
