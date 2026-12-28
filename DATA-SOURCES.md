@@ -74,8 +74,10 @@ SeatGeek is also retained as an optional integration but is not required for the
 
 - Users press **Use my location** in Community and grant browser location permission.
 - Gigmate searches nearby pubs, bars, restaurants and cafes using the OpenStreetMap Overpass API, with a second global mirror as a fallback if the first endpoint fails.
-- It displays happy-hour details only when the venue has mapped `happy_hours`, `happy_hours:kitchen` or related tags in OpenStreetMap.
-- Many venues do not have offer information mapped. Those are shown as nearby venues with a link to search for current offers; Gigmate does not invent promotions or prices.
+- It returns only venues with mapped offer tags: `happy_hours`, `happy_hours:kitchen`, related special descriptions, `daily_specials`, `specials`, or `lunch:specials`.
+- Where the map data supplies it, Gigmate displays the food/drink offer description, the days and times, the venue address and a direct map link. It also opens any published menu URL recorded for the venue.
+- OpenStreetMap's `happy_hours` is a time range for discounted drinks and uses the same day/time syntax as `opening_hours`; `happy_hours:kitchen` records a food happy-hour period. The `lunch:specials` tag indicates discounted lunch offers. These tags are not present for most businesses, so coverage remains incomplete.
+- Exact menu items and prices are only displayed when a venue has actually mapped them. Gigmate does not invent promotions or prices.
 - Coordinates are sent to the nearby-search function for that request and are not saved to the user's profile or events.
 - Nearby venue data is © OpenStreetMap contributors: https://www.openstreetmap.org/copyright
 
