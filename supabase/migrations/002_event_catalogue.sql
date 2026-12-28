@@ -10,6 +10,8 @@ create table if not exists public.gigmate_event_catalogue (
   dedupe_key text not null,
   title text not null,
   artist text,
+  organizer_name text,
+  organizer_url text,
   genre text,
   categories text[] not null default '{}'::text[],
   venue text,
@@ -51,6 +53,8 @@ create index if not exists gigmate_event_catalogue_venue_trgm_idx
   on public.gigmate_event_catalogue using gin (lower(venue) extensions.gin_trgm_ops);
 create index if not exists gigmate_event_catalogue_city_trgm_idx
   on public.gigmate_event_catalogue using gin (lower(city) extensions.gin_trgm_ops);
+create index if not exists gigmate_event_catalogue_organizer_trgm_idx
+  on public.gigmate_event_catalogue using gin (lower(organizer_name) extensions.gin_trgm_ops);
 
 create or replace function public.gigmate_refresh_event_search_vector()
 returns trigger
@@ -62,7 +66,7 @@ begin
     setweight(to_tsvector('simple'::regconfig, coalesce(new.title,'')), 'A') ||
     setweight(to_tsvector('simple'::regconfig, coalesce(new.artist,'')), 'A') ||
     setweight(to_tsvector('simple'::regconfig, coalesce(new.venue,'')), 'B') ||
-    setweight(to_tsvector('simple'::regconfig, concat_ws(' ', new.city, new.region, new.country, new.genre, array_to_string(new.categories,' '), new.description)), 'C');
+    setweight(to_tsvector('simple'::regconfig, concat_ws(' ', new.organizer_name, new.city, new.region, new.country, new.genre, array_to_string(new.categories,' '), new.description)), 'C');
   new.updated_at := now();
   return new;
 end;
@@ -70,7 +74,7 @@ $trigger$;
 
 drop trigger if exists gigmate_event_catalogue_search_vector on public.gigmate_event_catalogue;
 create trigger gigmate_event_catalogue_search_vector
-before insert or update of title, artist, genre, categories, venue, city, region, country, description
+before insert or update of title, artist, genre, categories, venue, organizer_name, city, region, country, description
 on public.gigmate_event_catalogue
 for each row execute function public.gigmate_refresh_event_search_vector();
 
@@ -130,6 +134,7 @@ with matched as (
       or e.search_vector @@ websearch_to_tsquery('simple'::regconfig, btrim(p_query))
       or lower(e.title) like '%' || lower(btrim(p_query)) || '%'
       or lower(coalesce(e.artist,'')) like '%' || lower(btrim(p_query)) || '%'
+      or lower(coalesce(e.organizer_name,'')) like '%' || lower(btrim(p_query)) || '%'
       or lower(coalesce(e.venue,'')) like '%' || lower(btrim(p_query)) || '%'
     )
     and (
@@ -197,6 +202,7 @@ select jsonb_build_object(
       'source', provider,
       'title', title,
       'artist', artist,
+      'organizer', organizer_name,
       'genre', genre,
       'venue', venue,
       'city', city,
