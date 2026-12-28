@@ -381,6 +381,28 @@
     });
   }
 
+  function appendExternalSpecialDirectories(root) {
+    const wrap = document.createElement("div");
+    wrap.className = "nearby-special-directory-links";
+    const heading = document.createElement("p");
+    heading.textContent = "Browse more live food & drink specials:";
+    wrap.append(heading);
+    [
+      { label: "I'm Keen", url: "https://imkeen.com.au/" },
+      { label: "Eat Drink Cheap", url: "https://www.eatdrinkcheap.com.au/" },
+      { label: "The Happiest Hour", url: "https://thehappiesthour.com/" }
+    ].forEach(item => {
+      const link = document.createElement("a");
+      link.className = "text-link";
+      link.href = item.url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = item.label + " ↗";
+      wrap.append(link);
+    });
+    root.append(wrap);
+  }
+
   async function findNearbyVenueSpecials() {
     const root = $("venue-specials");
     const message = $("venue-specials-message");
@@ -394,8 +416,8 @@
     message.textContent = "Finding published food and drink specials near you…";
     root.innerHTML = "";
     navigator.geolocation.getCurrentPosition(async position => {
+      const { latitude, longitude } = position.coords;
       try {
-        const { latitude, longitude } = position.coords;
         const { data, error } = await supabase.functions.invoke("search-nearby-specials", {
           body: { latitude, longitude, radiusMeters }
         });
@@ -415,6 +437,7 @@
           nearbySearch.rel = "noopener noreferrer";
           nearbySearch.textContent = "Search current local food & drink offers ↗";
           root.append(nearbySearch);
+          appendExternalSpecialDirectories(root);
           return;
         }
 
@@ -452,9 +475,15 @@
             '</div>';
           root.append(card);
         });
+        const directoryHeading = document.createElement("p");
+        directoryHeading.className = "special-source-note";
+        directoryHeading.textContent = "For more current offers, check these Australian specials directories:";
+        root.append(directoryHeading);
+        appendExternalSpecialDirectories(root);
       } catch (err) {
-        message.textContent = "Nearby specials search failed: " + (err?.message || "The open map service is temporarily unavailable.");
-        root.innerHTML = '<p class="muted">Please try again in a little while.</p>';
+        message.textContent = "The live map offers service is temporarily unavailable: " + (err?.message || "Please use one of the specials directories below.");
+        root.innerHTML = '<p class="muted">Gigmate could not retrieve mapped offers this time. Try the current external listings below.</p>';
+        appendExternalSpecialDirectories(root);
       } finally {
         button.disabled = false;
       }
