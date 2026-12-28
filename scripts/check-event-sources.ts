@@ -269,3 +269,29 @@ for (const [label, endpoint] of [
     console.log(label + ": ERROR " + String(error));
   }
 }
+
+console.log("\n=== Headliner 60-day music catalogue test ===");
+const headlinerEnd = new Date(Date.now() + 59 * 86400000).toISOString().slice(0, 10);
+for (const city of ["brisbane", "melbourne", "sydney", "perth", "auckland"]) {
+  const url = new URL("https://headliner.guide/api/feeds/v1/headliner-" + city + "/events.json");
+  url.searchParams.set("from", today);
+  url.searchParams.set("to", headlinerEnd);
+  url.searchParams.set("type", "Music");
+  url.searchParams.set("limit", "200");
+  try {
+    const response = await fetch(url, {
+      headers: { "Accept": "application/json", "User-Agent": "Gigmate/1.0" },
+      signal: AbortSignal.timeout(15000)
+    });
+    const payload = await response.json();
+    const events = Array.isArray(payload?.events) ? payload.events : getRows(payload);
+    console.log("Headliner " + city + " 60-day feed: HTTP " + response.status +
+      "; total=" + String(payload?.total ?? "unknown") + "; events=" + events.length +
+      "; filters=" + JSON.stringify(payload?.filters || {}) +
+      "; samples=" + events.slice(0, 6).map((row: any) =>
+        String(row.title || row.headline || "Untitled") + " (" + String(row.starts_on || row.start || "") + ")"
+      ).join(" | "));
+  } catch (error) {
+    console.log("Headliner " + city + " 60-day feed ERROR: " + String(error));
+  }
+}
