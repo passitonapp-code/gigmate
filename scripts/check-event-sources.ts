@@ -50,6 +50,12 @@ function isLikelyPerformance(item: any): boolean {
   return /\b(concert|gig|live music|live performance|band|festival|dj set|tour|tribute|singer|songwriter|orchestra|symphony|opera|jazz|rock|metal|punk|hip.?hop|rap|blues|classical|electronic|techno|house|drum.?and.?bass|country|folk|reggae|choir|ensemble|musician|vocalist)\b/i.test(value);
 }
 
+const malroUrl = new URL("https://malro.org/sql/query");
+malroUrl.searchParams.set("format", "json");
+malroUrl.searchParams.set("query", "SELECT events.id,events.status,events.city,events.country FROM events WHERE events.status='published' LIMIT 5");
+const malroRows = await probe("MALRO documented SQL API", malroUrl);
+console.log("MALRO sample rows: " + malroRows.length);
+
 const councilBase = "https://data.brisbane.qld.gov.au/api/explore/v2.1/catalog/datasets/music-events/records";
 const councilRows: any[] = [];
 let pages = 0;
@@ -86,7 +92,7 @@ console.log("One Ticket samples: " + oneTicketMusic.slice(0, 8).map(row =>
   String(row.title || row.name || "Untitled") + " (" + dateOf(row) + ")"
 ).join(" | "));
 
-console.log("Commusic is currently paused in Gigmate because its public endpoint returned an anti-bot 429 challenge to server requests.");
+console.log("Commusic server-side requests can return an anti-bot challenge; Gigmate now queries its documented CORS-enabled API directly from the visitor browser.");
 const supabaseUrl = "https://zwkwvvgjuqqtsvztsthm.supabase.co";
 const publicKey = "sb_publishable_ig9puyn6qRlZHpLdP5nn9Q_MNxp0wed";
 try {
