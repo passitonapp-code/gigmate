@@ -196,6 +196,7 @@
     $("dm-form").addEventListener("submit", sendPrivateMessage);
     $("event-form").addEventListener("submit", saveEvent);
     $("invite-password-form").addEventListener("submit", (e) => { e.preventDefault(); redeemInviteFromUrl(); });
+    $("specials-search-form").addEventListener("submit", searchVenueSpecialsFromInput);
     $("use-my-location").addEventListener("click", findNearbyVenueSpecials);
     $("cancel-edit-btn").addEventListener("click", resetEventForm);
   }
@@ -403,105 +404,71 @@
     root.append(wrap);
   }
 
-  async function findNearbyVenueSpecials() {
+  function renderVenueSpecialSearch(locationText) {
     const root = $("venue-specials");
     const message = $("venue-specials-message");
-    if (!navigator.geolocation) {
-      message.textContent = "This browser does not provide location access. Use a browser with geolocation enabled.";
+    const place = String(locationText || "").trim();
+    if (!place) {
+      message.textContent = "Enter a city or suburb, or use your location to find local offer searches.";
+      root.innerHTML = "";
       return;
     }
-    const radiusMeters = Number($("venue-radius").value || 3000);
-    const button = $("use-my-location");
-    button.disabled = true;
-    message.textContent = "Finding published food and drink specials near you…";
+    const query = terms => "https://www.google.com/search?q=" + encodeURIComponent(terms + " " + place);
+    const maps = "https://www.google.com/maps/search/?api=1&query=" +
+      encodeURIComponent("happy hour food specials drink specials " + place);
+    const cards = [
+      { title: "Food & drink near you", kicker: "MAP SEARCH", description: "Open a live map search for nearby pubs, bars, cafes and restaurants advertising specials.", url: maps, action: "Open map search ↗", tone: "map" },
+      { title: "Happy hours", kicker: "DRINK SPECIALS", description: "Search current happy-hour times, discounted drinks and venue promotions.", url: query("happy hour drink specials"), action: "Find happy hours ↗", tone: "drinks" },
+      { title: "Food specials", kicker: "MEAL DEALS", description: "Find advertised lunch deals, dinner specials, cheap eats and weekly menus.", url: query("food lunch dinner restaurant specials"), action: "Find food deals ↗", tone: "food" },
+      { title: "I'm Keen", kicker: "AUSTRALIAN OFFERS", description: "Search the Australian local dining and hospitality offers directory.", url: query("site:imkeen.com.au food drink specials"), action: "Search I'm Keen ↗", tone: "directory" },
+      { title: "Eat Drink Cheap", kicker: "AUSTRALIAN OFFERS", description: "Find local cheap eats and advertised restaurant deals.", url: query("site:eatdrinkcheap.com.au specials"), action: "Search Eat Drink Cheap ↗", tone: "directory" },
+      { title: "The Happiest Hour", kicker: "HAPPY HOUR DIRECTORY", description: "Look up bars and happy-hour offers in the selected area.", url: query("site:thehappiesthour.com happy hour"), action: "Search happy hours ↗", tone: "directory" }
+    ];
     root.innerHTML = "";
-    navigator.geolocation.getCurrentPosition(async position => {
-      const { latitude, longitude } = position.coords;
-      try {
-        const { data, error } = await supabase.functions.invoke("search-nearby-specials", {
-          body: { latitude, longitude, radiusMeters }
-        });
-        if (error) throw new Error(await invokeErrorMessage(error));
-        if (data?.error) throw new Error(String(data.error));
-        const venues = data?.venues || [];
-        message.textContent = venues.length
-          ? venues.length + " venue" + (venues.length === 1 ? "" : "s") +
-            " with a mapped food or drink special found within " + (radiusMeters / 1000) + " km."
-          : "No food or drink specials with published schedules were found in this radius. Try a larger radius or check the live local search below.";
+    cards.forEach(item => {
+      const card = document.createElement("article");
+      card.className = "venue-special-card specials-search-card specials-" + item.tone;
+      card.innerHTML = '<div class="special-card-top"><span class="special-kicker">' + escapeHtml(item.kicker) + '</span><span class="special-arrow">↗</span></div><h4>' +
+        escapeHtml(item.title) + '</h4><p class="special-search-description">' + escapeHtml(item.description) +
+        '</p><a class="button button-quiet small" href="' + escapeHtml(item.url) +
+        '" target="_blank" rel="noopener noreferrer">' + escapeHtml(item.action) + '</a>';
+      root.append(card);
+    });
+    message.textContent = "Search links for " + place + ". These open current venue and directory results; Gigmate does not invent offers or claim a promotion is still active.";
+  }
 
-        if (!venues.length) {
-          const nearbySearch = document.createElement("a");
-          nearbySearch.className = "nearby-maps-search";
-          nearbySearch.href = "https://www.google.com/maps/search/?api=1&query=" +
-            encodeURIComponent("food specials happy hour drink specials near " + latitude + "," + longitude);
-          nearbySearch.target = "_blank";
-          nearbySearch.rel = "noopener noreferrer";
-          nearbySearch.textContent = "Search current local food & drink offers ↗";
-          root.append(nearbySearch);
-          appendExternalSpecialDirectories(root);
-          return;
-        }
+  function searchVenueSpecialsFromInput(event) {
+    if (event) event.preventDefault();
+    renderVenueSpecialSearch($("specials-location").value.trim());
+  }
 
-        venues.forEach(venue => {
-          const card = document.createElement("article");
-          card.className = "venue-special-card";
-          const deals = Array.isArray(venue.deals) ? venue.deals : [];
-          const dealHtml = deals.map(deal =>
-            '<div class="special-deal">' +
-              '<strong class="special-offer">' + escapeHtml(deal.label || "Venue special") + '</strong>' +
-              (deal.details ? '<p class="event-detail">' + escapeHtml(deal.details) + '</p>' : '') +
-              (deal.schedule
-                ? '<p class="special-schedule"><span>WHEN</span> ' + escapeHtml(deal.schedule) + '</p>'
-                : '<p class="special-schedule"><span>WHEN</span> Schedule not recorded</p>') +
-            '</div>'
-          ).join("");
-          const address = venue.address || (venue.distanceKm + " km away");
-          const website = safeUrl(venue.website);
-          const menuUrl = safeUrl(venue.menuUrl);
-          const mapUrl = safeUrl(venue.mapUrl);
-          const searchUrl = safeUrl(venue.searchUrl);
-          card.innerHTML =
-            '<div class="special-kicker">PUBLISHED VENUE SPECIAL</div>' +
-            '<h4>' + escapeHtml(venue.name) + '</h4>' +
-            '<strong>' + escapeHtml(venue.category) + '</strong>' +
-            dealHtml +
-            '<p class="event-detail">' + escapeHtml(address) + ' · ' +
-              escapeHtml(venue.distanceKm) + ' km away</p>' +
-            '<p class="special-source-note">Offer details are limited to what the venue has published in OpenStreetMap. Exact menu items or prices may not be recorded.</p>' +
-            '<div class="community-event-footer">' +
-              (mapUrl ? '<a class="text-link" href="' + escapeHtml(mapUrl) + '" target="_blank" rel="noopener noreferrer">View place ↗</a>' : '') +
-              (menuUrl ? '<a class="text-link" href="' + escapeHtml(menuUrl) + '" target="_blank" rel="noopener noreferrer">Published menu ↗</a>' : '') +
-              (website ? '<a class="text-link" href="' + escapeHtml(website) + '" target="_blank" rel="noopener noreferrer">Venue website ↗</a>' : '') +
-              (searchUrl ? '<a class="text-link" href="' + escapeHtml(searchUrl) + '" target="_blank" rel="noopener noreferrer">Check current menu ↗</a>' : '') +
-            '</div>';
-          root.append(card);
-        });
-        const directoryHeading = document.createElement("p");
-        directoryHeading.className = "special-source-note";
-        directoryHeading.textContent = "For more current offers, check these Australian specials directories:";
-        root.append(directoryHeading);
-        appendExternalSpecialDirectories(root);
-      } catch (err) {
-        message.textContent = "The live map offers service is temporarily unavailable: " + (err?.message || "Please use one of the specials directories below.");
-        root.innerHTML = '<p class="muted">Gigmate could not retrieve mapped offers this time. The map provider may be rate-limiting requests. Use the local live search and directory links below.</p>';
-        const nearbySearch = document.createElement("a");
-        nearbySearch.className = "nearby-maps-search";
-        nearbySearch.href = "https://www.google.com/maps/search/?api=1&query=" +
-          encodeURIComponent("food specials happy hour drink specials near " + latitude + "," + longitude);
-        nearbySearch.target = "_blank";
-        nearbySearch.rel = "noopener noreferrer";
-        nearbySearch.textContent = "Search current local food & drink offers ↗";
-        root.append(nearbySearch);
-        appendExternalSpecialDirectories(root);
-      } finally {
-        button.disabled = false;
-      }
+  function findNearbyVenueSpecials() {
+    const input = $("specials-location");
+    const root = $("venue-specials");
+    const message = $("venue-specials-message");
+    const button = $("use-my-location");
+    if (input.value.trim()) {
+      renderVenueSpecialSearch(input.value.trim());
+      return;
+    }
+    if (!navigator.geolocation) {
+      message.textContent = "Location is unavailable in this browser. Enter a suburb or city instead.";
+      return;
+    }
+    button.disabled = true;
+    message.textContent = "Getting your location…";
+    root.innerHTML = "";
+    navigator.geolocation.getCurrentPosition(position => {
+      const place = position.coords.latitude.toFixed(4) + ", " + position.coords.longitude.toFixed(4);
+      input.value = place;
+      renderVenueSpecialSearch(place);
+      button.disabled = false;
     }, error => {
       button.disabled = false;
-      const explanation = error.code === 1 ? "Location permission was denied. Allow location access in your browser to use this feature." :
-        (error.code === 2 ? "Your current location could not be determined." : "The location request timed out.");
-      message.textContent = explanation;
-    }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 });
+      message.textContent = error.code === 1
+        ? "Location permission was denied. Enter a suburb or city to search instead."
+        : "Your location could not be determined. Enter a suburb or city to search instead.";
+    }, { enableHighAccuracy: false, timeout: 12000, maximumAge: 300000 });
   }
 
   async function loadAdvertiserInbox() {
