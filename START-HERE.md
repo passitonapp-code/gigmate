@@ -262,7 +262,7 @@ This project is a working foundation, but complete these checks first:
 
 ## Enable major-band and international tour searches
 
-Gigmate includes a Ticketmaster Discovery API integration for artist, band, city and date searches. Ticketmaster provides public developer access with a published default daily quota; a developer API key is required. This does not add a separate monthly API subscription in Ticketmaster's published developer documentation, but access remains subject to Ticketmaster's API terms and usage limits.
+Gigmate includes a Ticketmaster Discovery API integration for artist, band, city and date searches. Ticketmaster documents public developer access with a default quota of 5,000 requests per day; a developer API key is required. Its developer pages do not publish a monthly API subscription price, but confirm the current terms and any commercial requirements before relying on the service.
 
 1. Create a developer account at https://developer.ticketmaster.com/.
 2. In the developer portal, open your default application and copy its **Consumer Key** (this is the API key).
@@ -273,3 +273,6 @@ Gigmate includes a Ticketmaster Discovery API integration for artist, band, city
 Supabase makes a newly saved secret available to deployed Edge Functions without redeploying. After saving it, return to Gigmate and search an artist such as Metallica, Coldplay or Foo Fighters, set a city (or Anywhere), and choose the date range.
 
 The integration searches Ticketmaster for music listings and merges those results with Gigmate's other sources. Coverage depends on the markets and events in Ticketmaster's catalogue; it does not guarantee every tour date or every venue.
+
+
+**Important before monetising:** Ticketmaster's general API terms restrict deriving revenue from the API or its content except where separately permitted. Do not add paid placements, sponsorships or ad monetisation linked to Ticketmaster-sourced content until the relevant permission or commercial/affiliate arrangement is confirmed. The terms also require visitor-data and advertising disclosures in the privacy policy or page footer.
