@@ -297,13 +297,13 @@ async function searchGlobalCatalogue(
     async () => {
     const usage = await ticketsUsage(apiKey);
     const remaining = Number(usage?.eventsRemainingToday);
-    if (Number.isFinite(remaining) && remaining <= 0) {
+    if (Number.isFinite(remaining) && remaining < 100) {
       const dailyLimit = Number(usage?.eventsPerDay) || 2500;
-      throw new Error("TICKETS_DAILY_LIMIT: Today's free Tickets.dev catalogue allowance of " +
-        dailyLimit.toLocaleString() + " event reads has been used. The allowance resets at 00:00 UTC. " +
-        "Gigmate can still serve searches already stored in its shared cache.");
+      throw new Error("TICKETS_DAILY_LIMIT: Only " + remaining.toLocaleString() +
+        " catalogue event reads remain today, fewer than one complete page. The free daily allowance is " +
+        dailyLimit.toLocaleString() + " and resets at 00:00 UTC. Cached searches can still be served.");
     }
-    const pageSize = Number.isFinite(remaining) ? Math.max(1, Math.min(100, remaining)) : 100;
+    const pageSize = 100;
     const url = new URL("https://api.tickets.dev/v1/events");
     if (query) url.searchParams.set("query", query);
     url.searchParams.set("from", startDate);
