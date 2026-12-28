@@ -139,12 +139,12 @@ function normaliseVenue(element: any, userLat: number, userLon: number): OSMVenu
 }
 
 async function searchOpenStreetMap(latitude: number, longitude: number, radiusMeters: number): Promise<OSMVenue[]> {
-  if (Date.now() < overpassRateLimitedUntil) {
-    throw new Error(overpassRateLimitMessage || "The OpenStreetMap offers service is temporarily rate-limited.");
-  }
   const cacheKey = [latitude.toFixed(3), longitude.toFixed(3), radiusMeters].join("|");
   const existing = cache.get(cacheKey);
   if (existing && existing.expiresAt > Date.now()) return existing.data;
+  if (Date.now() < overpassRateLimitedUntil) {
+    throw new Error(overpassRateLimitMessage || "The OpenStreetMap offers service is temporarily rate-limited.");
+  }
 
   const query = `[out:json][timeout:25];
 (
@@ -184,7 +184,7 @@ out center tags;`;
         if (response.status === 429) {
           const retryHeader = response.headers.get("Retry-After") || "";
           const retryDate = Date.parse(retryHeader);
-          let delayMs = /^\\d+$/.test(retryHeader)
+          let delayMs = /^\d+$/.test(retryHeader)
             ? Number(retryHeader) * 1000
             : (Number.isFinite(retryDate) ? retryDate - Date.now() : 300000);
           delayMs = Math.min(3600000, Math.max(60000, delayMs));
