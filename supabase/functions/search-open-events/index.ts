@@ -295,9 +295,9 @@ function normaliseCommusic(item: any): GigmateEvent | null {
     artist: listText(artists) || undefined,
     genre: listText(item.genres || item.genre || item.tags) || undefined,
     venue: venue.name || item.venue_name || (typeof item.venue === "string" ? item.venue : undefined),
-    city: item.city || venue.city || undefined,
+    city: item.city || item.city_name || venue.city || item.place?.city || undefined,
     region: item.region || item.state || undefined,
-    country: item.country || venue.country || undefined,
+    country: item.country || item.country_name || venue.country || item.place?.country || undefined,
     date,
     time: String(rawDate).includes("T") ? String(rawDate).slice(11, 16) : (item.time || undefined),
     price: item.price_text || item.price || undefined,
@@ -511,6 +511,7 @@ Deno.serve(async (request: Request) => {
     return json({
       events: sorted,
       errors,
+      providerDiagnostics,
       sources: [
         { id: "stung", name: "StungEvents", attribution: "Event data courtesy of StungEvents", url: "https://stungevents.com/" },
         { id: "commusic", name: "Commusic Center", attribution: "Music event data courtesy of Commusic Center", url: "https://commusicenter.com/data" },
