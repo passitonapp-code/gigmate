@@ -81,15 +81,47 @@ function eventMatchesGenre(event: GigmateEvent, genre: string): boolean {
   const haystack = normalText([event.genre, event.title, event.artist, event.description].join(" ")).replace(/[^a-z0-9]/g, "");
   return genreAliases(genre).some(term => haystack.includes(term.replace(/[^a-z0-9]/g, "")));
 }
+const COUNTRY_CODES: Record<string, string> = {
+  australia: "AU", au: "AU", "new zealand": "NZ", nz: "NZ",
+  singapore: "SG", sg: "SG", japan: "JP", jp: "JP",
+  "south korea": "KR", korea: "KR", kr: "KR",
+  germany: "DE", de: "DE", france: "FR", fr: "FR",
+  "united kingdom": "GB", "great britain": "GB", uk: "GB", gb: "GB",
+  netherlands: "NL", holland: "NL", nl: "NL", ireland: "IE", ie: "IE",
+  usa: "US", us: "US", "united states": "US", "united states of america": "US",
+  canada: "CA", ca: "CA", brazil: "BR", br: "BR",
+  "south africa": "ZA", za: "ZA", italy: "IT", it: "IT",
+  spain: "ES", es: "ES", portugal: "PT", pt: "PT",
+  sweden: "SE", se: "SE", norway: "NO", no: "NO",
+  denmark: "DK", dk: "DK", finland: "FI", fi: "FI",
+  switzerland: "CH", ch: "CH", austria: "AT", at: "AT"
+};
+function countryCodeFor(value: string): string {
+  const key = normalText(value).trim().toLowerCase();
+  if (/^[a-z]{2}$/.test(key)) return key.toUpperCase();
+  return COUNTRY_CODES[key] || "";
+}
 function eventMatchesLocation(event: GigmateEvent, location: string): boolean {
   const value = normalText(location).trim();
   if (!value || value === "anywhere") return true;
   const terms = value.split(/[,\s]+/).filter(Boolean);
   const haystack = normalText([event.venue, event.city, event.region, event.country, event.description].join(" "));
   const countryAliases: Record<string, string[]> = {
-    uk: ["uk", "united kingdom", "great britain"], gb: ["gb", "united kingdom", "great britain"],
+    uk: ["uk", "gb", "united kingdom", "great britain"], gb: ["gb", "uk", "united kingdom", "great britain"],
+    "united kingdom": ["united kingdom", "great britain", "uk", "gb"],
     usa: ["usa", "us", "united states", "united states of america"], us: ["usa", "us", "united states", "united states of america"],
-    au: ["au", "australia"], nz: ["nz", "new zealand"], uae: ["uae", "united arab emirates"]
+    "united states": ["united states", "united states of america", "usa", "us"],
+    australia: ["australia", "au"], au: ["au", "australia"],
+    "new zealand": ["new zealand", "nz"], nz: ["nz", "new zealand"],
+    germany: ["germany", "de"], de: ["de", "germany"],
+    france: ["france", "fr"], fr: ["fr", "france"],
+    canada: ["canada", "ca"], ca: ["ca", "canada"],
+    japan: ["japan", "jp"], jp: ["jp", "japan"],
+    singapore: ["singapore", "sg"], sg: ["sg", "singapore"],
+    "south africa": ["south africa", "za"], za: ["za", "south africa"],
+    brazil: ["brazil", "br"], br: ["br", "brazil"],
+    netherlands: ["netherlands", "nl"], nl: ["nl", "netherlands"],
+    uae: ["uae", "united arab emirates"], ae: ["ae", "united arab emirates"]
   };
   return terms.every(term => (countryAliases[term] || [term]).some(alias => haystack.includes(alias)));
 }
@@ -222,11 +254,14 @@ async function searchStung(query: string, location: string, genre: string, start
     url.searchParams.set("limit", "100");
     url.searchParams.set("offset", "0");
     if (location && normalText(location) !== "anywhere") {
-      const city = location.split(",")[0].trim();
-      url.searchParams.set("city", city);
       const parts = location.split(",").map((v: string) => v.trim());
-      const country = parts.length > 1 ? parts[parts.length - 1] : "";
-      if (/^[A-Za-z]{2}$/.test(country)) url.searchParams.set("country", country.toUpperCase());
+      const city = parts[0];
+      const countryCode = parts.length === 1 ? countryCodeFor(city) : countryCodeFor(parts[parts.length - 1]);
+      if (countryCode && parts.length === 1) url.searchParams.set("country", countryCode);
+      else {
+        url.searchParams.set("city", city);
+        if (countryCode) url.searchParams.set("country", countryCode);
+      }
     }
   }
   const payload = await fetchJson(url);
@@ -263,7 +298,9 @@ async function searchCommusic(query: string, location: string, genre: string, st
   url.searchParams.set("limit", "50");
   url.searchParams.set("offset", "0");
   if (location && normalText(location) !== "anywhere") {
-    url.searchParams.set("city", location.split(",")[0].trim());
+    const parts = location.split(",").map((v: string) => v.trim());
+    const first = parts[0];
+    if (!countryCodeFor(first)) url.searchParams.set("city", first);
   }
   const payload = await fetchJson(url);
   return extractEvents(payload).map(normaliseCommusic).filter((event: GigmateEvent | null): event is GigmateEvent => !!event &&
@@ -312,8 +349,8 @@ async function searchClassicalMap(genre: string, location: string, startDate: st
   if (location && normalText(location) !== "anywhere") {
     const parts = location.split(",").map((v: string) => v.trim());
     const cityName = parts[0];
-    if (/^[A-Za-z]{2}$/.test(cityName)) countryCode = cityName.toUpperCase();
-    else {
+    countryCode = countryCodeFor(cityName);
+    if (!countryCode) {
       const cityUrl = new URL("https://classicalconcertmap.com/data/cities.json");
       const cityPayload = await fetchJson(cityUrl, 15000, 86400000);
       const cities = Array.isArray(cityPayload) ? cityPayload : (cityPayload?.cities || cityPayload?.data || []);
@@ -322,12 +359,13 @@ async function searchClassicalMap(genre: string, location: string, startDate: st
       if (matched) {
         cityId = String(matched.id);
         if (matched.country_code) countryCode = String(matched.country_code);
-      } else if (parts.length > 1 && /^[A-Za-z]{2}$/.test(parts[1])) {
-        countryCode = parts[1].toUpperCase();
+      } else if (parts.length > 1 && countryCodeFor(parts[1])) {
+        countryCode = countryCodeFor(parts[1]);
       } else {
         return [];
       }
     }
+    if (!countryCode && parts.length > 1) countryCode = countryCodeFor(parts[1]);
   }
   const genres = classicalGenreFilters(genre);
   const results: GigmateEvent[] = [];
