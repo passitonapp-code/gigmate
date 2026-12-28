@@ -87,7 +87,6 @@ with matched as (
             end || '%'
       )
     )
-    )
 ),
 ranked as (
   select m.*,
