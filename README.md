@@ -47,7 +47,7 @@ Tickets.dev documents event catalogue searches as free and never charged as paid
 
 ## Shared caching and costs
 
-The Edge Function queries a global search phrase such as an artist name or city and stores individual date/page results in gigmate_public_feed_cache for 12 hours. All visitors reuse those shared results.
+The Edge Function queries a global search phrase such as an artist name or city and stores rolling-year query pages in gigmate_public_feed_cache for 12 hours. Date filters are applied locally, so visitors choosing different dates reuse the same shared raw page.
 
 A normal browse loads one page of up to 100 events. A genre search scans up to 20 pages (2,000 events) for the selected date range and city before applying the genre matcher, so it does not decide that a city has no Rock events just because page 1 did not contain them. Results are still limited to events that Tickets.dev actually indexes.
 
