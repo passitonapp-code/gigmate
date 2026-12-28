@@ -80,50 +80,64 @@ function matchesLocation(event: GigmateEvent, requested: string): boolean {
   );
 }
 
+const classicRockActs = [
+  "ac dc", "aerosmith", "alice cooper", "bad company", "billy joel", "blue oyster cult",
+  "bob seger", "boston", "bruce springsteen", "cheap trick", "chicago", "creedence clearwater revival",
+  "david bowie", "deep purple", "def leppard", "dire straits", "doobie brothers", "eagles",
+  "electric light orchestra", "elo", "fleetwood mac", "foreigner", "genesis", "george thorogood",
+  "golden earring", "guns n roses", "heart", "inxs", "journey", "kansas", "kiss",
+  "led zeppelin", "lynyrd skynyrd", "meat loaf", "motley crue", "neil young", "pink floyd",
+  "queen", "reo speedwagon", "rolling stones", "rush", "santana", "scorpions",
+  "steely dan", "steve miller band", "status quo", "styx", "supertramp", "the cars",
+  "the kinks", "the police", "the who", "tom petty", "toto", "van halen", "zz top"
+];
+const rockActs = [
+  ...classicRockActs, "arctic monkeys", "alice in chains", "blink 182", "blur",
+  " foo fighters", "green day", "kings of leon", "linkin park", "muse", "nirvana",
+  "oasis", "pearl jam", "radiohead", "red hot chili peppers", "soundgarden",
+  "smashing pumpkins", "the killers", "the strokes", "the white stripes", "weezer"
+];
+
 function matchesGenre(event: GigmateEvent, requested: string): boolean {
   const genre = normalText(requested).trim();
   if (!genre) return true;
   const key = genre.replace(/[^a-z0-9]/g, "");
+  const haystack = " " + normalText([event.genre, event.title, event.artist, event.description].join(" ")) + " ";
   const aliases: Record<string, string[]> = {
     rock: ["rock", "rock and roll", "rock n roll", "classic rock", "hard rock", "soft rock", "alternative rock", "alt rock", "indie rock", "punk rock", "progressive rock", "post rock", "garage rock", "blues rock", "southern rock", "rockabilly", "grunge", "post grunge"],
+    classicrock: ["classic rock", "rock and roll", "rock n roll"],
     metal: ["metal", "heavy metal", "metalcore", "death metal", "black metal", "thrash metal", "power metal", "doom metal", "progressive metal", "nu metal", "deathcore"],
     punk: ["punk", "punk rock", "post punk", "pop punk", "hardcore punk", "ska punk", "street punk"],
     hardcore: ["hardcore", "hardcore punk", "metalcore", "post hardcore"],
-    emo: ["emo", "emotional hardcore", "screamo", "post hardcore"],
-    electronic: ["electronic", "techno", "house", "trance", "drum and bass", "dnb", "edm", "electro", "breakbeat", "garage", "ambient", "electronica"],
-    edm: ["electronic", "techno", "house", "trance", "drum and bass", "dnb", "edm", "electro", "breakbeat"],
-    techno: ["techno", "minimal techno", "melodic techno", "acid techno", "hard techno"],
-    house: ["house", "deep house", "tech house", "progressive house", "disco house", "afro house"],
-    dnb: ["drum and bass", "drum n bass", "dnb", "jungle", "liquid funk"],
-    "drum bass": ["drum and bass", "drum n bass", "dnb", "jungle", "liquid funk"],
-    hiphop: ["hip hop", "hip-hop", "hiphop", "rap", "trap", "grime"],
-    rap: ["hip hop", "hip-hop", "rap", "trap", "grime"],
-    rb: ["r&b", "r and b", "r b", "rnb", "rhythm and blues", "soul"],
-    rnb: ["r&b", "r and b", "r b", "rnb", "rhythm and blues", "soul"],
+    indiealternative: ["indie", "indie rock", "indie pop", "alternative", "alternative rock", "alt rock"],
     indie: ["indie", "indie rock", "indie pop", "alternative"],
     alternative: ["alternative", "alternative rock", "alt rock", "indie"],
-    pop: ["pop", "pop music", "synth pop", "synthpop", "k pop", "j pop", "dance pop", "pop punk"],
-    country: ["country", "americana", "bluegrass", "alt country", "country rock", "folk country"],
-    folk: ["folk", "indie folk", "folk rock", "americana", "bluegrass", "singer songwriter"],
+    pop: ["pop music", "synth pop", "synthpop", "k pop", "j pop", "dance pop", "pop punk"],
+    electronicdance: ["electronic", "techno", "house", "trance", "drum and bass", "dnb", "edm", "electro", "breakbeat", "garage", "ambient", "electronica", "dance music"],
+    electronic: ["electronic", "techno", "house", "trance", "drum and bass", "dnb", "edm", "electro", "breakbeat", "ambient"],
+    edm: ["electronic", "techno", "house", "trance", "drum and bass", "dnb", "edm", "electro"],
+    hiphoprap: ["hip hop", "hip hop", "rap", "trap", "grime"],
+    hiphop: ["hip hop", "rap", "trap", "grime"],
+    rap: ["hip hop", "rap", "trap", "grime"],
+    rbsoul: ["r and b", "r b", "rnb", "rhythm and blues", "soul", "neo soul", "motown"],
+    rb: ["r and b", "r b", "rnb", "rhythm and blues", "soul"],
+    rnb: ["r and b", "r b", "rnb", "rhythm and blues", "soul"],
+    jazzblues: ["jazz", "bebop", "smooth jazz", "jazz fusion", "blues", "delta blues", "chicago blues"],
     jazz: ["jazz", "bebop", "smooth jazz", "jazz fusion", "big band", "swing"],
-    blues: ["blues", "blues rock", "delta blues", "chicago blues"],
-    soul: ["soul", "neo soul", "motown", "funk", "r&b", "rnb"],
-    funk: ["funk", "funk rock", "disco funk", "soul"],
+    blues: ["blues", "delta blues", "chicago blues"],
+    countryfolk: ["country", "americana", "bluegrass", "alt country", "folk", "indie folk", "folk rock", "singer songwriter"],
+    country: ["country", "americana", "bluegrass", "alt country"],
+    folk: ["folk", "indie folk", "folk rock", "americana", "bluegrass", "singer songwriter"],
+    reggaeska: ["reggae", "dancehall", "dub", "roots reggae", "ska", "ska punk", "2 tone"],
     reggae: ["reggae", "dancehall", "dub", "roots reggae"],
-    ska: ["ska", "ska punk", "2 tone"],
-    classical: ["classical", "orchestral", "opera", "chamber", "choral", "symphony"],
-    orchestra: ["orchestra", "orchestral", "symphony", "classical"],
-    orchestral: ["orchestral", "orchestra", "symphony", "classical"],
-    chamber: ["chamber", "classical"],
-    opera: ["opera", "classical"],
-    choral: ["choral", "choir", "classical"]
+    ska: ["ska", "ska punk", "2 tone"]
   };
-  const haystack = normalText([event.genre, event.title, event.artist, event.description].join(" "));
-  if (key === "rock" && /rock climbing|rock fishing|rock pool/.test(haystack)) return false;
-  if ((key === "electronic" || key === "edm" || key === "house") && /house party/.test(haystack) && !/house music/.test(haystack)) return false;
-  if (key === "pop" && /pop up/.test(haystack)) return false;
-  if (key === "metal" && /metal work|metal working|metal sculpture|metal fabrication/.test(haystack)) return false;
-  return (aliases[key] || [genre]).some(term => haystack.includes(normalText(term)));
+  if (key === "rock" && / rock climbing | rock fishing | rock pool /.test(haystack)) return false;
+  if (key === "classicrock" && classicRockActs.some(act => haystack.includes(" " + act + " "))) return true;
+  if (key === "rock" && rockActs.some(act => haystack.includes(" " + act.trim() + " "))) return true;
+  if (key === "metal" && / metal work | metal working | metal sculpture | metal fabrication /.test(haystack)) return false;
+  const terms = aliases[key] || [genre];
+  return terms.some(term => haystack.includes(" " + normalText(term) + " "));
 }
 
 function sharedCacheCredentials(): { url: string; key: string } | null {
@@ -337,38 +351,80 @@ Deno.serve(async (request: Request) => {
       });
     }
 
-    // Cache the artist/performer search globally first, so every city can
-    // reuse the same result. A city-qualified retry is only made if the global
-    // first page has no event in that city; that fallback is shared-cached too.
-    // With no artist query, search the city name (and optional genre) directly.
-    // Adding "concert" can make phrase matching return unrelated results such as
-    // "West Coast" for "Gold Coast", which the local filter then correctly drops.
-    // Search the artist first when supplied. Otherwise search the location
-    // itself and apply the chosen genre locally; phrase queries like
-    // "Gold Coast concert" can cause unrelated "West Coast" matches.
-    // A genre-only search uses the genre as the provider query.
+    // Search a city (or artist) across all catalogue pages before applying
+    // a genre filter. Tickets.dev has no formal genre field, so matching only
+    // page 1 silently discarded rock and other artists on later pages.
     const scopedLocation = location.toLowerCase() !== "anywhere" ? location : "";
-    const apiQuery = userQuery || genre || scopedLocation || "concert";
+    const apiQuery = userQuery || scopedLocation || "concert";
     const diagnostics: Record<string, unknown>[] = [];
     try {
-      const primaryDiagnostic: Record<string, unknown> = {};
-      const primaryPage = await searchGlobalCatalogue(apiQuery, startDate, endDate, requestedPage, apiKey, primaryDiagnostic);
-      let events = primaryPage.events.filter(event => matchesLocation(event, location) && matchesGenre(event, genre));
-      primaryDiagnostic.matchedCount = events.length;
-      diagnostics.push(primaryDiagnostic);
-      let pagination = primaryPage.pagination;
+      let pagination: Record<string, unknown>;
+      let events: GigmateEvent[] = [];
+      let catalogueTotal = 0;
+      let catalogueScanned = 0;
+      let scanTruncated = false;
 
-      if (!events.length && scopedLocation && (userQuery || genre)) {
-        const fallbackQuery = [userQuery || genre, userQuery && genre ? genre : "", scopedLocation].filter(Boolean).join(" ");
-        const fallbackDiagnostic: Record<string, unknown> = {};
-        const fallbackPage = await searchGlobalCatalogue(fallbackQuery, startDate, endDate, requestedPage, apiKey, fallbackDiagnostic);
-        const recovered = fallbackPage.events.filter(event => matchesLocation(event, location) && matchesGenre(event, genre));
-        fallbackDiagnostic.matchedCount = recovered.length;
-        fallbackDiagnostic.fallback = true;
-        diagnostics.push(fallbackDiagnostic);
-        if (recovered.length) {
-          events = recovered;
-          pagination = fallbackPage.pagination;
+      if (genre) {
+        const maxScanPages = 20;
+        const firstDiagnostic: Record<string, unknown> = {};
+        const firstPage = await searchGlobalCatalogue(apiQuery, startDate, endDate, 1, apiKey, firstDiagnostic);
+        catalogueTotal = Number(firstPage.pagination.total || 0);
+        const providerPages = Math.max(1, Number(firstPage.pagination.numberOfPages || 1));
+        const pagesToScan = Math.min(providerPages, maxScanPages);
+        const seen = new Set<string>();
+        for (let page = 1; page <= pagesToScan; page++) {
+          const result = page === 1
+            ? firstPage
+            : await searchGlobalCatalogue(apiQuery, startDate, endDate, page, apiKey, {});
+          for (const event of result.events) {
+            const key = event.id || [event.title, event.date, event.city].join("|");
+            if (seen.has(key)) continue;
+            seen.add(key);
+            catalogueScanned++;
+            if (matchesLocation(event, location) && matchesGenre(event, genre)) events.push(event);
+          }
+        }
+        scanTruncated = providerPages > pagesToScan;
+        events.sort((a,b) => a.date.localeCompare(b.date) || String(a.time || "").localeCompare(String(b.time || "")));
+        const matchedTotal = events.length;
+        const startIndex = (requestedPage - 1) * 100;
+        events = events.slice(startIndex, startIndex + 100);
+        pagination = {
+          mode: "genre-filtered",
+          page: requestedPage,
+          pageSize: 100,
+          total: matchedTotal,
+          numberOfPages: Math.max(1, Math.ceil(matchedTotal / 100)),
+          hasMore: startIndex + 100 < matchedTotal,
+          catalogueTotal,
+          catalogueScanned,
+          scanTruncated
+        };
+        firstDiagnostic.matchedCount = matchedTotal;
+        firstDiagnostic.genre = genre;
+        firstDiagnostic.catalogueScanned = catalogueScanned;
+        firstDiagnostic.scanTruncated = scanTruncated;
+        diagnostics.push(firstDiagnostic);
+      } else {
+        const primaryDiagnostic: Record<string, unknown> = {};
+        const primaryPage = await searchGlobalCatalogue(apiQuery, startDate, endDate, requestedPage, apiKey, primaryDiagnostic);
+        events = primaryPage.events.filter(event => matchesLocation(event, location));
+        primaryDiagnostic.matchedCount = events.length;
+        diagnostics.push(primaryDiagnostic);
+        pagination = primaryPage.pagination;
+
+        if (!events.length && userQuery && scopedLocation) {
+          const fallbackQuery = [userQuery, scopedLocation].join(" ");
+          const fallbackDiagnostic: Record<string, unknown> = {};
+          const fallbackPage = await searchGlobalCatalogue(fallbackQuery, startDate, endDate, requestedPage, apiKey, fallbackDiagnostic);
+          const recovered = fallbackPage.events.filter(event => matchesLocation(event, location));
+          fallbackDiagnostic.matchedCount = recovered.length;
+          fallbackDiagnostic.fallback = true;
+          diagnostics.push(fallbackDiagnostic);
+          if (recovered.length) {
+            events = recovered;
+            pagination = fallbackPage.pagination;
+          }
         }
       }
 
@@ -378,7 +434,7 @@ Deno.serve(async (request: Request) => {
         providerDiagnostics: diagnostics,
         pagination,
         setupRequired: [],
-        coverageNote: "One worldwide ticket-event catalogue. Use Load more to request subsequent pages. The catalogue supplies event names, dates, venues and performers but does not provide a structured genre or event-category field; genre matching is therefore best-effort against available text.",
+        coverageNote: "For genre searches Gigmate scans up to 20 cached 100-event catalogue pages for the selected dates and location before filtering. Tickets.dev does not provide a structured genre field, so Gigmate uses performer and event-name aliases, including known classic-rock acts.",
         source: { id: "ticketsdev", name: "Tickets.dev", url: "https://tickets.dev/events-api" }
       });
     } catch (error) {
