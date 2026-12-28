@@ -140,6 +140,53 @@ headlinerProbeReport.push({ label: "Melbourne Metallica exact-name matches", eve
 await Deno.writeTextFile("headliner-probe-summary.json", JSON.stringify(headlinerProbeReport, null, 2));
 console.log("Wrote headliner-probe-summary.json for inspection.");
 
+console.log("\\nSvents and StungEvents alternative-source probes");
+async function probeAlternativeUrl(label: string, url: string) {
+  try {
+    const response = await fetch(url, {
+      headers: { "Accept": "application/json, text/html;q=0.9", "User-Agent": "Gigmate-source-check/1.0" },
+      signal: AbortSignal.timeout(25000)
+    });
+    const body = await response.text();
+    let payload: any = null;
+    try { payload = JSON.parse(body); } catch (_) {}
+    const events = Array.isArray(payload) ? payload :
+      Array.isArray(payload?.events) ? payload.events :
+      Array.isArray(payload?.data?.events) ? payload.data.events : [];
+    const sample = events.slice(0, 12).map((e: any) => ({
+      title: e.title || e.name, artist: e.artist || e.performer || e.artists,
+      date: e.start_utc || e.start || e.date || e.event_date,
+      venue: e.venue_name || e.venue?.name || e.venue,
+      city: e.city || e.venue?.city, country: e.country || e.venue?.country,
+      url: e.ticket_url || e.url, category: e.category || e.genre
+    }));
+    const report = {
+      label, url, httpStatus: response.status, contentType: response.headers.get("content-type"),
+      json: !!payload, rootKeys: payload && typeof payload === "object" ? Object.keys(payload) : [],
+      eventCount: events.length, total: payload?.total ?? payload?.count ?? null,
+      sample,
+      htmlTitle: !payload ? (body.match(/<title[^>]*>(.*?)<\\/title>/is)?.[1] || "") : "",
+      bodyPreview: !payload ? body.replace(/<script[\\s\\S]*?<\\/script>/gi, "").replace(/<style[\\s\\S]*?<\\/style>/gi, "").replace(/<[^>]+>/g, " ").replace(/\\s+/g, " ").slice(0, 700) : ""
+    };
+    headlinerProbeReport.push(report);
+    console.log("Alternative feed probe: " + JSON.stringify(report).slice(0, 3500));
+  } catch (error) {
+    const report = { label, url, error: String(error).slice(0, 500) };
+    headlinerProbeReport.push(report);
+    console.log("Alternative feed probe: " + JSON.stringify(report));
+  }
+}
+const stungBase = "https://api.stungevents.com";
+await probeAlternativeUrl("StungEvents Melbourne concerts", stungBase + "/events?city=Melbourne&category=concerts&from=2026-12-29&to=2027-12-29&limit=50");
+await probeAlternativeUrl("StungEvents London concerts", stungBase + "/events?city=London&category=concerts&from=2026-12-29&to=2027-12-29&limit=50");
+await probeAlternativeUrl("StungEvents global Metallica search", stungBase + "/search?q=Metallica");
+await probeAlternativeUrl("Svents current Melbourne page", "https://svents.com/city/au/melbourne/concerts");
+await probeAlternativeUrl("Svents guessed JSON search", "https://svents.com/api/events?city=Melbourne&category=concerts&limit=20");
+await probeAlternativeUrl("Svents guessed artist search", "https://svents.com/api/search?q=Metallica");
+await Deno.writeTextFile("headliner-probe-summary.json", JSON.stringify(headlinerProbeReport, null, 2));
+console.log("Updated live event-source probe report.");
+
+
 console.log("Tickets.dev public sandbox integration test");
 const globalBrowseUrl = new URL("https://api.tickets.dev/v1/events");
 globalBrowseUrl.searchParams.set("from", "2027-04-18");
