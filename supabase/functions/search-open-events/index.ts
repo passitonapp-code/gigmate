@@ -404,6 +404,18 @@ async function searchMalro(query: string, location: string, startDate: string, e
   return matched;
 }
 
+function isLikelyMusicPerformance(event: GigmateEvent, query: string): boolean {
+  const text = normalText([
+    event.title, event.artist, event.genre, event.description, event.venue
+  ].join(" "));
+  // Do not mistake music classes, workshops or hobby activities for gigs.
+  if (/\b(workshop|masterclass|lesson|lessons|training|course|class|classes|storytime|story time|baby rhyme|babies|weaving|painting|paint and sip|craft|retreat|yoga|volunteer|walking tour|museum tour)\b/i.test(text)) {
+    return false;
+  }
+  const performanceTerms = /\b(music|concert|gig|band|festival|live|dj|tour|tribute|singer|songwriter|orchestra|symphony|opera|jazz|rock|metal|punk|hip.?hop|rap|blues|classical|pop|electronic|techno|house|drum.?and.?bass|country|folk|reggae|choir|ensemble|performance|musician|vocalist)\b/i;
+  return performanceTerms.test(text) || (!!query && eventMatchesQuery(event, query));
+}
+
 function normaliseOneTicket(item: any, requestedLocation: string): GigmateEvent | null {
   const rawDate = item.start || item.startAt || item.date || item.startsAt || "";
   const date = safeIsoDate(rawDate);
