@@ -393,8 +393,9 @@ async function searchMalro(query: string, location: string, startDate: string, e
   // MALRO documents the endpoint as /sql/query?format=json&query=<encoded SELECT>.
   // Keep the SQL in the query parameter; the API path itself is /sql/query.
   const url = new URL("https://malro.org/sql/query");
-  url.searchParams.set("format", "json");
-  url.searchParams.set("query", sql);
+  // MALRO expects an encoded SQLite statement. URLSearchParams uses "+" for
+  // spaces, which the SQLite endpoint rejects; keep spaces as "%20".
+  url.search = "format=json&query=" + encodeURIComponent(sql);
   const body = await fetchJson(url, 15000, 600000);
   const rows = extractEvents(body);
   const normalised = rows.map((row: any) => normaliseMalro(row, startDate, endDate))
