@@ -81,7 +81,7 @@
     if (!target || !target.classList.contains("app-view") || target.classList.contains("hidden")) return false;
     document.querySelectorAll(".app-view").forEach(view => view.classList.toggle("active", view.id === viewId));
     document.querySelectorAll(".home-only").forEach(view => view.classList.toggle("active", viewId === "home"));
-    document.querySelectorAll(".main-nav a").forEach(link => {
+    document.querySelectorAll(".main-nav a, .mobile-tabbar a").forEach(link => {
       if (link.getAttribute("href") === "#" + viewId) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
     });
