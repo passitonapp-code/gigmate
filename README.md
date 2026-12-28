@@ -29,7 +29,7 @@ A responsive music and live-event discovery app.
 - Create, edit and delete event listings.
 - Public, private and invite-only visibility.
 - Password-protected invite-only events; hosts see and share the password separately from the invitation link.
-- Food and drink discovery via local live Maps and specials-directory searches. Gigmate does not invent promotions or claim an offer is verified unless its source confirms it.
+- Food and drink specials imported from Happy Hour Almanac's official-source feed. Gigmate displays the venue, suburb, actual offer, price, schedule, source-check date and official source link inside the app.
 - Responsive desktop/mobile design and PWA app shell.
 
 ## Global event search setup
@@ -47,17 +47,19 @@ Tickets.dev documents event catalogue searches as free and never charged as paid
 
 ## Shared caching and costs
 
-The Edge Function queries a global search phrase such as an artist name, a city or concert for a worldwide search. It stores the result in gigmate_public_feed_cache for 12 hours. All visitors and filters reuse that cache.
+The Edge Function queries a global search phrase such as an artist name or city and stores individual date/page results in gigmate_public_feed_cache for 12 hours. All visitors reuse those shared results.
 
-A search for the same artist or city during the cache window does not request the provider again. Changing city, genre or date filters is performed locally against the returned catalogue results where possible.
+A normal browse loads one page of up to 100 events. A genre search scans up to 20 pages (2,000 events) for the selected date range and city before applying the genre matcher, so it does not decide that a city has no Rock events just because page 1 did not contain them. Results are still limited to events that Tickets.dev actually indexes.
 
-The event search does not call Ticketmaster directly, and does not require OpenWeb Ninja, Musick, Commusic, Headliner or a Melbourne-only API key. It uses one Tickets.dev key for the unified catalog. No ticket capture, live price lookup or paid endpoint is used.
+The event search does not call Ticketmaster directly, and does not require OpenWeb Ninja, Musick, Commusic, Headliner or a Melbourne-only API key. It uses one Tickets.dev key for the unified catalogue. No ticket capture, live price lookup or paid capture endpoint is used. The free account tested for Gigmate returned a daily catalogue read allowance of 2,500 event records; check `/v1/usage` for the account's current allowance and remaining records. The allowance resets at 00:00 UTC. Shared cache entries continue to work after the daily limit is reached.
 
 The cache table is private to Edge Functions: Row Level Security is enabled and direct access is revoked from browser roles.
 
 ## Food and drink specials
 
-The Community page uses a location input or browser geolocation to create live searches for happy hours, meal specials and local offers. It opens Maps and Australian directories in new tabs. The old Overpass map query is retired because it timed out and did not contain reliable current specials, menu prices or promotion schedules.
+The Community page calls the `search-nearby-specials` Supabase function, which reads Happy Hour Almanac's machine-readable venue/offer feed. Gigmate displays actual current official-source offers inside the page: venue name, suburb, address, deal, price, serving, schedule, conditions, source-check date and an official source link. It does not create Google/Maps search cards or invent a promotion.
+
+The current Australian city index includes Melbourne, Sydney, Brisbane, Perth, Adelaide and Gold Coast. Users can enter a supported metro city or a mapped suburb; for a suburb not mapped by the source, enter the nearest indexed city. Results are cached in Supabase for six hours and paginated.
 
 ## Member-created events
 
