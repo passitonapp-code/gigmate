@@ -12,7 +12,7 @@
 
 MALRO's own repository explains that its public dataset contains the `events`, `calendar` and `linked_to` tables and that the API accepts a read-only SQLite SELECT query. It also asks clients to include a LIMIT or paginate rather than overloading the service.
 
-MALRO is a global open dataset, not a complete commercial concert or touring-artist feed. A band's tour date will only appear if an organiser or publisher has entered it in MALRO.
+MALRO is a global open dataset, not a complete commercial concert or touring-artist feed. Gigmate searches it worldwide by default and can narrow it by city, region or country. A band's tour date will only appear if an organiser or publisher has entered it in MALRO.
 
 ## Live Music Locator — free open live-music feed
 
@@ -26,15 +26,17 @@ MALRO is a global open dataset, not a complete commercial concert or touring-art
 - Special location `anywhere`: all locations included in the provider's published gig guide, not every place where the service may hold draft/in-progress data.
 - Attribution: "Data courtesy of Live Music Locator: https://lml.live".
 
-Live Music Locator's current public About page describes its focus as Fitzroy, Collingwood, St Kilda and Richmond in Melbourne, with a stated intention to expand across Victoria. Geographic coverage may change. A city not listed by the provider may return no events.
+Live Music Locator's public About page currently describes its focus as Fitzroy, Collingwood, St Kilda and Richmond in Melbourne, with an intention to expand across Victoria. This is one supplementary feed, not Gigmate's geographic boundary. Worldwide searches also check MALRO and Gigmate community listings. Geographic coverage may change; a city not listed by the provider may return no events.
 
 ## Gigmate community event listings
 
-Users may create events from any location. Only published events with Public visibility are shown in public community search. Invite-only events and private events do not appear in public search. Invite-only events require sign-in and redemption of a random invitation code.
+Users may create events from any location. Public visitors can filter community listings by location and genre. Only published events with Public visibility are shown in public community search. Invite-only events and private events do not appear in public search. Invite-only events require sign-in and redemption of a random invitation code.
 
 The exact address for a private event is held in a separate database table protected by Row Level Security. Public search never queries that table. A guest must be approved through the invitation function before the database permits them to read an invite-only event or its private address.
 
 ## Limitations
+
+The location field defaults to Anywhere. A specific location filters MALRO and community listings as well as being passed to Live Music Locator (which accepts provider location names such as `melbourne` or `goldfields`). Genre filtering uses provider genre tags, MALRO event type/description data where available, and the genre entered by Gigmate event hosts.
 
 No included free source guarantees every gig or tour date worldwide. Search results depend on data supplied by providers and by Gigmate users. Gigmate does not scrape ticketing platforms and does not use JamBase or Ticketmaster.
 
