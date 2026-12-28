@@ -149,11 +149,11 @@
   function currentSearchDates() {
     syncSearchDateBounds();
     const start = $("search-start").value || todayISO();
-    const end = $("search-end").value || addDays(start, 364);
+    const end = $("search-end").value || addDays(start, 365);
     return { start, end };
   }
   async function init() {
-    $("search-start").value = todayISO(); $("search-end").value = addDays(todayISO(), 364);
+    $("search-start").value = todayISO(); $("search-end").value = addDays(todayISO(), 365);
     syncSearchDateBounds();
     $("event-date").min = todayISO();
     if (!cfg.supabaseUrl || !cfg.supabasePublishableKey || !window.supabase?.createClient) {
