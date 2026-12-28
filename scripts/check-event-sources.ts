@@ -297,7 +297,7 @@ assert(edgeCode.includes('const cacheKey = page === 1') && edgeCode.includes('":
   "Event cache is not shared by query/page across date filters");
 assert(edgeCode.includes("quotaLimited") && edgeCode.includes("catalogueScanned"),
   "Partial genre scans do not preserve matches after quota exhaustion");
-assert(app.includes("partial ") && app.includes("quota was reached") &&
+assert(app.includes("partial ") && app.includes("daily allowance was reached") &&
   app.includes("Genre scan paused at the daily limit"),
   "Frontend does not explain incomplete genre scans caused by the daily quota");
 assert(app.includes('functions.invoke("search-nearby-specials"'),
