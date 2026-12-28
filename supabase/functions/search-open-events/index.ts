@@ -527,6 +527,77 @@ async function searchAllEventsCity(
   };
 }
 
+async function searchCentralEventCatalogue(
+  query: string,
+  location: string,
+  genre: string,
+  startDate: string,
+  endDate: string,
+  page: number
+): Promise<Response | null> {
+  const credentials = sharedCacheCredentials();
+  if (!credentials) return null;
+  try {
+    const response = await fetch(credentials.url + "/rest/v1/rpc/gigmate_search_event_catalogue", {
+      method: "POST",
+      headers: {
+        "apikey": credentials.key,
+        "Authorization": "Bearer " + credentials.key,
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      body: JSON.stringify({
+        p_query: query,
+        p_location: location,
+        p_genre: genre,
+        p_start_date: startDate,
+        p_end_date: endDate,
+        p_limit: 100,
+        p_offset: (page - 1) * 100
+      }),
+      signal: AbortSignal.timeout(15000)
+    });
+    if (!response.ok) {
+      const errorText = await response.text();
+      console.warn("Gigmate central catalogue search returned HTTP " + response.status + ": " + errorText.slice(0, 350));
+      return null;
+    }
+    const result = await response.json();
+    if (!result?.ready) return null;
+
+    const events = Array.isArray(result.events) ? result.events : [];
+    const total = Number(result.total || 0);
+    return json({
+      events,
+      errors: [],
+      providerDiagnostics: [{
+        name: "Gigmate central event catalogue",
+        indexed: true,
+        total,
+        page,
+        pageSize: 100,
+        providers: [...new Set(events.map((event: any) => String(event?.source || "")))].filter(Boolean)
+      }],
+      pagination: {
+        mode: "catalogue",
+        page,
+        pageSize: 100,
+        total,
+        numberOfPages: Math.max(1, Math.ceil(total / 100)),
+        hasMore: page * 100 < total
+      },
+      rateLimited: false,
+      allEventsSetupRequired: false,
+      setupRequired: [],
+      coverageNote: "Searches Gigmate's centrally synced event catalogue. Results depend on the coverage and licences of connected sources; independent gigs not published to those sources may be missing.",
+      source: { id: "gigmate-catalogue", name: "Gigmate central event catalogue" }
+    });
+  } catch (error) {
+    console.warn("Gigmate central event catalogue search failed: " + String(error));
+    return null;
+  }
+}
+
 Deno.serve(async (request: Request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (request.method !== "POST") return json({ error: "Use POST." }, 405);
@@ -544,6 +615,11 @@ Deno.serve(async (request: Request) => {
     if (endDate < startDate) [startDate, endDate] = [endDate, startDate];
     const days = Math.round((Date.parse(endDate + "T00:00:00Z") - Date.parse(startDate + "T00:00:00Z")) / 86400000) + 1;
     if (days > 366) return json({ error: "Choose a date range of 366 calendar days or less (one year ahead)." }, 400);
+
+    const centralCatalogueResponse = await searchCentralEventCatalogue(
+      userQuery, location, genre, startDate, endDate, requestedPage
+    );
+    if (centralCatalogueResponse) return centralCatalogueResponse;
 
     const apiKey = Deno.env.get("TICKETS_DEV_API_KEY")?.trim() || "";
     const allEventsApiKey = Deno.env.get("ALL_EVENTS_API_KEY")?.trim() || "";
