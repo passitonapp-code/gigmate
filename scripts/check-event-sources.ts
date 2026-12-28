@@ -146,7 +146,8 @@ for (const genre of ["Rock", "Jazz", "Electronic"]) {
     const events = Array.isArray(payload.events) ? payload.events : [];
     console.log("Gigmate Brisbane " + genre + " search: HTTP " + response.status +
       "; events=" + events.length + "; samples=" + events.slice(0, 5).map((event: any) =>
-        String(event.title || "Untitled") + " [" + String(event.genre || "") + "]"
+        String(event.title || "Untitled") + " [" + String(event.genre || "") + "] " +
+        String(event.description || "").slice(0, 100)
       ).join(" | "));
     if ((payload.providerDiagnostics || []).some((item: any) => item.name === "Classical Concert Map")) {
       console.log("ERROR: Classical Concert Map ran for non-classical genre " + genre);
@@ -154,6 +155,37 @@ for (const genre of ["Rock", "Jazz", "Electronic"]) {
   } catch (error) {
     console.log("Gigmate Brisbane " + genre + " smoke test ERROR: " + String(error));
   }
+}
+
+try {
+  const response = await fetch(supabaseUrl + "/functions/v1/search-nearby-specials", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "apikey": publicKey,
+      "Authorization": "Bearer " + publicKey
+    },
+    body: JSON.stringify({
+      latitude: -27.4698,
+      longitude: 153.0251,
+      radiusMeters: 5000
+    }),
+    signal: AbortSignal.timeout(45000)
+  });
+  const payload = await response.json();
+  const venues = Array.isArray(payload.venues) ? payload.venues : [];
+  const invalid = venues.filter((venue: any) => !Array.isArray(venue.deals) || !venue.deals.length);
+  console.log("Gigmate Brisbane nearby specials: HTTP " + response.status +
+    "; actual offers=" + venues.length + "; invalid venue-only records=" + invalid.length);
+  console.log("Gigmate Brisbane nearby offer samples: " + venues.slice(0, 8).map((venue: any) =>
+    String(venue.name || "Unnamed venue") + " · " +
+    String(venue.address || "") + " · " +
+    (Array.isArray(venue.deals) ? venue.deals.map((deal: any) =>
+      [deal.label, deal.schedule || "schedule not recorded", deal.details || ""].filter(Boolean).join(": ")
+    ).join("; ") : "no deal details")
+  ).join(" | "));
+} catch (error) {
+  console.log("Gigmate nearby-specials smoke test ERROR: " + String(error));
 }
 
 console.log("Gigmate public-feed smoke test completed. Empty catalogues and source restrictions are reported above; they do not stop deployment.");
