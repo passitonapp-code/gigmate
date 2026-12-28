@@ -409,9 +409,17 @@ assert(edgeCode.includes('const cacheKey = page === 1') && edgeCode.includes('":
   "Event cache is not shared by query/page across date filters");
 assert(edgeCode.includes("quotaLimited") && edgeCode.includes("catalogueScanned"),
   "Partial genre scans do not preserve matches after quota exhaustion");
-assert(app.includes("partial ") && app.includes("daily allowance was reached") &&
-  app.includes("Genre scan paused at the daily limit"),
-  "Frontend does not explain incomplete genre scans caused by the daily quota");
+assert(app.includes("Search reached its current page limit.") &&
+  app.includes("partial " ) && app.includes("scan reached its 2,000-event scan limit"),
+  "Frontend does not explain partial catalogue scans");
+assert(edgeCode.includes("ALL_EVENTS_API_KEY") &&
+  edgeCode.includes("https://developer.allevents.in/v1/events/list_es") &&
+  edgeCode.includes("https://developer.allevents.in/v1/geo/city_suggestion") &&
+  edgeCode.includes("X-API-Key") && edgeCode.includes("allevents-filtered"),
+  "AllEvents city search integration or secure server-side key handling is missing");
+assert(app.includes('ev.source === "allevents"') &&
+  app.includes("AllEvents ↗") && app.includes('pagination.mode === "allevents-city"'),
+  "Discover does not label AllEvents city results or pagination");
 assert(app.includes('functions.invoke("search-nearby-specials"'),
   "Frontend is not calling the source-verified venue specials function");
 assert(app.includes("actual-special-card") && app.includes("Offer source"),
@@ -438,7 +446,7 @@ assert(edgeCode.includes('const apiQuery = userQuery || scopedLocation || genre 
   "Worldwide genre searches are not using the selected genre as the provider query");
 assert(specialsCode.includes("https://happyhouralmanac.com/api") && specialsCode.includes('verification !== "official"'),
   "Happy Hour Almanac source-verified offers integration is missing");
-console.log("Frontend checks passed: one global provider, no Melbourne/local-only gig feeds, no Overpass request, specials search wired.");
+console.log("Frontend checks passed: global Tickets.dev plus AllEvents city search, no Melbourne/local-only gig feeds, no Overpass request, specials search wired.");
 console.log(ticketsDevRateLimited
   ? "Smoke tests completed: official Brisbane/Melbourne venue specials and mobile app navigation passed; live event genre/pagination tests were skipped because the Tickets.dev daily limit is exhausted."
   : "Smoke tests completed: live event search, multi-page Rock and Classic Rock genre filtering, official Brisbane/Melbourne specials, mobile app navigation, pagination and frontend checks passed.");
