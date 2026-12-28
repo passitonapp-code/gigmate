@@ -269,7 +269,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = public, pg_temp
-as $gigmate_trigger$
+as $
 begin
   if old.visibility = 'invite_only'
      and (new.visibility <> 'invite_only' or new.status <> 'published') then
@@ -280,7 +280,7 @@ begin
   end if;
   return new;
 end;
-$gigmate_trigger$;
+$;
 
 drop trigger if exists gigmate_cleanup_invites_on_event_change on public.gigmate_events;
 create trigger gigmate_cleanup_invites_on_event_change
