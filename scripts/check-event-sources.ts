@@ -33,6 +33,23 @@ async function probeOfferFeed(url: string, label: string) {
 await probeOfferFeed("https://happyhouralmanac.com/api/cities", "HHA cities");
 await probeOfferFeed("https://happyhouralmanac.com/api/cities/au/melbourne/venues?limit=1", "HHA Melbourne offers");
 await probeOfferFeed("https://happyhouralmanac.com/api/cities/au/brisbane/venues?limit=1", "HHA Brisbane offers");
+const hhaCitiesResponse = await fetch("https://happyhouralmanac.com/api/cities", { signal: AbortSignal.timeout(15000) });
+const hhaCities = await hhaCitiesResponse.json();
+console.log("HHA Australia coverage: " + (hhaCities.cities || [])
+  .filter((city: any) => city.country_code === "au")
+  .map((city: any) => city.name + " (" + city.slug + ")").join(", "));
+for (const city of ["melbourne", "brisbane"]) {
+  const response = await fetch("https://happyhouralmanac.com/api/cities/au/" + city + "/venues?limit=2");
+  const payload = await response.json();
+  const sampleVenue = payload.venues?.[0];
+  const sampleOffer = sampleVenue?.offers?.[0];
+  console.log("HHA " + city + " sample venue: " + JSON.stringify(sampleVenue ? {
+    name: sampleVenue.name, area: sampleVenue.area, address: sampleVenue.address,
+    venueKeys: Object.keys(sampleVenue), offerCount: sampleVenue.offers?.length || 0,
+    sampleOffer, sampleOfferKeys: sampleOffer ? Object.keys(sampleOffer) : [],
+    sources: sampleVenue.sources
+  } : null).slice(0, 2200));
+}
 
 console.log("Tickets.dev public sandbox integration test");
 const globalBrowseUrl = new URL("https://api.tickets.dev/v1/events");
