@@ -322,6 +322,8 @@ assert(app.includes('document.querySelectorAll(".main-nav a, .mobile-tabbar a")'
 assert(worker.includes("gigmate-shell-v15"), "Service worker cache was not refreshed");
 assert(edgeCode.includes("classicRockActs") && edgeCode.includes("catalogueScanned"),
   "Multi-page rock genre matching is missing");
+assert(edgeCode.includes('const apiQuery = userQuery || scopedLocation || genre || "concert"'),
+  "Worldwide genre searches are not using the selected genre as the provider query");
 assert(specialsCode.includes("https://happyhouralmanac.com/api") && specialsCode.includes('verification !== "official"'),
   "Happy Hour Almanac source-verified offers integration is missing");
 console.log("Frontend checks passed: one global provider, no Melbourne/local-only gig feeds, no Overpass request, specials search wired.");
