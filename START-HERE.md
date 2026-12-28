@@ -261,13 +261,20 @@ This project is a working foundation, but complete these checks first:
 
 
 
+
 ## Current event search
 
-Gigmate now defaults to a six-month date range. Its no-key event sources include Commusic Center (up to 500 records per search, with a global fallback if a city filter returns no matching event), One Ticket public listings and the Brisbane City Council music-events dataset, plus MALRO, Classical Concert Map for classical searches, Live Music Locator for Victorian listings, and Gigmate member-created events.
+Gigmate defaults to a six-month date range. Current no-key search sources include:
+- Brisbane City Council's daily music-events dataset (Brisbane only; paginated, with workshops/classes filtered out).
+- One Ticket's public event catalogue (only published events from its platform; non-music entries filtered out).
+- MALRO's open cultural-event database.
+- Classical Concert Map for classical searches.
+- Live Music Locator for its covered Victorian regions.
+- Gigmate member-created events.
 
-Ticketmaster and SeatGeek are optional and are not required. Do not create accounts or add keys for those services to use the current no-key feeds.
+Commusic Center has been paused because its API returned an anti-bot challenge (HTTP 429). Ticketmaster and SeatGeek are optional and are not required.
 
-Brisbane City Council's music dataset is Brisbane-only and updated daily. One Ticket only covers public events published through its own platform. The feeds still do not guarantee every gig in every country. Check the feed-by-feed counts under Discover after each search.
+Brisbane City Council data is refreshed daily. One Ticket is not a worldwide gig database; it only covers events published there. No free source we've connected guarantees every major international tour or every city.
 
 ## Invite-only event passwords
 
@@ -277,12 +284,12 @@ Guests must sign in, open the link and enter the password on the invitation page
 
 ## Nearby venue specials
 
-Open Community and press **Use my location**. Allow location access and choose the search radius. Gigmate searches OpenStreetMap for nearby pubs, bars, restaurants and cafes. Happy-hour times appear only where the venue's OpenStreetMap record has a `happy_hours` tag. Many venues have no mapped offer; Gigmate marks those as nearby venues and links to a search for current offers rather than inventing a deal.
+Open Community and press **Use my location**. Allow location access and choose the search radius. Gigmate searches OpenStreetMap for nearby pubs, bars, restaurants and cafes. Happy-hour times appear only where the venue's OpenStreetMap record has a `happy_hours` tag. Many venues have no mapped offer; Gigmate marks those as nearby venues and links to Google Maps search for current offers rather than inventing a deal.
 
 ## Advertising
 
-The banner's **Advertise here** link opens an email addressed to `passitonapp@gmail.com`. Businesses can also use the advertising enquiry form in Community; enquiries are stored in the private owner inbox. The app does not yet take ad payments or automatically schedule paid creatives. To change the banner contact address, edit the `mailto:` link in `index.html`.
+The banner's **Advertise here** link opens Gmail compose addressed to `passitonapp@gmail.com`. Businesses can also use the advertising enquiry form in Community; enquiries are stored in the private owner inbox. The app does not yet take ad payments or automatically schedule paid creatives. To change the banner contact address, edit the `mailto`/Gmail link in `index.html`.
 
 ## Location permission and privacy
 
-Nearby venue search runs only after the visitor presses **Use my location**. The browser asks for permission. Gigmate sends the coordinates and selected radius to the nearby-venue Edge Function for that search; it does not store coordinates in the user's account or event records.
+Nearby venue search runs only after the visitor presses **Use my location**. The browser asks for permission. Gigmate sends the coordinates and selected radius to the nearby-venue Edge Function for that search; it does not store the coordinates in the user's account or event records.
