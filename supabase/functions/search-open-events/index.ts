@@ -33,8 +33,17 @@ function matchesQuery(event: GigmateEvent, query: string): boolean {
 }
 function matchesGenre(event: GigmateEvent, genre: string): boolean {
   if (!genre) return true;
-  const haystack = [event.genre, event.title, event.artist, event.description].join(" ").toLowerCase();
-  return haystack.includes(genre.toLowerCase());
+  const key = genre.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const aliases: Record<string, string[]> = {
+    electronic: ["electronic", "techno", "house", "trance", "dnb", "drumbass", "electro", "edm"],
+    edm: ["electronic", "techno", "house", "trance", "dnb", "drumbass", "electro", "edm"],
+    drumbass: ["drumbass", "dnb"], dnb: ["drumbass", "dnb"],
+    hiphop: ["hiphop", "rap"], rap: ["rap", "hiphop"],
+    rb: ["rb", "rnb", "rhythmandblues", "soul"], rnb: ["rb", "rnb", "rhythmandblues", "soul"],
+    indie: ["indie", "alternative"], alternative: ["alternative", "indie"]
+  };
+  const haystack = [event.genre, event.title, event.artist, event.description].join(" ").toLowerCase().replace(/[^a-z0-9]/g, "");
+  return (aliases[key] || [key]).some(term => haystack.includes(term));
 }
 function matchesLocation(event: GigmateEvent, location: string): boolean {
   const value = location.trim().toLowerCase();
@@ -82,7 +91,7 @@ async function searchMalro(query: string, location: string, genre: string, start
   const locationTerms = location.trim().toLowerCase() === "anywhere" ? [] : location.toLowerCase().split(/[ ,]+/).filter(Boolean);
   const locationClause = locationTerms.map(term => {
     const safeTerm = term.replace(/'/g, "''").replace(/[%_]/g, " ");
-    return "(LOWER(COALESCE(city,'')) LIKE '%" + safeTerm + "%' OR LOWER(COALESCE(street,'')) LIKE '%" + safeTerm + "%' OR LOWER(COALESCE(country,'')) LIKE '%" + safeTerm + "%')";
+    return "(LOWER(COALESCE(city,'')) LIKE '%" + safeTerm + "%' OR LOWER(COALESCE(street,'')) LIKE '%" + safeTerm + "%' OR LOWER(COALESCE(country,'')) LIKE '%" + safeTerm + "%' OR LOWER(COALESCE(description,'')) LIKE '%" + safeTerm + "%')";
   }).map(clause => " AND " + clause).join("");
   const sql = "SELECT id,status,updated_at,city,country,street,type,featuring,description,currency,calendar,booking_medium,image_url FROM events WHERE status='published' AND EXISTS (SELECT 1 FROM json_each(events.calendar) AS item WHERE json_extract(item.value,'$.start') >= '" + startDate + "T00:00' AND json_extract(item.value,'$.start') < '" + endExclusive + "T00:00')" + searchClause + locationClause + " ORDER BY updated_at DESC LIMIT 120";
   const url = new URL("https://malro.org/sql/query");
