@@ -24,7 +24,7 @@ Gigmate's only external gig-search provider is the Tickets.dev unified event cat
 ### Shared result cache
 
 - Table: public.gigmate_public_feed_cache.
-- Event pages are cached by normalized query, date range and page for 12 hours.
+- Rolling-year event pages are cached by normalized query and page for 12 hours; date filters are applied locally, so visitors choosing different dates share the same raw pages.
 - Cache rows are shared by every Gigmate visitor, not stored separately in each browser.
 - Normal event browsing requests 100 events at a time.
 - A genre search scans up to 20 cached/provider pages (2,000 events) for the selected date and location before applying Gigmate's text/artist genre matcher.
