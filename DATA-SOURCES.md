@@ -2,14 +2,9 @@
 
 Gigmate searches several public sources in parallel. No single open source is a complete worldwide concert database, so the app shows event counts and errors for each provider rather than claiming complete coverage.
 
-## Commusic Center — global open event feed
+## Commusic Center — paused
 
-- API: `GET https://commusicenter.com/api/v1/events`
-- Authentication: no API key.
-- Supports city, limit (up to 50) and offset pagination.
-- Gigmate requests up to ten pages (up to 500 records) and, when a city-filtered search returns no matching upcoming results, retries the global feed before returning an empty result.
-- Responses are cached for ten minutes per query.
-- Attribution and fair-use rules apply. Use the published API, not website scraping: https://commusicenter.com/developers
+Gigmate's requests to the Commusic public endpoint received HTTP 429 responses with an anti-bot challenge ("This request requires a challenge to be completed"). That endpoint is therefore **not an active search source**. We have removed it from live searches rather than allowing it to dominate the results with a false empty response.
 
 ## One Ticket — public event listings
 
@@ -18,6 +13,7 @@ Gigmate searches several public sources in parallel. No single open source is a 
 - Authentication: no API key and no sign-in.
 - Search supports keywords, city, date range and cursor pagination.
 - Public events only. The service documents a limit of 120 read requests per minute per network and response caching.
+- Gigmate filters out classes, workshops and other non-performance activities. It includes only entries with clear live-music/performance signals or matching a specific artist query.
 - This is a supplementary catalogue of events published through One Ticket, not a complete index of all events worldwide.
 
 ## Brisbane City Council — Brisbane music events
@@ -27,6 +23,8 @@ Gigmate searches several public sources in parallel. No single open source is a 
 - Authentication: no API key.
 - Contains Brisbane music event titles, locations, start/end times, descriptions, costs, booking requirements and venue details.
 - The dataset is based on Trumba's next 1,000 events and is refreshed daily by Brisbane City Council.
+- The Explore API is requested in 100-record pages, with up to ten pages per search.
+- Gigmate filters out classes, workshops and other non-performance activities, keeping concerts, gigs, bands, festivals and live music performances.
 - Licence: Creative Commons Attribution 4.0. Attribution is shown on Gigmate event listings.
 - Brisbane-only source. It is searched for Brisbane, Queensland, Australia and Anywhere queries.
 
@@ -84,7 +82,7 @@ Ticketmaster and SeatGeek integrations remain in the code as optional sources, b
 
 ## Coverage limitations
 
-The sources have different geographic strengths. Commusic Center and One Ticket are global/public catalogues but their event supply is not complete. Brisbane City Council is Brisbane-only. Live Music Locator is Victoria-only. MALRO and Classical Concert Map depend on their own participating datasets.
+The sources have different geographic strengths. One Ticket is a public catalogue of events listed through that platform. Brisbane City Council is Brisbane-only. Live Music Locator is Victoria-only. MALRO and Classical Concert Map depend on their own participating datasets. Commusic Center is currently paused because its public API is presenting an anti-bot challenge to Gigmate's server requests.
 
 A city search with no results does not mean there are no gigs there. It means the connected public catalogues did not return an event matching the selected dates, artist, genre and location. Gigmate cannot guarantee every artist, independent venue or tour date worldwide.
 
