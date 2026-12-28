@@ -928,7 +928,7 @@
       page: activeSearchPage,
       hasMore: activeSearchHasMore,
       pagination,
-      partialScan: Boolean(pagination.quotaLimited),
+      partialScan: Boolean(pagination.quotaLimited || pagination.scanTruncated),
       rateLimited: Boolean(openResult.data?.rateLimited),
       needsKey: (openResult.data?.setupRequired || []).includes("TICKETS_DEV_API_KEY")
     });
@@ -953,22 +953,31 @@
         msg += " · partial " + genreName + " scan: checked " +
           String(pagination.catalogueScanned || 0) + " of " +
           String(pagination.catalogueTotal || 0) +
-          " catalogue events before the provider's daily allowance was reached. Any matches shown are partial; retry after 00:00 UTC for the remaining pages.";
+          " catalogue events before the Tickets.dev daily allowance was reached. Any matches shown are partial; other event sources may still have results.";
       } else {
         msg += " · " + String(pagination.total || 0) + " " + genreName +
           " matches after checking " + String(pagination.catalogueScanned || 0) +
           " of " + String(pagination.catalogueTotal || 0) + " catalogue events.";
       }
-      if (pagination.scanTruncated && !pagination.quotaLimited) msg += " The catalogue is larger than the 2,000-event scan limit; narrow the dates or city.";
+      if (pagination.scanTruncated && !pagination.quotaLimited) msg += " The Tickets.dev scan reached its 2,000-event scan limit.";
       if (!pagination.total && !requestError && !pagination.quotaLimited) {
         msg = "No " + genreName + " matches found after checking " +
           String(pagination.catalogueScanned || 0) + " events for " + locationName +
-          ". Search checks artist and event names because Tickets.dev does not supply official genre tags.";
+          ". Tickets.dev has no official genre field, so Gigmate checks event and artist text.";
       }
+    } else if (pagination.mode === "artist-location-filtered" || pagination.mode === "allevents-filtered") {
+      const filterName = genreName || query || "music";
+      msg += " · " + String(pagination.total || 0) + " matching " + filterName +
+        " listings for " + locationName + " in this search batch, from " +
+        String(pagination.catalogueScanned || 0) + " checked event records.";
+      if (pagination.scanTruncated) msg += " More catalogue pages are available; use Load 100 more listings to continue.";
+    } else if (pagination.mode === "allevents-city") {
+      msg += " · AllEvents city music results, page " + activeSearchPage +
+        " (" + String(pagination.total || 0) + " events returned on this page).";
     } else if (pagination.total != null) {
-      msg += " · Tickets.dev page " + activeSearchPage +
+      msg += " · " + String(diagnostics[0]?.name || "Event catalogue") + " page " + activeSearchPage +
         " of " + String(pagination.numberOfPages || 1) +
-        " (" + String(pagination.total) + " catalogue events in this date range).";
+        " (" + String(pagination.total) + " catalogue events in this result set).";
     }
     if (activeSearchHasMore) msg += " Use Load 100 more listings to continue.";
     if (activeFilters.length) msg += " Filters: " + activeFilters.join(" · ") + ".";
@@ -983,10 +992,10 @@
     const root = $("results"); root.innerHTML = "";
     if (!events.length) {
       if (context.partialScan) {
-        root.innerHTML = '<div class="empty-state"><span class="empty-icon">◷</span><h3>Genre scan paused at the daily limit.</h3><p>Gigmate checked ' +
-          escapeHtml(String(context.pagination?.catalogueScanned || 0)) + ' of ' +
-          escapeHtml(String(context.pagination?.catalogueTotal || 0)) +
-          ' catalogue events before the free daily read allowance ran out. No matching results were found in the pages checked; that is not a complete no-results answer. Try this search again after 00:00 UTC.</p></div>';
+        const checked = Number(context.pagination?.catalogueScanned || 0);
+        root.innerHTML = '<div class="empty-state"><span class="empty-icon">◷</span><h3>Search reached its current page limit.</h3><p>Gigmate checked ' +
+          escapeHtml(String(checked)) +
+          ' event records, but the catalogue has more pages to check. No matching results were found in the pages checked; that is not a complete no-results answer.</p></div>';
         return;
       }
       if (context.rateLimited) {
@@ -1005,10 +1014,13 @@
     } else {
       events.forEach(ev => {
         const card = document.createElement("article"); card.className = "event-card"; card.dataset.source = ev.source;
-        const sourceName = ev.source === "ticketsdev" ? "Tickets.dev event catalogue" : "Gigmate community";
+        const sourceName = ev.source === "ticketsdev" ? "Tickets.dev event catalogue" :
+          ev.source === "allevents" ? "AllEvents event catalogue" : "Gigmate community";
         const sourceTag = ev.source === "ticketsdev"
-          ? '<a class="source-tag" href="https://tickets.dev/events-api" target="_blank" rel="noopener noreferrer">Ticketed events ↗</a>'
-          : '<span class="source-tag">' + escapeHtml(sourceName) + '</span>';
+          ? '<a class="source-tag" href="https://tickets.dev/events-api" target="_blank" rel="noopener noreferrer">Tickets.dev ↗</a>'
+          : ev.source === "allevents"
+            ? '<a class="source-tag" href="https://developer.allevents.in/docs" target="_blank" rel="noopener noreferrer">AllEvents ↗</a>'
+            : '<span class="source-tag">' + escapeHtml(sourceName) + '</span>';
         const location = [ev.venue, ev.city, ev.region, ev.country].filter(Boolean).join(" · ");
         const dateText = ev.date ? new Date(ev.date + "T12:00:00").toLocaleDateString(undefined, { weekday:"short", day:"numeric", month:"short", year:"numeric" }) : "Date TBA";
         const link = safeUrl(ev.url);
