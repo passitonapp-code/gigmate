@@ -694,7 +694,7 @@
     }
     const diagnostics = openResult.data?.providerDiagnostics || [];
     if (diagnostics.length) {
-      const feedSummary = diagnostics.map(item => item.name + ": " + (item.error ? "error" : String(item.matchedCount ?? 0) + " found")).join(" · ");
+      const feedSummary = diagnostics.map(item => item.name + ": " + (item.skipped ? "not used for this location" : (item.error ? "error" : String(item.matchedCount ?? 0) + " found"))).join(" · ");
       msg += " Feed results: " + feedSummary + ".";
     }
     $("result-summary").textContent = msg;
