@@ -390,10 +390,11 @@ async function searchMalro(query: string, location: string, startDate: string, e
     "LOWER(CAST(events.type AS TEXT)) LIKE '%" + safeLike(type) + "%'"
   ).join(" OR ");
   const sql = "SELECT events.id,events.status,events.updated_at,events.city,events.country,events.street,events.type,events.featuring,events.description,events.currency,events.booking_medium,events.image_url,calendar.start AS calendar_start,calendar.adult_fee AS calendar_adult_fee FROM calendar INNER JOIN events USING(id) WHERE events.status='published' AND calendar.start >= '" + startDate + "T00:00' AND calendar.start < '" + endExclusive + "T00:00' AND (" + musicClause + ")" + searchClause + locationClause + " ORDER BY calendar.start ASC LIMIT 150";
-  // MALRO's public SQL API places the encoded SELECT statement in the
-  // /sql/{query} path; passing it as ?query= causes HTTP 400 responses.
-  const url = new URL("https://malro.org/sql/" + encodeURIComponent(sql));
+  // MALRO documents the endpoint as /sql/query?format=json&query=<encoded SELECT>.
+  // Keep the SQL in the query parameter; the API path itself is /sql/query.
+  const url = new URL("https://malro.org/sql/query");
   url.searchParams.set("format", "json");
+  url.searchParams.set("query", sql);
   const body = await fetchJson(url, 15000, 600000);
   const rows = extractEvents(body);
   const normalised = rows.map((row: any) => normaliseMalro(row, startDate, endDate))
