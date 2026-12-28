@@ -16,8 +16,17 @@
   function matchesGenreFilter(event, genreName) {
     const genre = String(genreName || "").trim().toLowerCase();
     if (!genre) return true;
-    const haystack = [event.genre, event.title, event.artist, event.description].join(" ").toLowerCase();
-    return haystack.includes(genre);
+    const key = genre.replace(/[^a-z0-9]/g, "");
+    const aliases = {
+      electronic: ["electronic", "techno", "house", "trance", "dnb", "drumbass", "electro", "edm"],
+      edm: ["electronic", "techno", "house", "trance", "dnb", "drumbass", "electro", "edm"],
+      drumbass: ["drumbass", "dnb"], dnb: ["drumbass", "dnb"],
+      hiphop: ["hiphop", "rap"], rap: ["rap", "hiphop"],
+      rb: ["rb", "rnb", "rhythmandblues", "soul"], rnb: ["rb", "rnb", "rhythmandblues", "soul"],
+      indie: ["indie", "alternative"], alternative: ["alternative", "indie"]
+    };
+    const haystack = [event.genre, event.title, event.artist, event.description].join(" ").toLowerCase().replace(/[^a-z0-9]/g, "");
+    return (aliases[key] || [key]).some(term => haystack.includes(term));
   }
   let supabase = null, session = null, isSignup = false, toastTimer = null;
   const pendingInvite = new URLSearchParams(location.search);
