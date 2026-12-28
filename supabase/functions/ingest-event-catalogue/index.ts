@@ -4,7 +4,17 @@ const json = (payload: unknown, status = 200) => new Response(JSON.stringify(pay
 });
 
 const SUPABASE_URL = (Deno.env.get("SUPABASE_URL") || "").replace(/\/$/, "");
-const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+function getServiceKey(): string {
+  let key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")?.trim() || "";
+  try {
+    const secrets = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}");
+    if (secrets && typeof secrets === "object") {
+      key = String(secrets.default || Object.values(secrets).find((value: any) => typeof value === "string") || key);
+    }
+  } catch (_) {}
+  return key;
+}
+const SERVICE_KEY = getServiceKey();
 const INGEST_SECRET = Deno.env.get("EVENT_CATALOGUE_INGEST_SECRET") || "";
 const ALL_EVENTS_KEY = Deno.env.get("ALL_EVENTS_API_KEY") || "";
 
@@ -68,10 +78,11 @@ async function normaliseBatchEvent(item: any): Promise<Record<string, unknown> |
     : [];
   if (!musicEvent(item, categories)) return null;
 
-  const performerList = Array.isArray(item?.performers)
-    ? item.performers.map((person: any) => String(person?.name || person || "").trim()).filter(Boolean)
-    : [];
-  const artist = performerList.join(", ") || String(item?.artist || "").trim();
+  // AllEvents' published Batch Event schema has organizer, not a dedicated
+  // performer field. Keep organizer distinct; do not label it as the artist.
+  const artist = String(item?.artist || "").trim();
+  const organizerName = String(item?.organizer?.name || "").trim();
+  const organizerUrl = String(item?.organizer?.url || "").trim();
   const city = String(venue?.city || "").trim();
   const region = String(venue?.state || "").trim();
   const country = String(venue?.country || "").trim();
@@ -94,6 +105,8 @@ async function normaliseBatchEvent(item: any): Promise<Record<string, unknown> |
     dedupe_key: await hash(dedupeText),
     title,
     artist: artist || null,
+    organizer_name: organizerName || null,
+    organizer_url: organizerUrl || null,
     genre: categories.join(", ") || null,
     categories,
     venue: venueName || null,
@@ -120,23 +133,38 @@ async function fetchBatch(cursor: string | null, updatedAfter: number | null): P
   url.searchParams.set("count", "1000");
   if (cursor) url.searchParams.set("next_cursor", cursor);
   if (updatedAfter !== null) url.searchParams.set("updated_after", String(updatedAfter));
-  const response = await fetch(url, {
-    headers: { "X-API-Key": ALL_EVENTS_KEY, "Accept": "application/json" },
-    signal: AbortSignal.timeout(45000)
-  });
-  const raw = await response.text();
-  let payload: any;
-  try { payload = JSON.parse(raw); } catch {
-    throw new Error("AllEvents batch endpoint returned non-JSON HTTP " + response.status + ": " + raw.slice(0, 350));
+  let response: Response;
+  let raw = "";
+  let payload: any = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    response = await fetch(url, {
+      headers: { "X-API-Key": ALL_EVENTS_KEY, "Accept": "application/json" },
+      signal: AbortSignal.timeout(45000)
+    });
+    raw = await response.text();
+    try { payload = JSON.parse(raw); } catch {
+      throw new Error("AllEvents batch endpoint returned non-JSON HTTP " + response.status + ": " + raw.slice(0, 350));
+    }
+    if (response.status === 429 || response.status === 503) {
+      if (attempt === 0) {
+        const retryHeader = Number(response.headers.get("Retry-After") || 0);
+        const waitMs = Math.min(25000, Math.max(3000, retryHeader > 0 ? retryHeader * 1000 : 5000));
+        await new Promise(resolve => setTimeout(resolve, waitMs));
+        continue;
+      }
+      throw new Error("AllEvents remains rate-limited/unavailable after retry (HTTP " + response.status + ").");
+    }
+    break;
   }
-  if (response.status === 400 && cursor && /next_cursor is not valid/i.test(String(payload?.message || ""))) {
-    return { invalidCursor: true, message: payload.message };
+  if (response!.status === 400 && cursor &&
+      (payload?.code === "invalid_cursor" || /next_cursor is not valid/i.test(String(payload?.message || "")))) {
+    return { invalidCursor: true, message: payload.message, code: payload.code };
   }
-  if (response.status === 429 || response.status === 503) {
-    throw new Error("AllEvents is temporarily rate-limited/unavailable (HTTP " + response.status + "). Retry on the next scheduled sync.");
+  if (!response!.ok) {
+    throw new Error("AllEvents batch endpoint returned HTTP " + response!.status + ": " + String(payload?.message || payload?.code || raw).slice(0, 500));
   }
-  if (!response.ok) {
-    throw new Error("AllEvents batch endpoint returned HTTP " + response.status + ": " + String(payload?.message || payload?.code || raw).slice(0, 500));
+  if (Number(payload?.error || 0) > 0 && String(payload?.message || "") !== "END_OF_RESULTS") {
+    throw new Error("AllEvents batch API error " + String(payload?.code || "unknown") + ": " + String(payload?.message || "No usable result."));
   }
   return payload;
 }
