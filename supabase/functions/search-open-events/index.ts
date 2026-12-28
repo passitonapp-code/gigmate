@@ -581,7 +581,7 @@ function normaliseBrisbaneCouncil(item: any): GigmateEvent | null {
   const bookingLink = bookingsHtml.match(/href=["'](https:[^"']+)["']/i)?.[1] || "";
   const description = String(item.description || item.summary || "")
     .replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&")
-    .replace(/\\s+/g, " ").trim();
+    .replace(/\s+/g, " ").trim();
   const eventUrl = bookingLink || item.web_link || item.url || "";
   const type = listText(item.event_type || item.primaryeventtype || item.eventtype || "Music");
   return {
