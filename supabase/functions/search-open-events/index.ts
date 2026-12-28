@@ -228,11 +228,11 @@ async function searchGlobalCatalogue(
   diagnostic: Record<string, unknown>
 ): Promise<GigmateEvent[]> {
   const today = new Date().toISOString().slice(0, 10);
-  const apiEnd = addDays(today, 364);
-  const cacheKey = "ticketsdev:global-query:" + normalText(query).replace(/\s+/g, " ").trim();
+  const apiEnd = addDays(today, 365);
+  const cacheKey = "ticketsdev:global-query:" + (normalText(query).replace(/\s+/g, " ").trim() || "__global_browse__");
   const payload = await fetchSharedPayload(cacheKey, async () => {
     const url = new URL("https://api.tickets.dev/v1/events");
-    url.searchParams.set("query", query);
+    if (query) url.searchParams.set("query", query);
     url.searchParams.set("from", today);
     url.searchParams.set("to", apiEnd);
     url.searchParams.set("page", "1");
@@ -293,9 +293,12 @@ Deno.serve(async (request: Request) => {
       });
     }
 
-    // Use one global catalogue query, then apply location and genre filters
-    // locally. A blank worldwide search starts from the word "concert".
-    const apiQuery = userQuery || (genre ? genre : (location.toLowerCase() !== "anywhere" ? location : "concert"));
+    // Tickets.dev supports a global date-bounded catalogue browse without
+    // a text query. If the visitor entered an artist and a city, combine both
+    // into the same global query so city results are retrieved before local
+    // filtering. City, genre and date filters are still applied locally.
+    const apiQuery = [userQuery, location.toLowerCase() !== "anywhere" ? location : "", genre]
+      .filter(Boolean).join(" ").trim();
     const diagnostic: Record<string, unknown> = {};
     try {
       const catalogueEvents = await searchGlobalCatalogue(apiQuery, startDate, endDate, apiKey, diagnostic);
