@@ -19,6 +19,7 @@ A responsive music and live-event discovery app.
 
 - Search across currently connected public event feeds, including One Ticket, selected Headliner city feeds, Brisbane-only council data, Classical Concert Map, and the Victorian Live Music Locator.
 - Optional OpenWeb Ninja Google Events search (requires a separate API key; 10 results per query and country coverage varies).
+- Optional Musick Australia gig search (requires a RapidAPI key; 11,000+ upcoming Australian gigs; refreshed nightly).
 - Public Gigmate community event search.
 - Supabase email/password account signup and login.
 - Editable profile.
@@ -41,7 +42,7 @@ See the full guide for exact steps.
 
 ## Event data caveat
 
-Gigmate is not a complete worldwide tour database. Its no-key feeds are regional or limited. OpenWeb Ninja is an optional extra source with a 10-card-per-query Google Events limit, variable country coverage, and a separate API key. Ticketmaster is not enabled or required.
+Gigmate is not a complete worldwide tour database. Its no-key feeds are regional or limited. OpenWeb Ninja is an optional extra source with a 10-card-per-query Google Events limit, variable country coverage, and a separate API key. Musick adds Australian gig coverage but requires a RapidAPI key. Ticketmaster is not enabled or required.
 
 ## Security reminder
 
