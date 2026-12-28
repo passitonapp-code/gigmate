@@ -24,6 +24,107 @@ type GigmateEvent = {
 
 const providerCache = new Map<string, { expiresAt: number; payload: any }>();
 
+const sharedCacheFlights = new Map<string, Promise<any>>();
+
+function sharedCacheCredentials(): { baseUrl: string; apiKey: string } | null {
+  const baseUrl = Deno.env.get("SUPABASE_URL")?.replace(/\/$/, "") || "";
+  if (!baseUrl) return null;
+  let apiKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")?.trim() || "";
+  try {
+    const configured = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}");
+    if (configured && typeof configured === "object") {
+      apiKey = configured.default || Object.values(configured).find((value: any) => typeof value === "string") || apiKey;
+    }
+  } catch (_) {}
+  return apiKey ? { baseUrl, apiKey: String(apiKey) } : null;
+}
+
+async function fetchSharedFeed(
+  cacheKey: string,
+  source: string,
+  ttlMs: number,
+  loader: () => Promise<any>
+): Promise<any> {
+  const memoryKey = "shared:" + cacheKey;
+  const inMemory = providerCache.get(memoryKey);
+  if (inMemory && inMemory.expiresAt > Date.now()) return inMemory.payload;
+  const pending = sharedCacheFlights.get(cacheKey);
+  if (pending) return await pending;
+
+  const flight = (async () => {
+    const credentials = sharedCacheCredentials();
+    if (credentials) {
+      try {
+        const readUrl = new URL(credentials.baseUrl + "/rest/v1/gigmate_public_feed_cache");
+        readUrl.searchParams.set("cache_key", "eq." + cacheKey);
+        readUrl.searchParams.set("select", "payload,fetched_at");
+        readUrl.searchParams.set("limit", "1");
+        const response = await fetch(readUrl, {
+          headers: {
+            "apikey": credentials.apiKey,
+            "Authorization": "Bearer " + credentials.apiKey,
+            "Accept": "application/json"
+          },
+          signal: AbortSignal.timeout(5000)
+        });
+        if (response.ok) {
+          const rows = await response.json();
+          const row = Array.isArray(rows) ? rows[0] : null;
+          const fetchedAt = row?.fetched_at ? Date.parse(row.fetched_at) : 0;
+          if (row && fetchedAt && Date.now() - fetchedAt < ttlMs) {
+            providerCache.set(memoryKey, { expiresAt: fetchedAt + ttlMs, payload: row.payload });
+            return row.payload;
+          }
+        }
+      } catch (error) {
+        console.warn("Shared feed cache read failed for " + cacheKey + ": " + String(error));
+      }
+    }
+
+    const payload = await loader();
+    if (credentials) {
+      try {
+        const writeUrl = credentials.baseUrl + "/rest/v1/gigmate_public_feed_cache?on_conflict=cache_key";
+        const response = await fetch(writeUrl, {
+          method: "POST",
+          headers: {
+            "apikey": credentials.apiKey,
+            "Authorization": "Bearer " + credentials.apiKey,
+            "Content-Type": "application/json",
+            "Prefer": "resolution=merge-duplicates,return=minimal"
+          },
+          body: JSON.stringify({
+            cache_key: cacheKey,
+            source,
+            payload,
+            fetched_at: new Date().toISOString()
+          }),
+          signal: AbortSignal.timeout(8000)
+        });
+        if (!response.ok) {
+          console.warn("Shared feed cache write failed for " + cacheKey + ": HTTP " + response.status);
+        }
+      } catch (error) {
+        console.warn("Shared feed cache write failed for " + cacheKey + ": " + String(error));
+      }
+    }
+    providerCache.set(memoryKey, { expiresAt: Date.now() + ttlMs, payload });
+    if (providerCache.size > 180) {
+      const oldestKey = providerCache.keys().next().value;
+      if (oldestKey) providerCache.delete(oldestKey);
+    }
+    return payload;
+  })();
+
+  sharedCacheFlights.set(cacheKey, flight);
+  try {
+    return await flight;
+  } finally {
+    sharedCacheFlights.delete(cacheKey);
+  }
+}
+
+
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), {
     status,
@@ -366,30 +467,122 @@ function normaliseOneTicket(item: any, requestedLocation: string): GigmateEvent 
   };
 }
 
-async function searchOneTicket(query: string, location: string, startDate: string, endDate: string, diagnostic: Record<string, unknown> = {}): Promise<GigmateEvent[]> {
-  const base = new URL("https://oneticket.com.au/api/v1/events");
-  if (query) base.searchParams.set("q", query);
-  if (location && normalText(location) !== "anywhere") {
-    const city = location.split(",")[0].trim();
-    if (city && !countryCodeFor(city)) base.searchParams.set("city", normalText(city));
-  }
-  base.searchParams.set("from", startDate);
-  base.searchParams.set("to", endDate);
-  base.searchParams.set("limit", "20");
 
-  const rows: any[] = [];
-  let cursor = "";
-  let pagesRequested = 0;
-  for (let page = 0; page < 3; page++) {
-    const url = new URL(base.toString());
-    if (cursor) url.searchParams.set("cursor", cursor);
-    const payload = await fetchJson(url, 12000, 3600000);
-    pagesRequested++;
-    const events = Array.isArray(payload?.events) ? payload.events : extractEvents(payload);
-    rows.push(...events);
-    cursor = payload?.nextCursor || "";
-    if (!cursor || !events.length) break;
-  }
+function normaliseCommusic(item: any, requestedLocation: string, index: number): GigmateEvent | null {
+  const venue = item?.venue && typeof item.venue === "object" ? item.venue : {};
+  const place = item?.place && typeof item.place === "object" ? item.place : {};
+  const rawDate = item.start_at || item.startAt || item.starts_at || item.start_datetime ||
+    item.start_date || item.event_date || item.date || item.datetime || item.start;
+  const date = safeIsoDate(rawDate);
+  if (!date) return null;
+  const artists = listText(item.artists || item.performers || item.lineup || item.artist || item.headliners);
+  const city = item.city || item.city_name || venue.city || place.city || item.suburb || "";
+  const requestedParts = requestedLocation.split(",").map((part: string) => part.trim()).filter(Boolean);
+  const countrySuffix = requestedParts.length > 1 ? requestedParts[requestedParts.length - 1] : "";
+  const country = item.country || item.country_name || venue.country || place.country ||
+    (countryCodeFor(countrySuffix) ? countrySuffix : "");
+  const venueName = [venue.name || item.venue_name || (typeof item.venue === "string" ? item.venue : ""),
+    venue.address || place.address || item.location || item.address].filter(Boolean).join(" · ");
+  const rawTime = item.start_time || item.time || (String(rawDate || "").includes("T") ? String(rawDate).slice(11, 16) : "");
+  const title = item.title || item.name || item.event_name || artists || "Live music event";
+  return {
+    id: "commusic-" + String(item.id || item.slug || [title, date, city, index].join("-")),
+    source: "commusic",
+    title,
+    artist: artists || undefined,
+    genre: listText(item.genres || item.genre || item.tags) || undefined,
+    venue: venueName || undefined,
+    city: city || undefined,
+    region: item.region || item.state || venue.region || "",
+    country: country || undefined,
+    date,
+    time: rawTime || undefined,
+    price: item.price_text || item.price || "",
+    url: item.ticket_url || item.event_url || item.url || undefined,
+    description: item.description || item.summary || "",
+    image: item.image || item.image_url || item.imageUrl || undefined
+  };
+}
+
+function commusicCityFor(location: string): string {
+  const value = normalText(location).trim();
+  if (!value || value === "anywhere" || /^(australia|new zealand|united states|usa|us|united kingdom|uk|canada|japan|singapore|germany|france|ireland|netherlands|italy|spain|brazil|south africa|india|mexico|uae|united arab emirates)$/i.test(value)) return "";
+  return location.split(",")[0].trim();
+}
+
+async function searchCommusic(
+  query: string,
+  location: string,
+  genre: string,
+  startDate: string,
+  endDate: string,
+  diagnostic: Record<string, unknown> = {}
+): Promise<GigmateEvent[]> {
+  const city = commusicCityFor(location);
+  const cacheKey = "commusic:" + (city ? normalText(city).replace(/[^a-z0-9]+/g, "-") : "global");
+  const rows = await fetchSharedFeed(cacheKey, "Commusic Center", 6 * 60 * 60 * 1000, async () => {
+    const collected: any[] = [];
+    const pageCount = city ? 2 : 4;
+    for (let page = 0; page < pageCount; page++) {
+      const url = new URL("https://commusicenter.com/api/v1/events");
+      url.searchParams.set("limit", "50");
+      url.searchParams.set("offset", String(page * 50));
+      if (city) url.searchParams.set("city", city.toLowerCase());
+      const payload = await fetchJson(url, 15000, 5 * 60 * 1000);
+      const pageRows = extractEvents(payload);
+      collected.push(...pageRows);
+      if (pageRows.length < 50) break;
+    }
+    return collected;
+  });
+  const normalised = rows.map((item: any, index: number) => normaliseCommusic(item, location, index))
+    .filter((event: GigmateEvent | null): event is GigmateEvent => !!event);
+  const matched = normalised.filter((event: GigmateEvent) =>
+    eventInRange(event, startDate, endDate) &&
+    eventMatchesQuery(event, query) &&
+    eventMatchesGenre(event, genre) &&
+    eventMatchesLocation(event, location) &&
+    isLikelyMusicPerformance(event, query)
+  );
+  diagnostic.cityQuery = city || "global";
+  diagnostic.rawCount = rows.length;
+  diagnostic.normalisedCount = normalised.length;
+  diagnostic.matchedCount = matched.length;
+  diagnostic.cache = "shared Supabase cache · 6 hours";
+  diagnostic.note = "Free public music events API; nightly refreshed, with the provider CDN caching responses.";
+  return matched;
+}
+
+async function searchOneTicket(query: string, location: string, startDate: string, endDate: string, diagnostic: Record<string, unknown> = {}): Promise<GigmateEvent[]> {
+  const city = location && normalText(location) !== "anywhere" && !countryCodeFor(location)
+    ? location.split(",")[0].trim() : "";
+  const today = new Date().toISOString().slice(0, 10);
+  const feedEnd = addDays(today, 364);
+  const rows: any[] = await fetchSharedFeed(
+    "oneticket:" + (city ? normalText(city).replace(/[^a-z0-9]+/g, "-") : "global"),
+    "One Ticket",
+    60 * 60 * 1000,
+    async () => {
+      const base = new URL("https://oneticket.com.au/api/v1/events");
+      if (city) base.searchParams.set("city", normalText(city));
+      base.searchParams.set("from", today);
+      base.searchParams.set("to", feedEnd);
+      base.searchParams.set("limit", "20");
+      const collected: any[] = [];
+      let cursor = "";
+      for (let page = 0; page < 3; page++) {
+        const url = new URL(base.toString());
+        if (cursor) url.searchParams.set("cursor", cursor);
+        const payload = await fetchJson(url, 12000, 60 * 60 * 1000);
+        const events = Array.isArray(payload?.events) ? payload.events : extractEvents(payload);
+        collected.push(...events);
+        cursor = payload?.nextCursor || "";
+        if (!cursor || !events.length) break;
+      }
+      return collected;
+    }
+  );
+  const pagesRequested = Math.ceil(rows.length / 20);
   const normalised = rows.map((item: any) => normaliseOneTicket(item, location))
     .filter((event: GigmateEvent | null): event is GigmateEvent => !!event);
   const matched = normalised.filter(event => eventInRange(event, startDate, endDate) &&
@@ -603,7 +796,7 @@ async function searchOpenWebNinja(
   diagnostic.normalisedCount = normalised.length;
   diagnostic.matchedCount = matched.length;
   diagnostic.resultLimit = 10;
-  diagnostic.note = "Google Events carousel returns up to 10 cards per query, with no pagination; coverage varies by country.";
+  diagnostic.note = "Google Events carousel returns free regional feed results, with no pagination; coverage varies by country.";
   return matched;
 }
 
@@ -622,13 +815,22 @@ async function searchHeadliner(
     diagnostic.matchedCount = 0;
     return [];
   }
-  const url = new URL("https://headliner.guide/api/feeds/v1/headliner-" + region.slug + "/events.json");
-  url.searchParams.set("from", startDate);
-  url.searchParams.set("to", endDate);
-  url.searchParams.set("type", "Music");
-  url.searchParams.set("limit", "200");
-  const payload = await fetchJson(url, 15000, 900000);
-  const rows = extractEvents(payload);
+  const today = new Date().toISOString().slice(0, 10);
+  const feedEnd = addDays(today, 364);
+  const rows: any[] = await fetchSharedFeed(
+    "headliner:" + region.slug,
+    "Headliner",
+    2 * 60 * 60 * 1000,
+    async () => {
+      const url = new URL("https://headliner.guide/api/feeds/v1/headliner-" + region.slug + "/events.json");
+      url.searchParams.set("from", today);
+      url.searchParams.set("to", feedEnd);
+      url.searchParams.set("type", "Music");
+      url.searchParams.set("limit", "200");
+      const payload = await fetchJson(url, 15000, 2 * 60 * 60 * 1000);
+      return extractEvents(payload);
+    }
+  );
   const normalised = rows.map((item: any) => normaliseHeadliner(item, location))
     .filter((event: GigmateEvent | null): event is GigmateEvent => !!event);
   const matched = normalised.filter(event =>
@@ -658,19 +860,25 @@ async function searchBrisbaneCouncil(query: string, location: string, startDate:
   // Open Data Soft caps records per page at 100. Page through its upcoming
   // music catalogue; the source itself contains some music education events,
   // so keep only gigs, concerts, festivals and live performances.
-  const rows: any[] = [];
-  let pagesRequested = 0;
-  for (let page = 0; page < 10; page++) {
-    const url = new URL("https://data.brisbane.qld.gov.au/api/explore/v2.1/catalog/datasets/music-events/records");
-    url.searchParams.set("limit", "100");
-    url.searchParams.set("offset", String(page * 100));
-    url.searchParams.set("order_by", "start_datetime");
-    const payload = await fetchJson(url, 18000, 86400000);
-    const pageRows = extractEvents(payload);
-    rows.push(...pageRows);
-    pagesRequested++;
-    if (pageRows.length < 100) break;
-  }
+  const rows: any[] = await fetchSharedFeed(
+    "brisbane-council:music-events",
+    "Brisbane City Council",
+    24 * 60 * 60 * 1000,
+    async () => {
+      const collected: any[] = [];
+      const pageUrls = Array.from({ length: 5 }, (_, page) => {
+        const url = new URL("https://data.brisbane.qld.gov.au/api/explore/v2.1/catalog/datasets/music-events/records");
+        url.searchParams.set("limit", "100");
+        url.searchParams.set("offset", String(page * 100));
+        url.searchParams.set("order_by", "start_datetime");
+        return url;
+      });
+      const pages = await Promise.all(pageUrls.map(url => fetchJson(url, 18000, 24 * 60 * 60 * 1000)));
+      pages.forEach(payload => collected.push(...extractEvents(payload)));
+      return collected;
+    }
+  );
+  const pagesRequested = Math.ceil(rows.length / 100);
 
   const normalised = rows.map(normaliseBrisbaneCouncil)
     .filter((event: GigmateEvent | null): event is GigmateEvent => !!event);
@@ -850,14 +1058,27 @@ function shouldSearchLml(location: string): boolean {
 async function searchLml(query: string, location: string, genre: string, startDate: string, endDate: string): Promise<GigmateEvent[]> {
   const loc = lmlLocationFor(location) || "anywhere";
   const results: GigmateEvent[] = [];
-  for (let cursor = startDate; cursor <= endDate; cursor = addDays(cursor, 7)) {
-    const chunkEnd = [addDays(cursor, 6), endDate].sort()[0];
-    const url = new URL("https://api.lml.live/gigs/query");
-    url.searchParams.set("location", loc);
-    url.searchParams.set("date_from", cursor);
-    url.searchParams.set("date_to", chunkEnd);
-    const response = await fetchJson(url, 12000);
-    const gigs = extractEvents(response);
+  // LML only accepts seven-day windows. Bound a year-long default search to
+  // four weeks here so Melbourne searches do not make 52 serial network calls.
+  const lmlEnd = [endDate, addDays(startDate, 27)].sort()[0];
+  const windows: { from: string; to: string }[] = [];
+  for (let cursor = startDate; cursor <= lmlEnd; cursor = addDays(cursor, 7)) {
+    windows.push({ from: cursor, to: [addDays(cursor, 6), lmlEnd].sort()[0] });
+  }
+  const pages = await Promise.all(windows.map(({ from, to }) => fetchSharedFeed(
+    "lml:" + loc + ":" + from,
+    "Live Music Locator",
+    12 * 60 * 60 * 1000,
+    async () => {
+      const url = new URL("https://api.lml.live/gigs/query");
+      url.searchParams.set("location", loc);
+      url.searchParams.set("date_from", from);
+      url.searchParams.set("date_to", to);
+      const response = await fetchJson(url, 12000, 12 * 60 * 60 * 1000);
+      return extractEvents(response);
+    }
+  )));
+  for (const gigs of pages) {
     for (const gig of gigs) {
       const acts = Array.isArray(gig.sets) ? gig.sets.map((set: any) => set?.act?.name).filter(Boolean) : [];
       const venue = gig.venue || {};
@@ -867,9 +1088,8 @@ async function searchLml(query: string, location: string, genre: string, startDa
         genre: Array.isArray(gig.genre_tags) ? gig.genre_tags.join(", ") : undefined,
         venue: [venue.name, venue.address].filter(Boolean).join(" · ") || undefined,
         city: venue.city || venue.suburb || (loc !== "anywhere" ? location.split(",")[0].trim() : undefined),
-        region: (loc === "anywhere" || /victoria|melbourne|fitzroy|collingwood|st kilda|richmond|goldfields|yarra|geelong|ballarat|bendigo|gippsland|mornington/i.test(location)) ? "Victoria" : undefined,
-        country: (loc === "anywhere" || /victoria|melbourne|fitzroy|collingwood|st kilda|richmond|goldfields|yarra|geelong|ballarat|bendigo|gippsland|mornington/i.test(location)) ? "Australia" : undefined,
-        date: gig.date, time: gig.start_time || undefined,
+        region: "Victoria", country: "Australia",
+        date: safeIsoDate(gig.date), time: gig.start_time || undefined,
         price: Array.isArray(gig.information_tags) && gig.information_tags.some((tag: string) => String(tag).toLowerCase() === "free") ? "Free" : "",
         url: gig.ticketing_url || (gig.id ? "https://lml.live/gigs/" + encodeURIComponent(gig.id) : "https://lml.live/"),
         description: [gig.description, Array.isArray(gig.genre_tags) ? gig.genre_tags.join(", ") : ""].filter(Boolean).join(" · ")
@@ -914,27 +1134,22 @@ Deno.serve(async (request: Request) => {
     const days = Math.round((Date.parse(endDate + "T00:00:00Z") - Date.parse(startDate + "T00:00:00Z")) / 86400000) + 1;
     if (days > 365) return json({ error: "Choose a date range of 365 days or less." }, 400);
 
-    const openWebNinjaKey = Deno.env.get("OPENWEBNINJA_API_KEY")?.trim() || "";
-    const musickKey = Deno.env.get("MUSICK_RAPIDAPI_KEY")?.trim() || "";
     const providerDiagnostics: Record<string, unknown>[] = [];
     const providers = [
-      ...(openWebNinjaKey ? [{
-        name: "OpenWeb Ninja Events",
-        run: (detail: Record<string, unknown>) => searchOpenWebNinja(query, location, genre, startDate, endDate, openWebNinjaKey, detail)
-      }] : []),
-      ...(musickKey && shouldSearchMusick(location) ? [{
-        name: "Musick Australia",
-        run: (detail: Record<string, unknown>) => searchMusick(query, location, genre, startDate, endDate, musickKey, detail)
-      }] : []),
+      { name: "Commusic Center", run: (detail: Record<string, unknown>) => searchCommusic(query, location, genre, startDate, endDate, detail) },
       { name: "One Ticket", run: (detail: Record<string, unknown>) => searchOneTicket(query, location, startDate, endDate, detail) },
       ...(headlinerRegionFor(location) ? [{
-        name: "Headliner",
-        run: (detail: Record<string, unknown>) => searchHeadliner(query, location, genre, startDate, endDate, detail)
+        name: "Headliner", run: (detail: Record<string, unknown>) => searchHeadliner(query, location, genre, startDate, endDate, detail)
       }] : []),
-      { name: "Brisbane City Council music", run: (detail: Record<string, unknown>) => searchBrisbaneCouncil(query, location, startDate, endDate, detail) },
-      { name: "Brisbane City Council full calendar", run: (detail: Record<string, unknown>) => searchBrisbaneCouncilCalendar(query, location, startDate, endDate, detail) },
-      ...(isClassicalGenre(genre) ? [{ name: "Classical Concert Map", run: (detail: Record<string, unknown>) => searchClassicalMap(genre, location, startDate, endDate) }] : []),
-      ...(shouldSearchLml(location) ? [{ name: "Live Music Locator", run: (detail: Record<string, unknown>) => searchLml(query, location, genre, startDate, endDate < addDays(startDate, 179) ? endDate : addDays(startDate, 179)) }] : [])
+      ...(normalText(location).includes("brisbane") ? [{
+        name: "Brisbane City Council music", run: (detail: Record<string, unknown>) => searchBrisbaneCouncil(query, location, startDate, endDate, detail)
+      }] : []),
+      ...(isClassicalGenre(genre) ? [{
+        name: "Classical Concert Map", run: (detail: Record<string, unknown>) => searchClassicalMap(genre, location, startDate, endDate)
+      }] : []),
+      ...(shouldSearchLml(location) ? [{
+        name: "Live Music Locator", run: (detail: Record<string, unknown>) => searchLml(query, location, genre, startDate, endDate)
+      }] : [])
     ];
     const settled = await Promise.allSettled(providers.map(async provider => {
       const detail: Record<string, unknown> = { name: provider.name };
@@ -959,20 +1174,16 @@ Deno.serve(async (request: Request) => {
       events: sorted,
       errors,
       providerDiagnostics,
-      setupRequired: [
-        ...(!openWebNinjaKey ? ["OpenWeb Ninja Events"] : []),
-        ...(shouldSearchMusick(location) && !musickKey ? ["Musick Australia"] : [])
-      ],
+      setupRequired: [],
       sources: [
-        { id: "openwebninja", name: "OpenWeb Ninja Events", attribution: "Event listings sourced through OpenWeb Ninja's Real-Time Events Data API", url: "https://www.openwebninja.com/api/real-time-events-search" },
-        { id: "musick", name: "Musick Australia", attribution: "Australian live-music listings via Musick", url: "https://musick.com.au/" },
-        { id: "classical", name: "Classical Concert Map", attribution: "Concert listings courtesy of Classical Concert Map", url: "https://classicalconcertmap.com/" },
+        { id: "commusic", name: "Commusic Center", attribution: "Free music events data from Commusic Center", url: "https://commusicenter.com/data" },
+        { id: "oneticket", name: "One Ticket", attribution: "Public event data from One Ticket", url: "https://oneticket.com.au/developers" },
+        { id: "headliner", name: "Headliner", attribution: "Free regional event feeds from Headliner.guide", url: "https://headliner.guide/brisbane/feeds" },
+        { id: "brisbane-council", name: "Brisbane City Council", attribution: "Brisbane City Council open data (CC BY 4.0)", url: "https://data.brisbane.qld.gov.au/explore/dataset/music-events/" },
         { id: "lml", name: "Live Music Locator", attribution: "Data courtesy of Live Music Locator: https://lml.live", url: "https://lml.live/" },
-        { id: "oneticket", name: "One Ticket", attribution: "Public event data from One Ticket", url: "https://oneticket.com.au/" },
-        { id: "headliner", name: "Headliner", attribution: "Events provided by Headliner.guide", url: "https://headliner.guide/" },
-        { id: "brisbane-council", name: "Brisbane City Council", attribution: "Brisbane City Council open data (CC BY 4.0)", url: "https://data.brisbane.qld.gov.au/explore/dataset/music-events/" }
+        { id: "classical", name: "Classical Concert Map", attribution: "Concert listings courtesy of Classical Concert Map", url: "https://classicalconcertmap.com/" }
       ],
-      coverageNote: "Gigmate combines regional feeds and an optional OpenWeb Ninja Google Events search. Google Events returns up to 10 cards per query and is not available in every country; this is not a complete worldwide gig database."
+      coverageNote: "Gigmate combines free public music-event feeds and community listings. Coverage varies by city and country; no external paid API key is required for search."
     });
   } catch (error) {
     return json({ error: String((error as Error)?.message || error) }, 500);
