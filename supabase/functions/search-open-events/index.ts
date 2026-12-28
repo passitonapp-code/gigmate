@@ -6,7 +6,7 @@ const corsHeaders = {
 
 type GigmateEvent = {
   id: string;
-  source: "malro" | "lml" | "commusic" | "classical";
+  source: "malro" | "lml" | "commusic" | "classical" | "ticketmaster";
   title: string;
   artist?: string;
   genre?: string;
@@ -139,6 +139,7 @@ function extractEvents(payload: any): any[] {
   if (Array.isArray(payload?.data)) return payload.data;
   if (Array.isArray(payload?.items)) return payload.items;
   if (Array.isArray(payload?.concerts)) return payload.concerts;
+  if (Array.isArray(payload?._embedded?.events)) return payload._embedded.events;
   if (Array.isArray(payload?.data?.events)) return payload.data.events;
   if (Array.isArray(payload?.data?.items)) return payload.data.items;
   if (Array.isArray(payload?.results?.events)) return payload.results.events;
@@ -160,6 +161,100 @@ async function fetchJson(url: URL, timeoutMs = 15000, cacheTtlMs = 300000): Prom
   }
   providerCache.set(key, { expiresAt: Date.now() + cacheTtlMs, payload });
   return payload;
+}
+
+function normaliseTicketmaster(item: any): GigmateEvent | null {
+  const venue = item?._embedded?.venues?.[0] || {};
+  const start = item?.dates?.start || {};
+  const date = safeIsoDate(start.localDate || start.dateTime);
+  if (!date) return null;
+  const attractions = Array.isArray(item?._embedded?.attractions)
+    ? item._embedded.attractions.map((attraction: any) => attraction?.name).filter(Boolean)
+    : [];
+  const classifications = Array.isArray(item?.classifications) ? item.classifications : [];
+  const genres = classifications.map((classification: any) =>
+    [classification?.genre?.name, classification?.subGenre?.name]
+      .filter((value: any) => value && !/^undefined$/i.test(String(value)))
+      .join(" · ")
+  ).filter(Boolean);
+  const range = Array.isArray(item?.priceRanges) ? item.priceRanges[0] : null;
+  let price = "";
+  if (range && Number.isFinite(Number(range.min)) && Number.isFinite(Number(range.max))) {
+    const currency = range.currency || "";
+    price = Number(range.min) === Number(range.max)
+      ? currency + " " + range.min
+      : currency + " " + range.min + "–" + range.max;
+  }
+  const images = Array.isArray(item?.images) ? item.images : [];
+  const image = images.find((entry: any) => entry.ratio === "16_9" && Number(entry.width) >= 640)?.url
+    || images[0]?.url;
+  return {
+    id: "ticketmaster-" + String(item.id || [item.name, date, venue?.name].join("-")),
+    source: "ticketmaster",
+    title: item.name || attractions[0] || "Live music event",
+    artist: attractions.join(", ") || undefined,
+    genre: genres.join(", ") || (classifications[0]?.segment?.name || undefined),
+    venue: venue.name || undefined,
+    city: venue.city?.name || undefined,
+    region: venue.state?.stateCode || venue.state?.name || undefined,
+    country: venue.country?.name || venue.country?.countryCode || undefined,
+    date,
+    time: start.localTime || (start.dateTime?.includes("T") ? start.dateTime.slice(11, 16) : undefined),
+    price,
+    url: item.url || undefined,
+    description: item.info || item.pleaseNote || "",
+    image
+  };
+}
+
+async function searchTicketmaster(
+  query: string,
+  location: string,
+  genre: string,
+  startDate: string,
+  endDate: string,
+  apiKey: string,
+  diagnostic: Record<string, unknown> = {}
+): Promise<GigmateEvent[]> {
+  const url = new URL("https://app.ticketmaster.com/discovery/v2/events.json");
+  url.searchParams.set("apikey", apiKey);
+  url.searchParams.set("classificationName", "music");
+  url.searchParams.set("startDateTime", startDate + "T00:00:00Z");
+  url.searchParams.set("endDateTime", endDate + "T23:59:59Z");
+  url.searchParams.set("sort", "date,asc");
+  url.searchParams.set("size", "100");
+  if (query) url.searchParams.set("keyword", query);
+
+  const trimmedLocation = location.trim();
+  if (trimmedLocation && normalText(trimmedLocation) !== "anywhere") {
+    const parts = trimmedLocation.split(",").map((part: string) => part.trim()).filter(Boolean);
+    const first = parts[0];
+    const directCountry = countryCodeFor(first);
+    if (directCountry) {
+      url.searchParams.set("countryCode", directCountry);
+    } else {
+      url.searchParams.set("city", first);
+      if (parts.length > 1) {
+        const code = countryCodeFor(parts[parts.length - 1]);
+        if (code) url.searchParams.set("countryCode", code);
+      }
+    }
+  }
+
+  const payload = await fetchJson(url, 15000, 300000);
+  const raw = extractEvents(payload);
+  const normalised = raw.map(normaliseTicketmaster).filter((event: GigmateEvent | null): event is GigmateEvent => !!event);
+  const matched = normalised.filter(event =>
+    eventInRange(event, startDate, endDate) &&
+    eventMatchesQuery(event, query) &&
+    eventMatchesGenre(event, genre) &&
+    eventMatchesLocation(event, location)
+  );
+  diagnostic.rawCount = raw.length;
+  diagnostic.normalisedCount = normalised.length;
+  diagnostic.matchedCount = matched.length;
+  diagnostic.requestedLocation = location;
+  return matched;
 }
 
 function normaliseMalro(row: any, startDate: string, endDate: string): GigmateEvent | null {
@@ -354,8 +449,8 @@ async function searchClassicalMap(genre: string, location: string, startDate: st
 }
 
 function shouldSearchLml(location: string): boolean {
-  const value = normalText(location);
-  if (!value || value === "anywhere") return false;
+  const value = normalText(location).trim();
+  if (!value || value === "anywhere") return true;
   return /victoria|melbourne|fitzroy|collingwood|st kilda|richmond|goldfields|yarra/i.test(value);
 }
 async function searchLml(query: string, location: string, genre: string, startDate: string, endDate: string): Promise<GigmateEvent[]> {
@@ -377,9 +472,9 @@ async function searchLml(query: string, location: string, genre: string, startDa
         artist: acts.join(", ") || undefined,
         genre: Array.isArray(gig.genre_tags) ? gig.genre_tags.join(", ") : undefined,
         venue: [venue.name, venue.address].filter(Boolean).join(" · ") || undefined,
-        city: loc === "anywhere" ? undefined : location.split(",")[0].trim(),
-        region: /victoria|melbourne|fitzroy|collingwood|st kilda|richmond|goldfields|yarra/i.test(location) ? "Victoria" : undefined,
-        country: /victoria|melbourne|fitzroy|collingwood|st kilda|richmond|goldfields|yarra/i.test(location) ? "Australia" : undefined,
+        city: loc === "anywhere" ? (venue.city || venue.suburb || "Melbourne") : location.split(",")[0].trim(),
+        region: (loc === "anywhere" || /victoria|melbourne|fitzroy|collingwood|st kilda|richmond|goldfields|yarra/i.test(location)) ? "Victoria" : undefined,
+        country: (loc === "anywhere" || /victoria|melbourne|fitzroy|collingwood|st kilda|richmond|goldfields|yarra/i.test(location)) ? "Australia" : undefined,
         date: gig.date, time: gig.start_time || undefined,
         price: Array.isArray(gig.information_tags) && gig.information_tags.some((tag: string) => String(tag).toLowerCase() === "free") ? "Free" : "",
         url: gig.ticketing_url || (gig.id ? "https://lml.live/gigs/" + encodeURIComponent(gig.id) : "https://lml.live/"),
@@ -422,8 +517,13 @@ Deno.serve(async (request: Request) => {
     const days = Math.round((Date.parse(endDate + "T00:00:00Z") - Date.parse(startDate + "T00:00:00Z")) / 86400000) + 1;
     if (days > 31) return json({ error: "Choose a date range of 31 days or less." }, 400);
 
+    const ticketmasterKey = Deno.env.get("TICKETMASTER_API_KEY")?.trim() || "";
     const providerDiagnostics: Record<string, unknown>[] = [];
     const providers = [
+      ...(ticketmasterKey ? [{
+        name: "Ticketmaster",
+        run: (detail: Record<string, unknown>) => searchTicketmaster(query, location, genre, startDate, endDate, ticketmasterKey, detail)
+      }] : []),
       { name: "MALRO", run: (detail: Record<string, unknown>) => searchMalro(query, location, startDate, endDate) },
       { name: "Commusic Center", run: (detail: Record<string, unknown>) => searchCommusic(query, location, genre, startDate, endDate, detail) },
       { name: "Classical Concert Map", run: (detail: Record<string, unknown>) => searchClassicalMap(genre, location, startDate, endDate) },
@@ -452,7 +552,9 @@ Deno.serve(async (request: Request) => {
       events: sorted,
       errors,
       providerDiagnostics,
+      setupRequired: ticketmasterKey ? [] : ["Ticketmaster"],
       sources: [
+        { id: "ticketmaster", name: "Ticketmaster", attribution: "Event data provided by Ticketmaster", url: "https://www.ticketmaster.com/" },
         { id: "commusic", name: "Commusic Center", attribution: "Music event data courtesy of Commusic Center", url: "https://commusicenter.com/data" },
         { id: "classical", name: "Classical Concert Map", attribution: "Concert listings courtesy of Classical Concert Map", url: "https://classicalconcertmap.com/" },
         { id: "malro", name: "MALRO", attribution: "Open cultural event data", url: "https://malro.org/" },
