@@ -422,17 +422,31 @@ function normaliseCommusic(item: any): GigmateEvent | null {
   };
 }
 async function searchCommusic(query: string, location: string, genre: string, startDate: string, endDate: string, diagnostic: Record<string, unknown> = {}): Promise<GigmateEvent[]> {
-  const url = new URL("https://commusicenter.com/api/v1/events");
-  url.searchParams.set("limit", "50");
-  url.searchParams.set("offset", "0");
+  const base = new URL("https://commusicenter.com/api/v1/events");
+  base.searchParams.set("limit", "50");
+  let requestedCity = "";
   if (location && normalText(location) !== "anywhere") {
-    const parts = location.split(",").map((v: string) => v.trim());
-    const city = parts[0];
-    if (!countryCodeFor(city)) url.searchParams.set("city", city);
-    else if (parts.length > 1) url.searchParams.set("country", countryCodeFor(parts[parts.length - 1]));
+    const parts = location.split(",").map((v: string) => v.trim()).filter(Boolean);
+    const first = parts[0];
+    if (first && !countryCodeFor(first)) {
+      requestedCity = first;
+      base.searchParams.set("city", first);
+    }
   }
-  const payload = await fetchJson(url, 15000, 600000);
-  const raw = extractEvents(payload);
+
+  // Global event search needs pagination. The API returns at most 50 rows per
+  // request, so fetching only offset=0 biases Anywhere results toward the first
+  // city in the feed. Each page is cached for ten minutes by fetchJson().
+  const pageCount = requestedCity ? 1 : (query ? 5 : 3);
+  const raw: any[] = [];
+  for (let page = 0; page < pageCount; page++) {
+    const url = new URL(base.toString());
+    url.searchParams.set("offset", String(page * 50));
+    const payload = await fetchJson(url, 15000, 600000);
+    const rows = extractEvents(payload);
+    raw.push(...rows);
+    if (rows.length < 50) break;
+  }
   const seen = new Map<string, any>();
   raw.forEach((item: any, index: number) => seen.set(String(item.id || item.slug || [item.title, item.start_at || item.date, item.city, index].join("|")), item));
   const normalised = [...seen.values()].map(normaliseCommusic).filter((event: GigmateEvent | null): event is GigmateEvent => !!event);
@@ -442,6 +456,8 @@ async function searchCommusic(query: string, location: string, genre: string, st
   diagnostic.normalisedCount = normalised.length;
   diagnostic.matchedCount = matched.length;
   diagnostic.requestedCity = location;
+  diagnostic.pagesRequested = raw.length ? Math.ceil(raw.length / 50) : 0;
+  diagnostic.note = requestedCity ? "City-filtered request" : "Paginated global feed";
   return matched;
 }
 
@@ -523,13 +539,31 @@ async function searchClassicalMap(genre: string, location: string, startDate: st
   return results;
 }
 
-function shouldSearchLml(location: string): boolean {
+function lmlLocationFor(location: string): string | null {
   const value = normalText(location).trim();
-  if (!value || value === "anywhere") return true;
-  return /victoria|melbourne|fitzroy|collingwood|st kilda|richmond|goldfields|yarra/i.test(value);
+  if (!value || value === "anywhere" || value === "australia" || value === "victoria") return "anywhere";
+  const first = value.split(",")[0].trim();
+  const key = first.replace(/[^a-z0-9]+/g, " ").trim();
+  const regions: Record<string, string> = {
+    melbourne: "melbourne",
+    geelong: "geelong_bellarine", "geelong bellarine": "geelong_bellarine", bellarine: "geelong_bellarine",
+    goldfields: "goldfields", ballarat: "goldfields", bendigo: "goldfields",
+    "great ocean road": "great_ocean_road", warrnambool: "great_ocean_road",
+    "high country": "high_country", murray: "murray", grampians: "grampians",
+    gippsland: "gippsland", "phillip island": "phillip_island",
+    daylesford: "daylesford_macedon_ranges", "macedon ranges": "daylesford_macedon_ranges",
+    "mornington peninsula": "mornington_peninsula",
+    "yarra valley": "yarra_valley_dandenong_ranges", "dandenong ranges": "yarra_valley_dandenong_ranges"
+  };
+  if (regions[key]) return regions[key];
+  if (/victoria|fitzroy|collingwood|st kilda|richmond|footscray|brunswick|thornbury|northcote|coburg|yarra|mornington/i.test(value)) return "melbourne";
+  return null;
+}
+function shouldSearchLml(location: string): boolean {
+  return lmlLocationFor(location) !== null;
 }
 async function searchLml(query: string, location: string, genre: string, startDate: string, endDate: string): Promise<GigmateEvent[]> {
-  const loc = location.split(",")[0].trim().toLowerCase().replace(/[^a-z0-9 -]/g, "").replace(/\s+/g, "-") || "anywhere";
+  const loc = lmlLocationFor(location) || "anywhere";
   const results: GigmateEvent[] = [];
   for (let cursor = startDate; cursor <= endDate; cursor = addDays(cursor, 7)) {
     const chunkEnd = [addDays(cursor, 6), endDate].sort()[0];
@@ -547,9 +581,9 @@ async function searchLml(query: string, location: string, genre: string, startDa
         artist: acts.join(", ") || undefined,
         genre: Array.isArray(gig.genre_tags) ? gig.genre_tags.join(", ") : undefined,
         venue: [venue.name, venue.address].filter(Boolean).join(" · ") || undefined,
-        city: loc === "anywhere" ? (venue.city || venue.suburb || "Melbourne") : location.split(",")[0].trim(),
-        region: (loc === "anywhere" || /victoria|melbourne|fitzroy|collingwood|st kilda|richmond|goldfields|yarra/i.test(location)) ? "Victoria" : undefined,
-        country: (loc === "anywhere" || /victoria|melbourne|fitzroy|collingwood|st kilda|richmond|goldfields|yarra/i.test(location)) ? "Australia" : undefined,
+        city: venue.city || venue.suburb || (loc !== "anywhere" ? location.split(",")[0].trim() : undefined),
+        region: (loc === "anywhere" || /victoria|melbourne|fitzroy|collingwood|st kilda|richmond|goldfields|yarra|geelong|ballarat|bendigo|gippsland|mornington/i.test(location)) ? "Victoria" : undefined,
+        country: (loc === "anywhere" || /victoria|melbourne|fitzroy|collingwood|st kilda|richmond|goldfields|yarra|geelong|ballarat|bendigo|gippsland|mornington/i.test(location)) ? "Australia" : undefined,
         date: gig.date, time: gig.start_time || undefined,
         price: Array.isArray(gig.information_tags) && gig.information_tags.some((tag: string) => String(tag).toLowerCase() === "free") ? "Free" : "",
         url: gig.ticketing_url || (gig.id ? "https://lml.live/gigs/" + encodeURIComponent(gig.id) : "https://lml.live/"),
