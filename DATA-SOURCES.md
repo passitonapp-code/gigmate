@@ -69,6 +69,17 @@ Gigmate merges public event listings from multiple sources. Search results are f
 - **StungEvents** — the former public API endpoint now returns HTTP 410 and explicitly says the service has moved to Svents and the API was not carried over. Do not use the old `api.stungevents.com` endpoints.
 - **Ticketmaster and SeatGeek** — not active integrations and not required for setup.
 
+## Musick — Australian live-music API
+
+- Developer page and API documentation: https://musick.com.au/developers/
+- API endpoint: `GET https://tsn.p.rapidapi.com/v1/gigs`
+- Filters documented by the provider: city, date range, artist and venue. Gigmate currently fetches one page of up to 100 gigs and applies the selected artist/genre/date/location filters locally.
+- The provider advertises more than 11,000 upcoming Australian gigs across more than 4,600 venues. The feed is Australia-only, refreshed nightly and best-effort; it does not replace the international event search.
+- Authentication: RapidAPI account and API key. The gateway host was verified as `tsn.p.rapidapi.com`; an unauthenticated probe returned RapidAPI's expected HTTP 401 invalid-key response.
+- Save the key only in Supabase Edge Function secrets as `MUSICK_RAPIDAPI_KEY`. Do not put it in the website or GitHub.
+- Published limits: Basic Free 100 requests/month; Pro $9.99/month for 10,000 requests; higher plans are available. Confirm current plan pricing at signup.
+- Use the official API only; do not scrape the Musick website.
+
 ## OpenWeb Ninja — optional international event search
 
 - API: https://www.openwebninja.com/api/real-time-events-search
