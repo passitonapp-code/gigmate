@@ -241,7 +241,6 @@
     $("community-message").textContent = "Finding music people…";
     const term = $("community-search").value.trim().replace(/[%,()]/g, " ").slice(0, 50).toLowerCase();
     loadCommunityEvents(term);
-    loadVenueSpecials(term);
     const [peopleResult, legacyResult, ownResult, followResult] = await Promise.all([
       supabase.from("gigmate_profiles").select("id,display_name,bio,avatar_url").neq("display_name", "").order("display_name").limit(200),
       supabase.from("profiles").select("id,display_name,username,home_city,country,avatar_url,bio").order("display_name").limit(200),
@@ -356,82 +355,67 @@
     });
   }
 
-  async function loadVenueSpecials(term = "") {
+  async function findNearbyVenueSpecials() {
     const root = $("venue-specials");
-    if (!root || !supabase) return;
-    const columns = session
-      ? "id,owner_id,venue_name,city,country,title,offer_text,details,valid_until,website_url,created_at"
-      : "id,venue_name,city,country,title,offer_text,details,valid_until,website_url,created_at";
-    const { data, error } = await supabase.from("gigmate_venue_specials").select(columns)
-      .eq("status", "published").or("valid_until.is.null,valid_until.gte." + todayISO())
-      .order("created_at", { ascending: false }).limit(100);
+    const message = $("venue-specials-message");
+    if (!navigator.geolocation) {
+      message.textContent = "This browser does not provide location access. Use a browser with geolocation enabled.";
+      return;
+    }
+    const radiusMeters = Number($("venue-radius").value || 3000);
+    const button = $("use-my-location");
+    button.disabled = true;
+    message.textContent = "Finding nearby venues and mapped happy-hour information…";
     root.innerHTML = "";
-    if (error) {
-      root.innerHTML = '<p class="muted">Venue specials are temporarily unavailable: ' + escapeHtml(error.message) + '</p>';
-      return;
-    }
-    const needle = String(term || "").toLowerCase();
-    const specials = (data || []).filter(item =>
-      !needle || [item.venue_name,item.city,item.country,item.title,item.offer_text,item.details]
-        .some(value => String(value || "").toLowerCase().includes(needle))
-    );
-    if (!specials.length) {
-      root.innerHTML = '<p class="muted">' + (needle ? "No venue offers matched that search." : "No venue specials have been posted yet. Venues can add their food and drink offers below.") + '</p>';
-      return;
-    }
-    specials.forEach(item => {
-      const card = document.createElement("article");
-      card.className = "venue-special-card";
-      const website = safeUrl(item.website_url);
-      const isOwner = !!session && item.owner_id === session.user.id;
-      card.innerHTML = '<div class="special-kicker">VENUE SPECIAL</div><h4>' + escapeHtml(item.title) + '</h4><strong>' + escapeHtml(item.venue_name) + '</strong>' +
-        '<p class="event-detail">' + escapeHtml([item.city,item.country].filter(Boolean).join(" · ")) + '</p>' +
-        '<p class="special-offer">' + escapeHtml(item.offer_text) + '</p>' +
-        (item.details ? '<p class="event-detail">' + escapeHtml(item.details) + '</p>' : '') +
-        '<div class="community-event-footer">' +
-        (item.valid_until ? '<span class="event-detail">Valid until ' + escapeHtml(item.valid_until) + '</span>' : '<span class="event-detail">Check with venue for current availability</span>') +
-        (website ? '<a class="text-link" href="' + escapeHtml(website) + '" target="_blank" rel="noopener noreferrer">Venue website ↗</a>' : '') +
-        '</div>';
-      if (isOwner) {
-        const remove = document.createElement("button");
-        remove.type = "button"; remove.className = "button button-quiet small"; remove.textContent = "Remove my offer";
-        remove.addEventListener("click", async () => {
-          if (!confirm("Remove this venue special?")) return;
-          const result = await supabase.from("gigmate_venue_specials").delete().eq("id",item.id);
-          if (result.error) notify("Could not remove special: " + result.error.message);
-          else { notify("Venue special removed."); loadVenueSpecials(term); }
+    navigator.geolocation.getCurrentPosition(async position => {
+      try {
+        const { latitude, longitude } = position.coords;
+        const { data, error } = await supabase.functions.invoke("search-nearby-specials", {
+          body: { latitude, longitude, radiusMeters }
         });
-        card.append(remove);
+        if (error) throw error;
+        const venues = data?.venues || [];
+        const specialCount = Number(data?.specialsCount || 0);
+        message.textContent = venues.length
+          ? specialCount + " venue" + (specialCount === 1 ? "" : "s") + " with mapped happy-hour information found; " +
+            venues.length + " nearby venue" + (venues.length === 1 ? "" : "s") + " listed within " + (radiusMeters / 1000) + " km."
+          : "No pubs, bars, restaurants or cafes were found in that radius. Try a larger radius.";
+        if (!venues.length) {
+          root.innerHTML = '<p class="muted">No nearby venues were returned by OpenStreetMap for this search.</p>';
+          return;
+        }
+        venues.forEach(venue => {
+          const card = document.createElement("article");
+          card.className = "venue-special-card";
+          const hasDeal = !!(venue.happyHours || venue.foodHappyHours);
+          const locationText = venue.address || (venue.distanceKm + " km away");
+          const website = safeUrl(venue.website);
+          card.innerHTML = '<div class="special-kicker">' + (hasDeal ? "MAPPED VENUE SPECIAL" : "NEARBY VENUE") + '</div>' +
+            '<h4>' + escapeHtml(venue.name) + '</h4>' +
+            '<strong>' + escapeHtml(venue.category) + '</strong>' +
+            '<p class="event-detail">' + escapeHtml(locationText) + ' · ' + escapeHtml(venue.distanceKm) + ' km away</p>' +
+            (venue.happyHours ? '<p class="special-offer">DRINKS · ' + escapeHtml(venue.happyHours) + '</p>' : '') +
+            (venue.foodHappyHours ? '<p class="special-offer">FOOD · ' + escapeHtml(venue.foodHappyHours) + '</p>' : '') +
+            (!hasDeal ? '<p class="event-detail">No happy-hour details are currently mapped for this venue. Search for current offers before visiting.</p>' : '') +
+            (venue.openingHours ? '<p class="event-detail">OPENING HOURS · ' + escapeHtml(venue.openingHours) + '</p>' : '') +
+            '<div class="community-event-footer">' +
+            '<a class="text-link" href="' + escapeHtml(venue.searchUrl) + '" target="_blank" rel="noopener noreferrer">Search current specials ↗</a>' +
+            (website ? '<a class="text-link" href="' + escapeHtml(website) + '" target="_blank" rel="noopener noreferrer">Website ↗</a>' : '') +
+            '</div>';
+          root.append(card);
+        });
+      } catch (err) {
+        message.textContent = "Nearby venue search failed: " + (err?.message || "The open map service is temporarily unavailable.");
+        root.innerHTML = '<p class="muted">Please try again in a little while.</p>';
+      } finally {
+        button.disabled = false;
       }
-      root.append(card);
-    });
-  }
-
-  async function saveVenueSpecial(e) {
-    e.preventDefault();
-    if (!session) return setMessage("special-form-message","Sign in before posting a venue special.","error");
-    const websiteText = $("special-website").value.trim();
-    const website = websiteText ? safeUrl(websiteText) : null;
-    if (websiteText && !website) return setMessage("special-form-message","Enter a valid http or https website link.","error");
-    const payload = {
-      owner_id: session.user.id,
-      venue_name: $("special-venue").value.trim(),
-      city: $("special-city").value.trim(),
-      country: $("special-country").value.trim(),
-      title: $("special-title").value.trim(),
-      offer_text: $("special-offer").value.trim(),
-      details: $("special-details").value.trim() || null,
-      valid_until: $("special-valid-until").value || null,
-      website_url: website
-    };
-    setMessage("special-form-message","Publishing your special…");
-    const { error } = await supabase.from("gigmate_venue_specials").insert(payload);
-    if (error) return setMessage("special-form-message","Could not publish special: " + error.message,"error");
-    $("venue-special-form").reset();
-    $("special-country").value = "Australia";
-    setMessage("special-form-message","Your venue special is now live.","success");
-    notify("Venue special published.");
-    loadVenueSpecials();
+    }, error => {
+      button.disabled = false;
+      const explanation = error.code === 1 ? "Location permission was denied. Allow location access in your browser to use this feature." :
+        (error.code === 2 ? "Your current location could not be determined." : "The location request timed out.");
+      message.textContent = explanation;
+    }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 });
   }
 
   async function loadAdvertiserInbox() {
@@ -705,9 +689,6 @@
       : "No events were returned (" + start + " to " + end + ").";
     const activeFilters = [locationName.toLowerCase() !== "anywhere" ? locationName : "", genreName].filter(Boolean);
     if (activeFilters.length) msg += " Filters: " + activeFilters.join(" · ") + ".";
-    if (openResult.data?.setupRequired?.includes("Ticketmaster") && openResult.data?.setupRequired?.includes("SeatGeek")) {
-      msg += " No approved international ticketing feed is connected yet; those providers remain optional.";
-    }
     if (providerErrors.length || requestError || communityError) {
       msg += " Some event feeds failed; results may be incomplete.";
     }
@@ -723,7 +704,7 @@
     if (!events.length) { root.innerHTML = '<div class="empty-state"><span class="empty-icon">✳</span><h3>No matching listings came back.</h3><p>Try another artist, city or date range. The free feeds do not contain every event.</p></div>'; return; }
     events.forEach(ev => {
       const card = document.createElement("article"); card.className = "event-card"; card.dataset.source = ev.source;
-      const sourceName = ev.source === "seatgeek" ? "SeatGeek" : ev.source === "ticketmaster" ? "Ticketmaster" : ev.source === "commusic" ? "Commusic Center" : ev.source === "classical" ? "Classical Concert Map" : ev.source === "malro" ? "MALRO open data" : ev.source === "lml" ? "Live Music Locator" : "Gigmate community";
+      const sourceName = ev.source === "seatgeek" ? "SeatGeek" : ev.source === "ticketmaster" ? "Ticketmaster" : ev.source === "oneticket" ? "One Ticket" : ev.source === "brisbane-council" ? "Brisbane City Council" : ev.source === "commusic" ? "Commusic Center" : ev.source === "classical" ? "Classical Concert Map" : ev.source === "malro" ? "MALRO open data" : ev.source === "lml" ? "Live Music Locator" : "Gigmate community";
       const location = [ev.venue, ev.city, ev.region, ev.country].filter(Boolean).join(" · ");
       const dateText = ev.date ? new Date(ev.date + "T12:00:00").toLocaleDateString(undefined, { weekday:"short", day:"numeric", month:"short", year:"numeric" }) : "Date TBA";
       const link = safeUrl(ev.url);
