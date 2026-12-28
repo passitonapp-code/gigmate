@@ -23,6 +23,13 @@
     <div class="header-right"><span id="session-label" class="session-label">Not signed in</span><button id="logout-btn" class="button button-quiet small hidden" type="button">Sign out</button></div>
   </header>
 
+  <aside class="ad-banner-wrap" aria-label="Gigmate advertising">
+    <div class="ad-banner">
+      <div><p class="eyebrow">ADVERTISE WITH GIGMATE</p><strong>Your brand in front of music fans.</strong><span>Promote a venue, show, festival or music business.</span></div>
+      <a class="button button-primary" href="#community">Advertise here ↗</a>
+    </div>
+  </aside>
+
   <main>
     <section id="home" class="hero app-view active">
       <div class="hero-copy">
@@ -151,14 +158,60 @@
     </section>
 
     <section id="community" class="section community-section app-view">
-      <div class="section-heading"><div><p class="eyebrow">THE GIGMATE COMMUNITY</p><h2>Find your people.</h2><p class="muted">Discover music fans, follow their profiles and connect around live music.</p></div><span class="section-index">04 / COMMUNITY</span></div>
-      <form id="community-search-form" class="community-search">
-        <input id="community-search" type="search" maxlength="60" placeholder="Search people by display name…" aria-label="Search community members">
-        <button class="button button-primary" type="submit">Find people ↗</button>
-      </form>
-      <p id="community-message" class="form-message" role="status">Loading the community…</p>
-      <div id="community-people" class="community-grid"></div>
+      <div class="section-heading"><div><p class="eyebrow">THE GIGMATE COMMUNITY</p><h2>Find your people.</h2><p class="muted">Members, events created by the community, and good local offers in one place.</p></div><span class="section-index">04 / COMMUNITY</span></div>
 
+      <section class="community-block">
+        <div class="subsection-heading"><h3>Community events</h3><span class="eyebrow">MEMBER-CREATED GIGS & MEETUPS</span></div>
+        <p id="community-events-message" class="form-message" role="status">Loading community events…</p>
+        <div id="community-events" class="community-events-grid"></div>
+      </section>
+
+      <section class="community-block venue-specials-block">
+        <div class="subsection-heading"><h3>Food & drink specials</h3><span class="eyebrow">OFFERS FROM VENUES</span></div>
+        <p class="muted">Happy hours, meal deals, gig-night discounts and other offers from local venues.</p>
+        <div id="venue-specials" class="venue-specials-grid"></div>
+        <form id="venue-special-form" class="form-card community-submit-card">
+          <div class="form-title"><h3>Post a venue special</h3><span class="eyebrow">FOR VENUES</span></div>
+          <div class="form-grid">
+            <label class="field"><span>VENUE NAME *</span><input id="special-venue" required maxlength="120" placeholder="e.g. The Corner Hotel"></label>
+            <label class="field"><span>CITY / SUBURB *</span><input id="special-city" required maxlength="80" placeholder="e.g. Richmond"></label>
+            <label class="field"><span>COUNTRY *</span><input id="special-country" required maxlength="80" value="Australia"></label>
+            <label class="field"><span>OFFER TITLE *</span><input id="special-title" required maxlength="120" placeholder="e.g. $15 burger before the show"></label>
+            <label class="field wide"><span>THE OFFER *</span><input id="special-offer" required maxlength="300" placeholder="Describe the food or drink deal and when it applies"></label>
+            <label class="field wide"><span>MORE DETAILS</span><textarea id="special-details" rows="2" maxlength="1200" placeholder="Conditions, gig-night details, booking requirements…"></textarea></label>
+            <label class="field"><span>OFFER VALID UNTIL</span><input id="special-valid-until" type="date"></label>
+            <label class="field"><span>VENUE WEBSITE / MENU</span><input id="special-website" type="url" maxlength="500" placeholder="https://…"></label>
+          </div>
+          <p class="form-hint">Sign in with a Gigmate account to post. Specials appear publicly and can be removed by the account that posted them.</p>
+          <div class="form-actions"><button class="button button-primary" type="submit">Publish special ↗</button><span id="special-form-message" class="form-message" role="status"></span></div>
+        </form>
+      </section>
+
+      <section class="community-block">
+        <div class="subsection-heading"><h3>Music people</h3><span class="eyebrow">MEMBERS & PROFILES</span></div>
+        <form id="community-search-form" class="community-search">
+          <input id="community-search" type="search" maxlength="60" placeholder="Search members, community events or venue offers…" aria-label="Search community">
+          <button class="button button-primary" type="submit">Search community ↗</button>
+        </form>
+        <p id="community-message" class="form-message" role="status">Loading the community…</p>
+        <div id="community-people" class="community-grid"></div>
+      </section>
+
+      <section id="advertising" class="community-block advertising-contact-block">
+        <div class="ad-sales-heading"><div><p class="eyebrow">REACH THE GIGMATE CROWD</p><h3>Advertise with Gigmate.</h3><p class="muted">Promote your venue, brand, music shop, gig or festival with a banner placement.</p></div></div>
+        <form id="advertiser-form" class="form-card community-submit-card">
+          <div class="form-grid">
+            <label class="field"><span>BUSINESS / BRAND *</span><input id="ad-business" required maxlength="120" placeholder="Your business name"></label>
+            <label class="field"><span>CONTACT EMAIL *</span><input id="ad-email" type="email" required maxlength="254" placeholder="you@business.com"></label>
+            <label class="field"><span>WEBSITE</span><input id="ad-website" type="url" maxlength="500" placeholder="https://…"></label>
+            <label class="field"><span>PLACEMENT</span><select id="ad-placement"><option>Website banner</option><option>Discover page</option><option>Community page</option><option>Venue special sponsorship</option><option>Not sure yet</option></select></label>
+            <label class="field"><span>MONTHLY BUDGET (OPTIONAL)</span><input id="ad-budget" maxlength="80" placeholder="e.g. $100–$250"></label>
+            <label class="field wide"><span>WHAT WOULD YOU LIKE TO PROMOTE?</span><textarea id="ad-message" rows="3" maxlength="1500" placeholder="Tell us about your campaign, dates and audience."></textarea></label>
+          </div>
+          <p class="form-hint">Sign in to send an advertising enquiry. We'll contact you to discuss availability and pricing. No payment is taken in the app yet.</p>
+          <div class="form-actions"><button class="button button-primary" type="submit">Send advertising enquiry ↗</button><span id="advertiser-form-message" class="form-message" role="status"></span></div>
+        </form>
+      </section>
     </section>
 
     <section id="messages" class="section messages-page app-view" aria-label="Private messages">
@@ -184,7 +237,7 @@
 
     <section class="closing-band home-only active"><span class="closing-star">✳</span><p>GO OUT. FIND YOUR PEOPLE.<br><strong>MAKE SOME NOISE.</strong></p><a href="#discover" class="button button-light">Find a gig ↗</a></section>
   </main>
-  <footer><a class="brand footer-brand" href="#home"><span class="brand-mark">G</span><span>gig<span class="brand-light">mate</span></span></a><p>Built for the live music community.</p><div><a href="https://www.ticketmaster.com/" target="_blank" rel="noopener noreferrer">Event data by Ticketmaster</a><a href="https://commusicenter.com/data" target="_blank" rel="noopener noreferrer">Music data by Commusic Center</a><a href="./privacy.html">Privacy</a><a href="./terms.html">Terms</a><a href="./DATA-SOURCES.md">Data sources</a></div></footer>
+  <footer><a class="brand footer-brand" href="#home"><span class="brand-mark">G</span><span>gig<span class="brand-light">mate</span></span></a><p>Built for the live music community.</p><div><a href="https://www.livemusiclocator.com.au/docs" target="_blank" rel="noopener noreferrer">Live Music Locator data</a><a href="https://musick.com.au/developers/" target="_blank" rel="noopener noreferrer">Australian live music data</a><a href="./privacy.html">Privacy</a><a href="./terms.html">Terms</a><a href="./DATA-SOURCES.md">Data sources</a></div></footer>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 </body>
 </html>
