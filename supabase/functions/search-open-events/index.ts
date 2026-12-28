@@ -420,7 +420,8 @@ async function searchAllEventsCity(
   diagnostic: Record<string, unknown>
 ): Promise<{ events: GigmateEvent[]; pagination: Record<string, unknown> }> {
   const city = await allEventsCitySuggestion(location, apiKey);
-  const maxScanPages = (query || genre) ? 20 : 1;
+  const pageWindowSize = 20;
+  const maxScanPages = (query || genre) ? pageWindowSize : 1;
   const collected: GigmateEvent[] = [];
   const seen = new Set<string>();
   let catalogueScanned = 0;
@@ -428,12 +429,10 @@ async function searchAllEventsCity(
   let scanTruncated = false;
   let lastPageCount = 0;
 
-  const firstPage = (requestedPage - 1) * 100;
-  const finalPage = (query || genre) ? maxScanPages : requestedPage;
-  const startPage = (query || genre) ? 0 : Math.max(0, requestedPage - 1);
+  const startPage = (query || genre) ? (requestedPage - 1) * pageWindowSize : Math.max(0, requestedPage - 1);
 
   for (let offset = 0; offset < maxScanPages; offset++) {
-    const pageNumber = (query || genre) ? offset : startPage;
+    const pageNumber = startPage + offset;
     const cacheKey = [
       "allevents:city", normalText(city.city), normalText(city.state || ""),
       normalText(city.country), startDate, endDate,
@@ -494,10 +493,10 @@ async function searchAllEventsCity(
   const pageSize = 100;
   const startIndex = (requestedPage - 1) * pageSize;
   const pageEvents = (query || genre)
-    ? collected.slice(startIndex, startIndex + pageSize)
+    ? collected.slice(0, pageSize)
     : collected;
   const hasMore = (query || genre)
-    ? (startIndex + pageSize < matchedTotal) || scanTruncated
+    ? matchedTotal > pageSize || scanTruncated
     : lastPageCount >= 10;
   diagnostic.name = "AllEvents city event catalogue";
   diagnostic.query = query;
