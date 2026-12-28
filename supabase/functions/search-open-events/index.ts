@@ -83,18 +83,47 @@ function matchesLocation(event: GigmateEvent, requested: string): boolean {
 function matchesGenre(event: GigmateEvent, requested: string): boolean {
   const genre = normalText(requested).trim();
   if (!genre) return true;
-  const haystack = normalText([event.genre, event.title, event.artist, event.description].join(" "));
+  const key = genre.replace(/[^a-z0-9]/g, "");
   const aliases: Record<string, string[]> = {
-    electronic: ["electronic", "techno", "house", "trance", "drum and bass", "dnb", "edm"],
-    edm: ["electronic", "techno", "house", "trance", "drum and bass", "dnb", "edm"],
-    dnb: ["drum and bass", "dnb", "drum n bass"],
-    "drum bass": ["drum and bass", "dnb", "drum n bass"],
-    hiphop: ["hip hop", "hip-hop", "rap"], rap: ["hip hop", "hip-hop", "rap"],
-    indie: ["indie", "alternative"], alternative: ["alternative", "indie"],
-    metal: ["metal", "metalcore", "deathcore", "heavy metal"]
+    rock: ["rock", "rock and roll", "rock n roll", "classic rock", "hard rock", "soft rock", "alternative rock", "alt rock", "indie rock", "punk rock", "progressive rock", "post rock", "garage rock", "blues rock", "southern rock", "rockabilly", "grunge", "post grunge"],
+    metal: ["metal", "heavy metal", "metalcore", "death metal", "black metal", "thrash metal", "power metal", "doom metal", "progressive metal", "nu metal", "deathcore"],
+    punk: ["punk", "punk rock", "post punk", "pop punk", "hardcore punk", "ska punk", "street punk"],
+    hardcore: ["hardcore", "hardcore punk", "metalcore", "post hardcore"],
+    emo: ["emo", "emotional hardcore", "screamo", "post hardcore"],
+    electronic: ["electronic", "techno", "house", "trance", "drum and bass", "dnb", "edm", "electro", "breakbeat", "garage", "ambient", "electronica"],
+    edm: ["electronic", "techno", "house", "trance", "drum and bass", "dnb", "edm", "electro", "breakbeat"],
+    techno: ["techno", "minimal techno", "melodic techno", "acid techno", "hard techno"],
+    house: ["house", "deep house", "tech house", "progressive house", "disco house", "afro house"],
+    dnb: ["drum and bass", "drum n bass", "dnb", "jungle", "liquid funk"],
+    "drum bass": ["drum and bass", "drum n bass", "dnb", "jungle", "liquid funk"],
+    hiphop: ["hip hop", "hip-hop", "hiphop", "rap", "trap", "grime"],
+    rap: ["hip hop", "hip-hop", "rap", "trap", "grime"],
+    rb: ["r&b", "r and b", "r b", "rnb", "rhythm and blues", "soul"],
+    rnb: ["r&b", "r and b", "r b", "rnb", "rhythm and blues", "soul"],
+    indie: ["indie", "indie rock", "indie pop", "alternative"],
+    alternative: ["alternative", "alternative rock", "alt rock", "indie"],
+    pop: ["pop", "pop music", "synth pop", "synthpop", "k pop", "j pop", "dance pop", "pop punk"],
+    country: ["country", "americana", "bluegrass", "alt country", "country rock", "folk country"],
+    folk: ["folk", "indie folk", "folk rock", "americana", "bluegrass", "singer songwriter"],
+    jazz: ["jazz", "bebop", "smooth jazz", "jazz fusion", "big band", "swing"],
+    blues: ["blues", "blues rock", "delta blues", "chicago blues"],
+    soul: ["soul", "neo soul", "motown", "funk", "r&b", "rnb"],
+    funk: ["funk", "funk rock", "disco funk", "soul"],
+    reggae: ["reggae", "dancehall", "dub", "roots reggae"],
+    ska: ["ska", "ska punk", "2 tone"],
+    classical: ["classical", "orchestral", "opera", "chamber", "choral", "symphony"],
+    orchestra: ["orchestra", "orchestral", "symphony", "classical"],
+    orchestral: ["orchestral", "orchestra", "symphony", "classical"],
+    chamber: ["chamber", "classical"],
+    opera: ["opera", "classical"],
+    choral: ["choral", "choir", "classical"]
   };
-  return (aliases[genre.replace(/[^a-z0-9 ]/g, "").trim()] || [genre])
-    .some(term => haystack.includes(normalText(term)));
+  const haystack = normalText([event.genre, event.title, event.artist, event.description].join(" "));
+  if (key === "rock" && /rock climbing|rock fishing|rock pool/.test(haystack)) return false;
+  if ((key === "electronic" || key === "edm" || key === "house") && /house party/.test(haystack) && !/house music/.test(haystack)) return false;
+  if (key === "pop" && /pop up/.test(haystack)) return false;
+  if (key === "metal" && /metal work|metal working|metal sculpture|metal fabrication/.test(haystack)) return false;
+  return (aliases[key] || [genre]).some(term => haystack.includes(normalText(term)));
 }
 
 function sharedCacheCredentials(): { url: string; key: string } | null {
@@ -319,7 +348,7 @@ Deno.serve(async (request: Request) => {
     // "Gold Coast concert" can cause unrelated "West Coast" matches.
     // A genre-only search uses the genre as the provider query.
     const scopedLocation = location.toLowerCase() !== "anywhere" ? location : "";
-    const apiQuery = userQuery || scopedLocation || genre || "concert";
+    const apiQuery = userQuery || genre || scopedLocation || "concert";
     const diagnostics: Record<string, unknown>[] = [];
     try {
       const primaryDiagnostic: Record<string, unknown> = {};
@@ -329,8 +358,8 @@ Deno.serve(async (request: Request) => {
       diagnostics.push(primaryDiagnostic);
       let pagination = primaryPage.pagination;
 
-      if (!events.length && userQuery && scopedLocation) {
-        const fallbackQuery = [userQuery, scopedLocation].join(" ");
+      if (!events.length && scopedLocation && (userQuery || genre)) {
+        const fallbackQuery = [userQuery || genre, userQuery && genre ? genre : "", scopedLocation].filter(Boolean).join(" ");
         const fallbackDiagnostic: Record<string, unknown> = {};
         const fallbackPage = await searchGlobalCatalogue(fallbackQuery, startDate, endDate, requestedPage, apiKey, fallbackDiagnostic);
         const recovered = fallbackPage.events.filter(event => matchesLocation(event, location) && matchesGenre(event, genre));
