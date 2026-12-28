@@ -79,7 +79,7 @@ Add:
 
 | Secret name | Value |
 |---|---|
-| JAMBASE_API_KEY | Production JamBase v3 API key. |
+| JBD_API_KEY | Production JamBase v3 API key. |
 | JAMBASE_COMMERCIAL_USE_APPROVED | Exactly YES, but only after written approval / exception for Gigmate's event-discovery use. |
 | EVENT_CATALOGUE_INGEST_SECRET | A new random secret of at least 32 characters. Generate it in a password manager. |
 
@@ -125,7 +125,7 @@ Only run this after the written commercial agreement and both JamBase secrets ar
       $$
     );
 
-The importer fetches up to five pages of 100 records per invocation during its initial import. It refreshes changed events twice daily after the initial import and does not call JamBase between those update windows. The one-minute cron frequency is suitable only if the Enterprise contract permits the initial-import request rate. Adjust it to the provider's written limits and the agreed quota.
+The importer fetches up to five pages of 100 records per invocation during its initial import. It refreshes changed events hourly after the initial import and does not call JamBase between those update windows. The one-minute cron frequency is suitable only if the Enterprise contract permits the initial-import request rate. Adjust it to the provider's written limits and the agreed quota.
 
 If the cron job already exists, do not create another copy. Check it with:
 
