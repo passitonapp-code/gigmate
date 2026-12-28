@@ -1,0 +1,2 @@
+[functions.search-open-events]
+verify_jwt = false
