@@ -18,7 +18,7 @@
       uk: ["uk", "gb", "united kingdom", "great britain"],
       gb: ["gb", "uk", "united kingdom", "great britain"],
       "united kingdom": ["united kingdom", "great britain", "uk", "gb"],
-      australia: ["australia", "au"], au: ["australia", "au"],
+      australia: ["australia", "au"], au: ["australia", "au"], qld: ["qld", "queensland"], queensland: ["queensland", "qld"],
       "new zealand": ["new zealand", "nz"], nz: ["new zealand", "nz"],
       japan: ["japan", "jp"], jp: ["japan", "jp"],
       singapore: ["singapore", "sg"], sg: ["singapore", "sg"],
