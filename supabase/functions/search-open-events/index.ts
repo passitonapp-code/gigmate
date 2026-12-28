@@ -421,7 +421,7 @@ function isLikelyMusicPerformance(event: GigmateEvent, query: string): boolean {
   // For a specific artist search, a verified artist/title match is sufficient.
   if (query && eventMatchesQuery(event, query)) return true;
 
-  const performanceTerms = /\b(concert|gig|live music|live performance|band|festival|dj set|tour|tribute|singer|songwriter|orchestra|symphony|opera|jazz|rock|metal|punk|hip.?hop|rap|blues|classical|electronic|techno|house|drum.?and.?bass|country|folk|reggae|choir|ensemble|musician|vocalist)\b/i;
+  const performanceTerms = /\b(music|concert|gig|live music|live performance|band|festival|dj set|tour|tribute|singer|songwriter|orchestra|symphony|opera|jazz|rock|metal|punk|hip.?hop|rap|blues|classical|electronic|techno|house|drum.?and.?bass|country|folk|reggae|choir|ensemble|musician|vocalist)\b/i;
   return performanceTerms.test(text);
 }
 
