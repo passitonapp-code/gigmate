@@ -6,7 +6,7 @@ const corsHeaders = {
 
 type GigmateEvent = {
   id: string;
-  source: "malro" | "lml" | "commusic" | "classical" | "ticketmaster";
+  source: "malro" | "lml" | "commusic" | "classical" | "ticketmaster" | "seatgeek";
   title: string;
   artist?: string;
   genre?: string;
@@ -161,6 +161,78 @@ async function fetchJson(url: URL, timeoutMs = 15000, cacheTtlMs = 300000): Prom
   }
   providerCache.set(key, { expiresAt: Date.now() + cacheTtlMs, payload });
   return payload;
+}
+
+function normaliseSeatGeek(item: any): GigmateEvent | null {
+  const venue = item?.venue || {};
+  const rawDate = item?.datetime_local || item?.datetime_utc || "";
+  const date = safeIsoDate(rawDate);
+  if (!date) return null;
+  const performers = Array.isArray(item?.performers) ? item.performers.map((p: any) => p?.name).filter(Boolean) : [];
+  const primary = Array.isArray(item?.performers) ? item.performers.find((p: any) => p?.primary) : null;
+  const stats = item?.stats || {};
+  const price = Number.isFinite(Number(stats.lowest_price)) ? "From " + (item?.currency || "USD") + " " + stats.lowest_price : "";
+  const image = primary?.images?.large || primary?.image || undefined;
+  const eventUrl = typeof item?.url === "string" && item.url.startsWith("http")
+    ? item.url : (item?.url ? "https://seatgeek.com" + item.url : "");
+  return {
+    id: "seatgeek-" + String(item.id || [item.title, date, venue?.name].join("-")),
+    source: "seatgeek",
+    title: item.title || item.short_title || performers[0] || "Live music event",
+    artist: performers.join(", ") || undefined,
+    genre: "Concert",
+    venue: venue.name || undefined,
+    city: venue.city || undefined,
+    region: venue.state || undefined,
+    country: venue.country || undefined,
+    date,
+    time: String(rawDate).includes("T") ? String(rawDate).slice(11, 16) : undefined,
+    price,
+    url: eventUrl || undefined,
+    description: "",
+    image
+  };
+}
+
+async function searchSeatGeek(
+  query: string,
+  location: string,
+  genre: string,
+  startDate: string,
+  endDate: string,
+  clientId: string,
+  diagnostic: Record<string, unknown> = {}
+): Promise<GigmateEvent[]> {
+  const url = new URL("https://api.seatgeek.com/2/events");
+  url.searchParams.set("client_id", clientId);
+  url.searchParams.set("type", "concert");
+  url.searchParams.set("per_page", "100");
+  url.searchParams.set("sort", "datetime_utc.asc");
+  url.searchParams.set("datetime_utc.gte", addDays(startDate, -1));
+  url.searchParams.set("datetime_utc.lte", addDays(endDate, 1));
+  if (query) url.searchParams.set("q", query);
+  const trimmedLocation = location.trim();
+  if (trimmedLocation && normalText(trimmedLocation) !== "anywhere") {
+    const parts = trimmedLocation.split(",").map((part: string) => part.trim()).filter(Boolean);
+    const city = parts[0];
+    const code = countryCodeFor(parts[parts.length - 1] || city);
+    if (code) url.searchParams.set("venue.country", code);
+    else url.searchParams.set("venue.city", city);
+  }
+  const payload = await fetchJson(url, 15000, 900000);
+  const raw = extractEvents(payload);
+  const normalised = raw.map(normaliseSeatGeek).filter((event: GigmateEvent | null): event is GigmateEvent => !!event);
+  const matched = normalised.filter(event =>
+    eventInRange(event, startDate, endDate) &&
+    eventMatchesQuery(event, query) &&
+    eventMatchesGenre(event, genre) &&
+    eventMatchesLocation(event, location)
+  );
+  diagnostic.rawCount = raw.length;
+  diagnostic.normalisedCount = normalised.length;
+  diagnostic.matchedCount = matched.length;
+  diagnostic.requestedLocation = location;
+  return matched;
 }
 
 function normaliseTicketmaster(item: any): GigmateEvent | null {
@@ -521,8 +593,13 @@ Deno.serve(async (request: Request) => {
     if (days > 31) return json({ error: "Choose a date range of 31 days or less." }, 400);
 
     const ticketmasterKey = Deno.env.get("TICKETMASTER_API_KEY")?.trim() || "";
+    const seatgeekClientId = Deno.env.get("SEATGEEK_CLIENT_ID")?.trim() || "";
     const providerDiagnostics: Record<string, unknown>[] = [];
     const providers = [
+      ...(seatgeekClientId ? [{
+        name: "SeatGeek",
+        run: (detail: Record<string, unknown>) => searchSeatGeek(query, location, genre, startDate, endDate, seatgeekClientId, detail)
+      }] : []),
       ...(ticketmasterKey ? [{
         name: "Ticketmaster",
         run: (detail: Record<string, unknown>) => searchTicketmaster(query, location, genre, startDate, endDate, ticketmasterKey, detail)
@@ -555,8 +632,12 @@ Deno.serve(async (request: Request) => {
       events: sorted,
       errors,
       providerDiagnostics,
-      setupRequired: ticketmasterKey ? [] : ["Ticketmaster"],
+      setupRequired: [
+        ...(!ticketmasterKey ? ["Ticketmaster"] : []),
+        ...(!seatgeekClientId ? ["SeatGeek"] : [])
+      ],
       sources: [
+        { id: "seatgeek", name: "SeatGeek", attribution: "Event data provided by SeatGeek", url: "https://seatgeek.com/" },
         { id: "ticketmaster", name: "Ticketmaster", attribution: "Event data provided by Ticketmaster", url: "https://www.ticketmaster.com/" },
         { id: "commusic", name: "Commusic Center", attribution: "Music event data courtesy of Commusic Center", url: "https://commusicenter.com/data" },
         { id: "classical", name: "Classical Concert Map", attribution: "Concert listings courtesy of Classical Concert Map", url: "https://classicalconcertmap.com/" },
