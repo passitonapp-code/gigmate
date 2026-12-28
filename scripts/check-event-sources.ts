@@ -54,7 +54,7 @@ console.log("Tickets.dev sandbox: HTTP " + sandboxResponse.status +
   " (the public sandbox may return empty catalogue fixtures; live matching requires a live key).");
 
 console.log("\nGigmate live Edge Function smoke test");
-async function invokeGigmate(query: string, location: string): Promise<any> {
+async function invokeGigmate(query: string, location: string, page = 1): Promise<any> {
   const response = await fetch(supabaseUrl + "/functions/v1/search-open-events", {
     method: "POST",
     headers: {
@@ -64,7 +64,7 @@ async function invokeGigmate(query: string, location: string): Promise<any> {
     },
     body: JSON.stringify({
       query, location, genre: "",
-      startDate: today, endDate: end
+      startDate: today, endDate: end, page
     }),
     signal: AbortSignal.timeout(60000)
   });
@@ -108,6 +108,18 @@ for (const location of ["Gold Coast", "Brisbane", "Sydney", "Anywhere"]) {
     "The API key was missing during the " + location + " city-only search");
   console.log("City-only search " + location + ": " + result.events.length + " matching events.");
 }
+
+console.log("\nPagination checks");
+const worldPage1 = await invokeGigmate("", "Anywhere", 1);
+const worldPage2 = await invokeGigmate("", "Anywhere", 2);
+assert(worldPage1.pagination?.page === 1, "Worldwide first page metadata is incorrect");
+assert(worldPage2.pagination?.page === 2, "Worldwide second page metadata is incorrect");
+assert(worldPage1.pagination?.total > 100, "Worldwide pagination test did not find more than 100 catalogue records");
+assert(worldPage1.events.length > 0 && worldPage2.events.length > 0, "Worldwide pagination returned an empty page unexpectedly");
+const pageOneIds = new Set(worldPage1.events.map((event: any) => event.id));
+assert(!worldPage2.events.some((event: any) => pageOneIds.has(event.id)),
+  "Worldwide page 2 repeated an event from page 1");
+console.log("Pagination passed: two distinct live pages returned, with date-window filtering applied.");
 
 console.log("\nFrontend and source regression checks");
 const app = await Deno.readTextFile("app.js");
