@@ -124,3 +124,5 @@ a{color:inherit;text-decoration:none}button,input,select,textarea{font:inherit}.
 .specials-start{border:1px dashed var(--line);border-radius:15px;padding:22px;text-align:center;color:var(--muted);font-size:12px}
 @media(max-width:980px){.specials-hero{grid-template-columns:1fr}.venue-specials-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:680px){.specials-hero{padding:23px;gap:22px}.specials-search-form{padding:16px}.specials-search-actions{flex-direction:column}.specials-search-actions .button{width:100%}.venue-specials-grid{grid-template-columns:1fr}.event-cover{height:205px}}
+
+.results-pagination{grid-column:1/-1;display:flex;justify-content:center;padding:10px 0 24px}.results-pagination .button{min-width:230px}.results-pagination .button:disabled{opacity:.65;cursor:wait}
