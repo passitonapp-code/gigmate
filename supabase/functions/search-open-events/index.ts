@@ -22,6 +22,8 @@ type GigmateEvent = {
   image?: string;
 };
 
+const providerCache = new Map<string, { expiresAt: number; payload: any }>();
+
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), {
     status,
@@ -84,7 +86,12 @@ function eventMatchesLocation(event: GigmateEvent, location: string): boolean {
   if (!value || value === "anywhere") return true;
   const terms = value.split(/[,\s]+/).filter(Boolean);
   const haystack = normalText([event.venue, event.city, event.region, event.country, event.description].join(" "));
-  return terms.every(term => haystack.includes(term));
+  const countryAliases: Record<string, string[]> = {
+    uk: ["uk", "united kingdom", "great britain"], gb: ["gb", "united kingdom", "great britain"],
+    usa: ["usa", "us", "united states", "united states of america"], us: ["usa", "us", "united states", "united states of america"],
+    au: ["au", "australia"], nz: ["nz", "new zealand"], uae: ["uae", "united arab emirates"]
+  };
+  return terms.every(term => (countryAliases[term] || [term]).some(alias => haystack.includes(alias)));
 }
 function eventInRange(event: GigmateEvent, startDate: string, endDate: string): boolean {
   return !!event.date && event.date >= startDate && event.date <= endDate;
@@ -102,13 +109,22 @@ function extractEvents(payload: any): any[] {
   if (Array.isArray(payload?.items)) return payload.items;
   return [];
 }
-async function fetchJson(url: URL, timeoutMs = 15000): Promise<any> {
-  const response = await fetch(url.toString(), {
+async function fetchJson(url: URL, timeoutMs = 15000, cacheTtlMs = 300000): Promise<any> {
+  const key = url.toString();
+  const cached = providerCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached.payload;
+  const response = await fetch(key, {
     signal: AbortSignal.timeout(timeoutMs),
     headers: { "Accept": "application/json", "User-Agent": "Gigmate/1.0 (live music discovery)" }
   });
   if (!response.ok) throw new Error("HTTP " + response.status + " from " + url.hostname);
-  return await response.json();
+  const payload = await response.json();
+  if (providerCache.size >= 120) {
+    const oldestKey = providerCache.keys().next().value;
+    if (oldestKey) providerCache.delete(oldestKey);
+  }
+  providerCache.set(key, { expiresAt: Date.now() + cacheTtlMs, payload });
+  return payload;
 }
 
 function normaliseMalro(row: any, startDate: string, endDate: string): GigmateEvent | null {
@@ -221,7 +237,7 @@ async function searchStung(query: string, location: string, genre: string, start
 
 function normaliseCommusic(item: any): GigmateEvent | null {
   const venue = item.venue && typeof item.venue === "object" ? item.venue : {};
-  const rawDate = item.start_at || item.starts_at || item.start_date || item.event_date || item.date || item.datetime;
+  const rawDate = item.start_at || item.starts_at || item.start_date || item.date_start || item.start_datetime || item.start_utc || item.event_start || item.event_start_at || item.event_date || item.date || item.datetime;
   const date = safeIsoDate(rawDate);
   if (!date) return null;
   const artists = item.artists || item.lineup || item.performers || item.artist;
@@ -299,7 +315,7 @@ async function searchClassicalMap(genre: string, location: string, startDate: st
     if (/^[A-Za-z]{2}$/.test(cityName)) countryCode = cityName.toUpperCase();
     else {
       const cityUrl = new URL("https://classicalconcertmap.com/data/cities.json");
-      const cityPayload = await fetchJson(cityUrl);
+      const cityPayload = await fetchJson(cityUrl, 15000, 86400000);
       const cities = Array.isArray(cityPayload) ? cityPayload : (cityPayload?.cities || cityPayload?.data || []);
       const matched = cities.find((c: any) => normalText(c.name) === normalText(cityName)) ||
         cities.find((c: any) => normalText(c.name).startsWith(normalText(cityName)));
