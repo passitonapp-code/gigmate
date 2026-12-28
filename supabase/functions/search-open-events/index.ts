@@ -293,25 +293,38 @@ Deno.serve(async (request: Request) => {
       });
     }
 
-    // Tickets.dev supports a global date-bounded catalogue browse without
-    // a text query. If the visitor entered an artist and a city, combine both
-    // into the same global query so city results are retrieved before local
-    // filtering. City, genre and date filters are still applied locally.
+    // Cache the artist/performer search globally first, so every city can
+    // reuse the same result. A city-qualified retry is only made if the global
+    // first page has no event in that city; that fallback is shared-cached too.
+    // With no artist query, use a location/genre + concert search, or "concert"
+    // for worldwide browsing.
     const scopedLocation = location.toLowerCase() !== "anywhere" ? location : "";
-    const queryParts = [userQuery, scopedLocation, genre].filter(Boolean);
-    if (!userQuery && scopedLocation && !genre) queryParts.push("concert");
-    const apiQuery = queryParts.join(" ").trim() || "concert";
-    const diagnostic: Record<string, unknown> = {};
+    const apiQuery = userQuery || [scopedLocation, genre, "concert"].filter(Boolean).join(" ") || "concert";
+    const diagnostics: Record<string, unknown>[] = [];
     try {
-      const catalogueEvents = await searchGlobalCatalogue(apiQuery, startDate, endDate, apiKey, diagnostic);
-      const events = catalogueEvents.filter(event => matchesLocation(event, location) && matchesGenre(event, genre));
-      diagnostic.matchedCount = events.length;
+      const primaryDiagnostic: Record<string, unknown> = {};
+      const primaryEvents = await searchGlobalCatalogue(apiQuery, startDate, endDate, apiKey, primaryDiagnostic);
+      let events = primaryEvents.filter(event => matchesLocation(event, location) && matchesGenre(event, genre));
+      primaryDiagnostic.matchedCount = events.length;
+      diagnostics.push(primaryDiagnostic);
+
+      if (!events.length && userQuery && scopedLocation) {
+        const fallbackQuery = [userQuery, scopedLocation].join(" ");
+        const fallbackDiagnostic: Record<string, unknown> = {};
+        const fallbackEvents = await searchGlobalCatalogue(fallbackQuery, startDate, endDate, apiKey, fallbackDiagnostic);
+        const recovered = fallbackEvents.filter(event => matchesLocation(event, location) && matchesGenre(event, genre));
+        fallbackDiagnostic.matchedCount = recovered.length;
+        fallbackDiagnostic.fallback = true;
+        diagnostics.push(fallbackDiagnostic);
+        if (recovered.length) events = recovered;
+      }
+
       return json({
         events,
         errors: [],
-        providerDiagnostics: [diagnostic],
+        providerDiagnostics: diagnostics,
         setupRequired: [],
-        coverageNote: "One global catalogue, not a city-specific feed. Venue city, country, genre and date filters are applied in Gigmate after the shared query result is loaded.",
+        coverageNote: "One worldwide ticket-event catalogue. Repeated artist searches are shared across cities; city, country, genre and date filters are applied locally. A city-qualified fallback runs only when the global artist results have no local match.",
         source: { id: "ticketsdev", name: "Tickets.dev", url: "https://tickets.dev/events-api" }
       });
     } catch (error) {
