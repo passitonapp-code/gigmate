@@ -37,49 +37,52 @@ function dateOf(item: any): string {
   return String(value).slice(0, 10);
 }
 
-function cityOf(item: any): string {
-  return String(
-    item.city || item.city_name || item.venue?.city || item.place?.city ||
-    item.suburb || item.location || item.venue || ""
-  );
+function eventText(item: any): string {
+  return [
+    item.subject, item.title, item.name, item.artist, item.primaryeventtype,
+    item.event_type, item.description, item.summary, item.tags, item.category
+  ].flat().filter(Boolean).join(" ");
 }
 
-const commusicCity = new URL("https://commusicenter.com/api/v1/events");
-commusicCity.searchParams.set("city", "brisbane");
-commusicCity.searchParams.set("limit", "50");
-commusicCity.searchParams.set("offset", "0");
-const commusicRows = await probe("Commusic Brisbane", commusicCity);
-let commusicBrisbaneCount = commusicRows.filter(row => /brisbane/i.test(cityOf(row))).length;
-
-if (commusicBrisbaneCount === 0) {
-  const globalUrl = new URL("https://commusicenter.com/api/v1/events");
-  globalUrl.searchParams.set("limit", "50");
-  globalUrl.searchParams.set("offset", "0");
-  const globalRows = await probe("Commusic global fallback page 1", globalUrl);
-  commusicBrisbaneCount = globalRows.filter(row => /brisbane/i.test(cityOf(row))).length;
+function isLikelyPerformance(item: any): boolean {
+  const value = eventText(item).toLowerCase();
+  if (/\b(workshop|masterclass|lesson|lessons|training|course|class|classes|storytime|story time|baby rhyme|babies|weaving|painting|paint and sip|craft|retreat|yoga|volunteer|walking tour|museum tour)\b/i.test(value)) return false;
+  return /\b(music|concert|gig|band|festival|live|dj|tour|tribute|singer|songwriter|orchestra|symphony|opera|jazz|rock|metal|punk|hip.?hop|rap|blues|classical|pop|electronic|techno|house|drum.?and.?bass|country|folk|reggae|choir|ensemble|performance|musician|vocalist)\b/i.test(value);
 }
-console.log("Commusic Brisbane records on probed page(s): " + commusicBrisbaneCount);
 
 const councilBase = "https://data.brisbane.qld.gov.au/api/explore/v2.1/catalog/datasets/music-events/records";
-const councilRows = await probe("Brisbane Council basic limit 20", new URL(councilBase + "?limit=20"));
-await probe("Brisbane Council limit 100", new URL(councilBase + "?limit=100"));
-await probe("Brisbane Council limit 100 order start_datetime", new URL(councilBase + "?limit=100&order_by=start_datetime"));
+const councilRows: any[] = [];
+let pages = 0;
+for (let page = 0; page < 10; page++) {
+  const url = new URL(councilBase);
+  url.searchParams.set("limit", "100");
+  url.searchParams.set("offset", String(page * 100));
+  url.searchParams.set("order_by", "start_datetime");
+  const rows = await probe("Brisbane Council music-events page " + (page + 1), url);
+  pages++;
+  councilRows.push(...rows);
+  if (rows.length < 100) break;
+}
 const councilUpcoming = councilRows.filter(row => {
   const date = dateOf(row);
-  return date >= today && date <= end;
+  return date >= today && date <= end && isLikelyPerformance(row);
 });
-console.log("Brisbane Council records in next 180 days: " + councilUpcoming.length);
-console.log("Brisbane Council samples: " + councilUpcoming.slice(0, 8).map(row => String(row.subject || row.title || "Untitled") + " (" + dateOf(row) + ")").join(" | "));
+console.log("Brisbane Council upcoming gig/performance candidates in next 180 days: " + councilUpcoming.length);
+console.log("Brisbane Council music samples: " + councilUpcoming.slice(0, 12).map(row =>
+  String(row.subject || row.title || "Untitled") + " (" + dateOf(row) + ")"
+).join(" | "));
 
-for (const term of ["music", "concert", "live music"]) {
-  const oneTicketUrl = new URL("https://oneticket.com.au/api/v1/events");
-  oneTicketUrl.searchParams.set("city", "brisbane");
-  oneTicketUrl.searchParams.set("from", today);
-  oneTicketUrl.searchParams.set("to", end);
-  oneTicketUrl.searchParams.set("limit", "20");
-  oneTicketUrl.searchParams.set("q", term);
-  const rows = await probe("One Ticket Brisbane q=" + term, oneTicketUrl);
-  console.log("One Ticket " + term + " samples: " + rows.slice(0, 8).map(row => String(row.title || row.name || "Untitled") + " (" + dateOf(row) + ")").join(" | "));
-}
+const oneTicketUrl = new URL("https://oneticket.com.au/api/v1/events");
+oneTicketUrl.searchParams.set("city", "brisbane");
+oneTicketUrl.searchParams.set("from", today);
+oneTicketUrl.searchParams.set("to", end);
+oneTicketUrl.searchParams.set("limit", "20");
+const oneTicketRows = await probe("One Ticket Brisbane", oneTicketUrl);
+const oneTicketMusic = oneTicketRows.filter(isLikelyPerformance);
+console.log("One Ticket music/performance candidates: " + oneTicketMusic.length);
+console.log("One Ticket samples: " + oneTicketMusic.slice(0, 8).map(row =>
+  String(row.title || row.name || "Untitled") + " (" + dateOf(row) + ")"
+).join(" | "));
 
-console.log("Gigmate public-feed smoke test completed. Empty catalogues are reported above; a feed error does not stop deployment.");
+console.log("Commusic is currently paused in Gigmate because its public endpoint returned an anti-bot 429 challenge to server requests.");
+console.log("Gigmate public-feed smoke test completed. Empty catalogues and source restrictions are reported above; they do not stop deployment.");
