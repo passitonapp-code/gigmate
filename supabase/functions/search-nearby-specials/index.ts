@@ -21,7 +21,9 @@ type OSMVenue = {
   happyHours?: string;
   foodHappyHours?: string;
   openingHours?: string;
+  mapUrl: string;
   searchUrl: string;
+  deals: { kind: "drinks" | "food" | "food-and-drink"; label: string; schedule?: string; details?: string }[];
 };
 
 const cache = new Map<string, { expiresAt: number; data: OSMVenue[] }>();
@@ -57,13 +59,45 @@ function normaliseVenue(element: any, userLat: number, userLon: number): OSMVenu
     tags["addr:housenumber"],
     tags["addr:street"],
     tags["addr:suburb"],
-    tags["addr:city"]
+    tags["addr:city"],
+    tags["addr:postcode"]
   ].filter(Boolean);
   const city = tags["addr:city"] || tags["addr:suburb"] || "";
-  const happyHours = clean(tags.happy_hours || tags.happy_hour || tags["happy_hours:drinks"], 300);
-  const foodHappyHours = clean(tags["happy_hours:kitchen"] || tags["happy_hour:food"] || tags["happy_hours:food"], 300);
-  const searchTerm = [happyHours || foodHappyHours ? "specials" : "happy hour specials", name, city].filter(Boolean).join(" ");
+  const drinkSchedule = clean(tags.happy_hours || tags.happy_hour || tags["happy_hours:drinks"], 300);
+  const foodSchedule = clean(tags["happy_hours:kitchen"] || tags["happy_hour:food"] || tags["happy_hours:food"], 300);
+  const drinkDetails = clean(tags["happy_hours:description"] || tags["happy_hour:description"] ||
+    tags["specials:drinks"] || tags.drink_specials, 300);
+  const foodDetails = clean(tags["happy_hours:food:description"] || tags["specials:food"] ||
+    tags.food_specials, 300);
+  const genericSpecials = clean(tags.daily_specials || tags.specials, 300);
+
+  const deals: OSMVenue["deals"] = [];
+  if (drinkSchedule || drinkDetails) {
+    deals.push({
+      kind: "drinks",
+      label: "Drinks happy hour",
+      schedule: drinkSchedule || undefined,
+      details: drinkDetails || undefined
+    });
+  }
+  if (foodSchedule || foodDetails) {
+    deals.push({
+      kind: "food",
+      label: "Food special",
+      schedule: foodSchedule || undefined,
+      details: foodDetails || undefined
+    });
+  }
+  if (!deals.length && genericSpecials) {
+    deals.push({ kind: "food-and-drink", label: "Venue special", details: genericSpecials });
+  }
+  // Never show a venue as a special unless the map data actually records a
+  // deal or a special schedule for it.
+  if (!deals.length) return null;
+
   const distanceKm = haversineKm(userLat, userLon, lat, lon);
+  const locationText = [name, addressParts.join(" "), city].filter(Boolean).join(", ");
+  const searchTerm = [name, city, deals.map(deal => deal.label + " " + (deal.details || "")).join(" "), "current specials"].filter(Boolean).join(" ");
 
   return {
     id: String(element.type || "venue") + "-" + String(element.id || ""),
@@ -72,12 +106,15 @@ function normaliseVenue(element: any, userLat: number, userLon: number): OSMVenu
     lat,
     lon,
     distanceKm: Math.round(distanceKm * 100) / 100,
-    address: addressParts.join(" ") || [city, tags["addr:postcode"]].filter(Boolean).join(" "),
+    address: addressParts.join(", ") || city,
     website: clean(tags.website || tags["contact:website"], 500) || undefined,
-    happyHours: happyHours || undefined,
-    foodHappyHours: foodHappyHours || undefined,
+    happyHours: drinkSchedule || undefined,
+    foodHappyHours: foodSchedule || undefined,
     openingHours: clean(tags.opening_hours, 300) || undefined,
-    searchUrl: "https://www.google.com/search?q=" + encodeURIComponent(searchTerm)
+    mapUrl: "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(locationText) +
+      "&query_place_id=",
+    searchUrl: "https://www.google.com/search?q=" + encodeURIComponent(searchTerm),
+    deals
   };
 }
 
@@ -88,7 +125,13 @@ async function searchOpenStreetMap(latitude: number, longitude: number, radiusMe
 
   const query = `[out:json][timeout:25];
 (
-  nwr(around:${radiusMeters},${latitude},${longitude})["amenity"~"^(pub|bar|restaurant|cafe)$"];
+  nwr(around:${radiusMeters},${latitude},${longitude})["amenity"~"^(pub|bar|restaurant|cafe)$"]["happy_hours"];
+  nwr(around:${radiusMeters},${latitude},${longitude})["amenity"~"^(pub|bar|restaurant|cafe)$"]["happy_hour"];
+  nwr(around:${radiusMeters},${latitude},${longitude})["amenity"~"^(pub|bar|restaurant|cafe)$"]["happy_hours:kitchen"];
+  nwr(around:${radiusMeters},${latitude},${longitude})["amenity"~"^(pub|bar|restaurant|cafe)$"]["happy_hours:food"];
+  nwr(around:${radiusMeters},${latitude},${longitude})["amenity"~"^(pub|bar|restaurant|cafe)$"]["happy_hours:drinks"];
+  nwr(around:${radiusMeters},${latitude},${longitude})["amenity"~"^(pub|bar|restaurant|cafe)$"]["daily_specials"];
+  nwr(around:${radiusMeters},${latitude},${longitude})["amenity"~"^(pub|bar|restaurant|cafe)$"]["specials"];
 );
 out center tags;`;
 
@@ -153,14 +196,13 @@ Deno.serve(async (request: Request) => {
     }
 
     const venues = await searchOpenStreetMap(latitude, longitude, radiusMeters);
-    const withSpecials = venues.filter(venue => venue.happyHours || venue.foodHappyHours);
     return json({
       venues,
-      specialsCount: withSpecials.length,
+      specialsCount: venues.length,
       venueCount: venues.length,
       radiusMeters,
       attribution: "© OpenStreetMap contributors",
-      coverageNote: "A happy-hour listing appears only when a venue has that information mapped in OpenStreetMap. Other nearby venues are shown without claiming they have a current deal."
+      coverageNote: "Only venues with an actual mapped special or happy-hour schedule are returned. OSM commonly stores the type of offer and its days/times, but many records do not include exact menu items or prices. Confirm details with the venue."
     });
   } catch (error) {
     return json({ error: String((error as Error)?.message || error) }, 502);
