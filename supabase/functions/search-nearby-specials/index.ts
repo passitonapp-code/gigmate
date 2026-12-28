@@ -92,35 +92,47 @@ async function searchOpenStreetMap(latitude: number, longitude: number, radiusMe
 );
 out center tags;`;
 
-  const endpoint = "https://overpass.private.coffee/api/interpreter";
-  const response = await fetch(endpoint, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
-      "Accept": "application/json",
-      "User-Agent": "Gigmate/1.0 (https://passitonapp-code.github.io/gigmate/)"
-    },
-    body: "data=" + encodeURIComponent(query),
-    signal: AbortSignal.timeout(30000)
-  });
+  // Public Overpass mirrors sometimes return 502/time out from cloud regions.
+  // Try the preferred no-key endpoint, then a separate global mirror.
+  const endpoints = [
+    "https://overpass.private.coffee/api/interpreter",
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
+  ];
+  const failures: string[] = [];
+  for (const endpoint of endpoints) {
+    try {
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+          "Accept": "application/json",
+          "User-Agent": "Gigmate/1.0 (https://passitonapp-code.github.io/gigmate/)"
+        },
+        body: "data=" + encodeURIComponent(query),
+        signal: AbortSignal.timeout(18000)
+      });
+      if (!response.ok) {
+        const detail = (await response.text()).slice(0, 160);
+        throw new Error("HTTP " + response.status + (detail ? " " + detail : ""));
+      }
+      const payload = await response.json();
+      if (!Array.isArray(payload?.elements)) throw new Error("The map service returned an unexpected response.");
+      const venues = payload.elements.map((element: any) => normaliseVenue(element, latitude, longitude))
+        .filter((venue: OSMVenue | null): venue is OSMVenue => !!venue)
+        .sort((a: OSMVenue, b: OSMVenue) => a.distanceKm - b.distanceKm)
+        .slice(0, 80);
 
-  if (!response.ok) {
-    throw new Error("Nearby venue data service returned HTTP " + response.status + ".");
+      if (cache.size > 100) {
+        const firstKey = cache.keys().next().value;
+        if (firstKey) cache.delete(firstKey);
+      }
+      cache.set(cacheKey, { expiresAt: Date.now() + 600000, data: venues });
+      return venues;
+    } catch (error) {
+      failures.push(new URL(endpoint).host + ": " + String((error as Error)?.message || error));
+    }
   }
-
-  const payload = await response.json();
-  const elements = Array.isArray(payload?.elements) ? payload.elements : [];
-  const venues = elements.map((element: any) => normaliseVenue(element, latitude, longitude))
-    .filter((venue: OSMVenue | null): venue is OSMVenue => !!venue)
-    .sort((a: OSMVenue, b: OSMVenue) => a.distanceKm - b.distanceKm)
-    .slice(0, 80);
-
-  if (cache.size > 100) {
-    const firstKey = cache.keys().next().value;
-    if (firstKey) cache.delete(firstKey);
-  }
-  cache.set(cacheKey, { expiresAt: Date.now() + 600000, data: venues });
-  return venues;
+  throw new Error("Nearby venue data services are temporarily unavailable. " + failures.join(" | "));
 }
 
 Deno.serve(async (request: Request) => {
