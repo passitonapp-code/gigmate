@@ -49,6 +49,7 @@
     return (aliases[key] || [key]).some(term => haystack.includes(term));
   }
   let supabase = null, session = null, isSignup = false, toastTimer = null, avatarUrl = "", activeConversationId = null, activeConversationPartner = null, messagePollTimer = null;
+  const GIGMATE_OWNER_ID = "3bb7e59d-77cf-4978-b541-e75bb517ba21";
   const pendingInvite = new URLSearchParams(location.search);
 
   function notify(message) {
@@ -84,6 +85,10 @@
     $("save-profile-btn").disabled = !session;
     $("event-form").querySelectorAll("input,select,textarea,button").forEach(el => { if (el.id !== "cancel-edit-btn") el.disabled = !session; });
     $("profile-form").querySelectorAll("input,textarea,button").forEach(el => el.disabled = !session);
+    const ownerInbox = $("ad-enquiries-admin");
+    const isGigmateOwner = !!session && session.user.id === GIGMATE_OWNER_ID;
+    if (ownerInbox) ownerInbox.classList.toggle("hidden", !isGigmateOwner);
+    if (isGigmateOwner) loadAdvertiserInbox();
     const specialForm = $("venue-special-form");
     if (specialForm) specialForm.querySelectorAll("input,select,textarea,button").forEach(el => el.disabled = !session);
     if (!session) setMessage("special-form-message", "Sign in to post a venue special.");
@@ -430,6 +435,33 @@
     loadVenueSpecials();
   }
 
+  async function loadAdvertiserInbox() {
+    const list = $("ad-enquiries-list");
+    const message = $("ad-enquiries-message");
+    if (!list || !supabase || !session || session.user.id !== GIGMATE_OWNER_ID) return;
+    const { data, error } = await supabase.from("gigmate_ad_enquiries")
+      .select("id,business_name,contact_email,website_url,placement,budget,message,status,created_at")
+      .order("created_at", { ascending: false }).limit(100);
+    list.innerHTML = "";
+    if (error) { message.textContent = "Could not load enquiries: " + error.message; return; }
+    if (!data?.length) { message.textContent = "No advertising enquiries yet. New enquiries will appear here."; return; }
+    message.textContent = data.length + " advertising enquiry" + (data.length === 1 ? "" : "ies") + ". Only the Gigmate owner can see this inbox.";
+    data.forEach(item => {
+      const card = document.createElement("article");
+      card.className = "ad-enquiry-card";
+      const website = safeUrl(item.website_url);
+      card.innerHTML = '<div class="event-meta"><span>' + escapeHtml(new Date(item.created_at).toLocaleString()) + '</span><span class="source-tag">' + escapeHtml(item.status || "new") + '</span></div>' +
+        '<h4>' + escapeHtml(item.business_name) + '</h4>' +
+        '<p class="event-detail">CONTACT · ' + escapeHtml(item.contact_email) + '</p>' +
+        '<p class="event-detail">PLACEMENT · ' + escapeHtml(item.placement || "Not specified") + '</p>' +
+        (item.budget ? '<p class="event-detail">BUDGET · ' + escapeHtml(item.budget) + '</p>' : '') +
+        (item.message ? '<p class="event-detail">' + escapeHtml(item.message) + '</p>' : '') +
+        (website ? '<p><a class="text-link" href="' + escapeHtml(website) + '" target="_blank" rel="noopener noreferrer">Business website ↗</a></p>' : '') +
+        '<a class="button button-primary small" href="mailto:' + escapeHtml(item.contact_email) + '?subject=' + encodeURIComponent("Gigmate advertising enquiry") + '">Reply by email ↗</a>';
+      list.append(card);
+    });
+  }
+
   async function submitAdvertiserEnquiry(e) {
     e.preventDefault();
     if ($("ad-company-url").value.trim()) return;
@@ -451,6 +483,7 @@
     $("advertiser-form").reset();
     setMessage("advertiser-form-message","Thanks — your advertising enquiry has been received. We'll follow up using the email you supplied.","success");
     notify("Advertising enquiry sent.");
+    if (session?.user?.id === GIGMATE_OWNER_ID) loadAdvertiserInbox();
   }
 
   async function toggleFollow(userId, isFollowing) {
