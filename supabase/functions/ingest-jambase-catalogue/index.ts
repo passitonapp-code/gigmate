@@ -6,7 +6,7 @@ const corsHeaders = {
 
 const SUPABASE_URL = (Deno.env.get("SUPABASE_URL") || "").replace(/\/$/, "");
 const INGEST_SECRET = Deno.env.get("EVENT_CATALOGUE_INGEST_SECRET") || "";
-const JAMBASE_KEY = Deno.env.get("JAMBASE_API_KEY") || "";
+const JAMBASE_KEY = Deno.env.get("JBD_API_KEY") || "";
 const COMMERCIAL_APPROVED = Deno.env.get("JAMBASE_COMMERCIAL_USE_APPROVED") || "";
 const PER_PAGE = 100;
 const MAX_PAGES_PER_RUN = 5;
@@ -259,7 +259,7 @@ Deno.serve(async (request: Request) => {
     }, 412);
   }
   if (!JAMBASE_KEY) {
-    return json({ ready: false, provider: "jambase", setupRequired: ["JAMBASE_API_KEY"] }, 412);
+    return json({ ready: false, provider: "jambase", setupRequired: ["JBD_API_KEY"] }, 412);
   }
   if (!SUPABASE_URL || !SERVICE_KEY) return json({ error: "Supabase service configuration is missing." }, 500);
 
@@ -295,7 +295,7 @@ Deno.serve(async (request: Request) => {
       });
     }
     if (alreadyComplete && state.last_changes_sync_at &&
-        now.getTime() - Date.parse(state.last_changes_sync_at) < 12 * 60 * 60 * 1000) {
+        now.getTime() - Date.parse(state.last_changes_sync_at) < 60 * 60 * 1000) {
       await saveState({ sync_lock_until: null });
       return json({ ok: true, skipped: true, reason: "The next twice-daily delta sync is not due yet." });
     }
