@@ -630,6 +630,7 @@ async function searchHeadliner(
   const normalised = rows.map((item: any) => normaliseHeadliner(item, location))
     .filter((event: GigmateEvent | null): event is GigmateEvent => !!event);
   const matched = normalised.filter(event =>
+    !!event.url &&
     eventInRange(event, startDate, endDate) &&
     eventMatchesQuery(event, query) &&
     eventMatchesGenre(event, genre) &&
