@@ -409,7 +409,7 @@ function isLikelyMusicPerformance(event: GigmateEvent, query: string): boolean {
     event.title, event.artist, event.genre, event.description, event.venue
   ].join(" "));
   // Do not mistake music classes, workshops or hobby activities for gigs.
-  if (/\b(workshop|masterclass|lesson|lessons|training|course|class|classes|storytime|story time|baby rhyme|babies|weaving|painting|paint and sip|craft|retreat|yoga|volunteer|walking tour|museum tour)\b/i.test(text)) {
+  if (/\b(workshop|masterclass|lesson|lessons|training|course|class|classes|storytime|story time|baby rhyme|babies|baby|toddler|infants?|first 5 forever|cheeky monkey|rhymes?|weaving|painting|paint and sip|craft|retreat|yoga|volunteer|walking tour|museum tour|guided tour|talk|panel|lecture|book launch|heritage stories)\b/i.test(text)) {
     return false;
   }
   const performanceTerms = /\b(music|concert|gig|band|festival|live|dj|tour|tribute|singer|songwriter|orchestra|symphony|opera|jazz|rock|metal|punk|hip.?hop|rap|blues|classical|pop|electronic|techno|house|drum.?and.?bass|country|folk|reggae|choir|ensemble|performance|musician|vocalist)\b/i;
@@ -492,13 +492,13 @@ function normaliseBrisbaneCouncil(item: any): GigmateEvent | null {
     .replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&")
     .replace(/\s+/g, " ").trim();
   const eventUrl = bookingLink || item.web_link || item.url || "";
-  const type = listText(item.event_type || item.primaryeventtype || item.eventtype || "Music");
+  const type = listText(item.event_type || item.primaryeventtype || item.eventtype);
   return {
     id: "brisbane-council-" + String(item.uid || item.recordid || item.id || [item.subject, date, item.location].join("-")),
     source: "brisbane-council",
     title: item.subject || item.title || "Brisbane music event",
     artist: item.artist || undefined,
-    genre: type || "Music",
+    genre: type || undefined,
     venue: item.venue || item.location || undefined,
     city: "Brisbane",
     region: "Queensland",
