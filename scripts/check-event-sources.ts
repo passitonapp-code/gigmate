@@ -418,7 +418,7 @@ assert(edgeCode.includes("ALL_EVENTS_API_KEY") &&
   edgeCode.includes("X-API-Key") && edgeCode.includes("allevents-filtered"),
   "AllEvents city search integration or secure server-side key handling is missing");
 assert(app.includes('ev.source === "allevents"') &&
-  app.includes('"Data from AllEvents"') && app.includes('pagination.mode === "allevents-city"'),
+  app.includes('"Data from AllEvents"') && app.includes('pagination.mode === "allevents-filtered"'),
   "Discover does not label AllEvents city results or pagination");
 assert(app.includes('functions.invoke("search-nearby-specials"'),
   "Frontend is not calling the source-verified venue specials function");
