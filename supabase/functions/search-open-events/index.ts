@@ -436,7 +436,7 @@ async function searchAllEventsCity(
     const cacheKey = [
       "allevents:city", normalText(city.city), normalText(city.state || ""),
       normalText(city.country), startDate, endDate,
-      normalText(query), normalText(genre), "page", pageNumber
+      normalText(query), "page", pageNumber
     ].join(":");
     const payload = await fetchSharedPayload(cacheKey, async () => {
       const url = new URL("https://developer.allevents.in/v1/events/list_es");
@@ -446,8 +446,9 @@ async function searchAllEventsCity(
       url.searchParams.set("sdate", startDate);
       url.searchParams.set("edate", endDate);
       url.searchParams.set("category", "music");
+      // AllEvents keyword searches event, venue and organiser names, not a structured sub-genre field.
+      // For genre-only requests search the city music category, then classify locally.
       if (query) url.searchParams.set("keyword", query);
-      else if (genre) url.searchParams.set("keyword", genre);
       url.searchParams.set("sort", "date");
       url.searchParams.set("page", String(pageNumber));
       url.searchParams.set("reqRows", "10");
