@@ -138,6 +138,10 @@ function extractEvents(payload: any): any[] {
   if (Array.isArray(payload?.results)) return payload.results;
   if (Array.isArray(payload?.data)) return payload.data;
   if (Array.isArray(payload?.items)) return payload.items;
+  if (Array.isArray(payload?.concerts)) return payload.concerts;
+  if (Array.isArray(payload?.data?.events)) return payload.data.events;
+  if (Array.isArray(payload?.data?.items)) return payload.data.items;
+  if (Array.isArray(payload?.results?.events)) return payload.results.events;
   return [];
 }
 async function fetchJson(url: URL, timeoutMs = 15000, cacheTtlMs = 300000): Promise<any> {
@@ -240,38 +244,47 @@ function normaliseStung(item: any): GigmateEvent | null {
     description: item.description || item.summary || ""
   };
 }
-async function searchStung(query: string, location: string, genre: string, startDate: string, endDate: string): Promise<GigmateEvent[]> {
-  let url: URL;
-  if (query) {
-    url = new URL("https://api.stungevents.com/search");
-    url.searchParams.set("q", query);
-  } else {
-    url = new URL("https://api.stungevents.com/events");
-    url.searchParams.set("category", "concerts");
-    url.searchParams.set("from", startDate);
-    url.searchParams.set("to", endDate);
-    url.searchParams.set("limit", "100");
-    url.searchParams.set("offset", "0");
-    if (location && normalText(location) !== "anywhere") {
-      const parts = location.split(",").map((v: string) => v.trim());
-      const city = parts[0];
-      const countryCode = parts.length === 1 ? countryCodeFor(city) : countryCodeFor(parts[parts.length - 1]);
-      if (countryCode && parts.length === 1) url.searchParams.set("country", countryCode);
-      else {
-        url.searchParams.set("city", city);
-        if (countryCode) url.searchParams.set("country", countryCode);
-      }
+async function searchStung(query: string, location: string, genre: string, startDate: string, endDate: string, diagnostic: Record<string, unknown> = {}): Promise<GigmateEvent[]> {
+  const eventsUrl = new URL("https://api.stungevents.com/events");
+  eventsUrl.searchParams.set("category", "concerts");
+  eventsUrl.searchParams.set("from", startDate);
+  eventsUrl.searchParams.set("to", endDate);
+  eventsUrl.searchParams.set("limit", "100");
+  eventsUrl.searchParams.set("offset", "0");
+  if (location && normalText(location) !== "anywhere") {
+    const parts = location.split(",").map((v: string) => v.trim());
+    const city = parts[0];
+    const code = parts.length === 1 ? countryCodeFor(city) : countryCodeFor(parts[parts.length - 1]);
+    if (code && parts.length === 1) eventsUrl.searchParams.set("country", code);
+    else {
+      eventsUrl.searchParams.set("city", city);
+      if (code) eventsUrl.searchParams.set("country", code);
     }
   }
-  const payload = await fetchJson(url);
-  return extractEvents(payload).map(normaliseStung).filter((event: GigmateEvent | null): event is GigmateEvent => !!event &&
-    eventInRange(event, startDate, endDate) && eventMatchesQuery(event, query) &&
-    eventMatchesGenre(event, genre) && eventMatchesLocation(event, location));
+  const urls = [eventsUrl];
+  if (query) {
+    const searchUrl = new URL("https://api.stungevents.com/search");
+    searchUrl.searchParams.set("q", query);
+    urls.push(searchUrl);
+  }
+  const payloads = await Promise.all(urls.map(url => fetchJson(url)));
+  const rows = payloads.flatMap(extractEvents);
+  const uniqueRows = new Map<string, any>();
+  rows.forEach((item: any, index: number) => uniqueRows.set(String(item.slug || item.id || [item.title, item.start_utc, item.city, index].join("|")), item));
+  const raw = [...uniqueRows.values()];
+  const normalised = raw.map(normaliseStung).filter((event: GigmateEvent | null): event is GigmateEvent => !!event);
+  const matched = normalised.filter(event => eventInRange(event, startDate, endDate) &&
+    eventMatchesQuery(event, query) && eventMatchesGenre(event, genre) && eventMatchesLocation(event, location));
+  diagnostic.rawCount = raw.length;
+  diagnostic.normalisedCount = normalised.length;
+  diagnostic.matchedCount = matched.length;
+  diagnostic.sampleFields = raw[0] ? Object.keys(raw[0]).slice(0, 18) : [];
+  diagnostic.requestedCity = location;
+  return matched;
 }
-
 function normaliseCommusic(item: any): GigmateEvent | null {
   const venue = item.venue && typeof item.venue === "object" ? item.venue : {};
-  const rawDate = item.start_at || item.starts_at || item.start_date || item.date_start || item.start_datetime || item.start_utc || item.event_start || item.event_start_at || item.event_date || item.date || item.datetime;
+  const rawDate = item.start_at || item.startAt || item.starts_at || item.start_date || item.date_start || item.start_datetime || item.startDateTime || item.start_utc || item.event_start || item.event_start_at || item.event_date || item.date || item.datetime || item.start;
   const date = safeIsoDate(rawDate);
   if (!date) return null;
   const artists = item.artists || item.lineup || item.performers || item.artist;
@@ -292,21 +305,35 @@ function normaliseCommusic(item: any): GigmateEvent | null {
     description: item.description || item.summary || ""
   };
 }
-async function searchCommusic(query: string, location: string, genre: string, startDate: string, endDate: string): Promise<GigmateEvent[]> {
-  const url = new URL("https://commusicenter.com/api/v1/events");
-  url.searchParams.set("limit", "50");
-  url.searchParams.set("offset", "0");
-  if (location && normalText(location) !== "anywhere") {
-    const parts = location.split(",").map((v: string) => v.trim());
-    const first = parts[0];
-    if (!countryCodeFor(first)) url.searchParams.set("city", first);
+async function searchCommusic(query: string, location: string, genre: string, startDate: string, endDate: string, diagnostic: Record<string, unknown> = {}): Promise<GigmateEvent[]> {
+  const pages = location && normalText(location) !== "anywhere" ? 3 : 2;
+  const urls: URL[] = [];
+  for (let page = 0; page < pages; page++) {
+    const url = new URL("https://commusicenter.com/api/v1/events");
+    url.searchParams.set("limit", "50");
+    url.searchParams.set("offset", String(page * 50));
+    if (location && normalText(location) !== "anywhere") {
+      const parts = location.split(",").map((v: string) => v.trim());
+      const first = parts[0];
+      if (!countryCodeFor(first)) url.searchParams.set("city", first);
+    }
+    urls.push(url);
   }
-  const payload = await fetchJson(url);
-  return extractEvents(payload).map(normaliseCommusic).filter((event: GigmateEvent | null): event is GigmateEvent => !!event &&
-    eventInRange(event, startDate, endDate) && eventMatchesQuery(event, query) &&
-    eventMatchesGenre(event, genre) && eventMatchesLocation(event, location));
+  const payloads = await Promise.all(urls.map(url => fetchJson(url)));
+  const rows = payloads.flatMap(extractEvents);
+  const seen = new Map<string, any>();
+  rows.forEach((item: any, index: number) => seen.set(String(item.id || item.slug || [item.title, item.start_at || item.date, item.city, index].join("|")), item));
+  const raw = [...seen.values()];
+  const normalised = raw.map(normaliseCommusic).filter((event: GigmateEvent | null): event is GigmateEvent => !!event);
+  const matched = normalised.filter(event => eventInRange(event, startDate, endDate) &&
+    eventMatchesQuery(event, query) && eventMatchesGenre(event, genre) && eventMatchesLocation(event, location));
+  diagnostic.rawCount = raw.length;
+  diagnostic.normalisedCount = normalised.length;
+  diagnostic.matchedCount = matched.length;
+  diagnostic.sampleFields = raw[0] ? Object.keys(raw[0]).slice(0, 18) : [];
+  diagnostic.requestedCity = location;
+  return matched;
 }
-
 function isClassicalGenre(genre: string): boolean {
   return /classical|opera|orchestral|orchestra|chamber|choral|symphony|keyboard/i.test(genre);
 }
@@ -454,19 +481,31 @@ Deno.serve(async (request: Request) => {
     const days = Math.round((Date.parse(endDate + "T00:00:00Z") - Date.parse(startDate + "T00:00:00Z")) / 86400000) + 1;
     if (days > 31) return json({ error: "Choose a date range of 31 days or less." }, 400);
 
+    const providerDiagnostics: Record<string, unknown>[] = [];
     const providers = [
-      { name: "MALRO", run: () => searchMalro(query, location, startDate, endDate) },
-      { name: "StungEvents", run: () => searchStung(query, location, genre, startDate, endDate) },
-      { name: "Commusic Center", run: () => searchCommusic(query, location, genre, startDate, endDate) },
-      { name: "Classical Concert Map", run: () => searchClassicalMap(genre, location, startDate, endDate) },
-      ...(shouldSearchLml(location) ? [{ name: "Live Music Locator", run: () => searchLml(query, location, genre, startDate, endDate) }] : [])
+      { name: "MALRO", run: (detail: Record<string, unknown>) => searchMalro(query, location, startDate, endDate) },
+      { name: "StungEvents", run: (detail: Record<string, unknown>) => searchStung(query, location, genre, startDate, endDate, detail) },
+      { name: "Commusic Center", run: (detail: Record<string, unknown>) => searchCommusic(query, location, genre, startDate, endDate, detail) },
+      { name: "Classical Concert Map", run: (detail: Record<string, unknown>) => searchClassicalMap(genre, location, startDate, endDate) },
+      ...(shouldSearchLml(location) ? [{ name: "Live Music Locator", run: (detail: Record<string, unknown>) => searchLml(query, location, genre, startDate, endDate) }] : [])
     ];
-    const settled = await Promise.allSettled(providers.map(provider => provider.run()));
+    const settled = await Promise.allSettled(providers.map(async provider => {
+      const detail: Record<string, unknown> = { name: provider.name };
+      providerDiagnostics.push(detail);
+      const results = await provider.run(detail);
+      if (detail.matchedCount === undefined) detail.matchedCount = results.length;
+      return results;
+    }));
     const events: GigmateEvent[] = [];
     const errors: string[] = [];
     settled.forEach((result, index) => {
       if (result.status === "fulfilled") events.push(...result.value);
-      else errors.push(providers[index].name + ": " + String((result.reason as any)?.message || result.reason));
+      else {
+        const reason = String((result.reason as any)?.message || result.reason);
+        errors.push(providers[index].name + ": " + reason);
+        const detail = providerDiagnostics.find(item => item.name === providers[index].name);
+        if (detail) detail.error = reason;
+      }
     });
     const sorted = dedupeEvents(events);
     return json({
