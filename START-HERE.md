@@ -258,3 +258,18 @@ This project is a working foundation, but complete these checks first:
 - Test invitation access with a second account.
 - Read and complete the Privacy and Terms pages for your operator details.
 - Review current data provider terms and keep required attribution.
+
+
+## Enable major-band and international tour searches
+
+Gigmate includes a Ticketmaster Discovery API integration for artist, band, city and date searches. Ticketmaster provides public developer access with a published default daily quota; a developer API key is required. This does not add a separate monthly API subscription in Ticketmaster's published developer documentation, but access remains subject to Ticketmaster's API terms and usage limits.
+
+1. Create a developer account at https://developer.ticketmaster.com/.
+2. In the developer portal, open your default application and copy its **Consumer Key** (this is the API key).
+3. Open the Supabase project's [Edge Function Secrets](https://supabase.com/dashboard/project/zwkwvvgjuqqtsvztsthm/functions/secrets) page.
+4. Add a secret with **Key** `TICKETMASTER_API_KEY` and **Value** set to the Consumer Key you copied, then press **Save**.
+5. Do not put the key in `supabase-config.js`, `app.js`, GitHub, or a message. It must remain in Supabase's server-side secrets.
+
+Supabase makes a newly saved secret available to deployed Edge Functions without redeploying. After saving it, return to Gigmate and search an artist such as Metallica, Coldplay or Foo Fighters, set a city (or Anywhere), and choose the date range.
+
+The integration searches Ticketmaster for music listings and merges those results with Gigmate's other sources. Coverage depends on the markets and events in Ticketmaster's catalogue; it does not guarantee every tour date or every venue.
