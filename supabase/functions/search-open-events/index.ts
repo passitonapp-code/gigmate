@@ -478,8 +478,9 @@ Deno.serve(async (request: Request) => {
         errors: [],
         providerDiagnostics: diagnostics,
         pagination,
+        rateLimited: Boolean(pagination?.quotaLimited),
         setupRequired: [],
-        coverageNote: "For genre searches Gigmate scans up to 20 cached 100-event catalogue pages for the selected dates and location before filtering. Tickets.dev does not provide a structured genre field, so Gigmate uses performer and event-name aliases, including known classic-rock acts.",
+        coverageNote: "Shared event pages cover a rolling 365-day window and are reused across visitors with different date filters. Genre searches scan up to 20 cached 100-event pages for the selected location before matching event and performer names. Tickets.dev does not provide structured music genre tags; Gigmate uses text matching and known classic-rock artist aliases.",
         source: { id: "ticketsdev", name: "Tickets.dev", url: "https://tickets.dev/events-api" }
       });
     } catch (error) {
