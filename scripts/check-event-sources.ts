@@ -250,3 +250,22 @@ for (const location of ["Brisbane", "Melbourne", "Anywhere"]) {
     console.log("Gigmate exact next-three-days " + location + " ERROR: " + String(error));
   }
 }
+
+console.log("\n=== Commusic raw API payload diagnostics ===");
+for (const [label, endpoint] of [
+  ["Commusic stats", "https://commusicenter.com/api/v1/stats"],
+  ["Commusic events limit 5", "https://commusicenter.com/api/v1/events?limit=5&offset=0"]
+]) {
+  try {
+    const response = await fetch(endpoint, {
+      headers: { "Accept": "application/json", "User-Agent": "Gigmate/1.0" },
+      signal: AbortSignal.timeout(15000)
+    });
+    const raw = await response.text();
+    let parsed: any = null;
+    try { parsed = JSON.parse(raw); } catch (_) {}
+    console.log(label + ": HTTP " + response.status + "; body=" + raw.slice(0, 5000));
+  } catch (error) {
+    console.log(label + ": ERROR " + String(error));
+  }
+}
