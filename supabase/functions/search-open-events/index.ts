@@ -561,13 +561,12 @@ Deno.serve(async (request: Request) => {
     const scopedLocation = location.toLowerCase() !== "anywhere" ? location : "";
     const apiQuery = userQuery || scopedLocation || genre || "concert";
     const diagnostics: Record<string, unknown>[] = [];
+    let pagination: Record<string, unknown> = {};
+    let events: GigmateEvent[] = [];
+    let catalogueTotal = 0;
+    let catalogueScanned = 0;
+    let scanTruncated = false;
     try {
-      let pagination: Record<string, unknown> = {};
-      let events: GigmateEvent[] = [];
-      let catalogueTotal = 0;
-      let catalogueScanned = 0;
-      let scanTruncated = false;
-
       const allEventsApiKey = Deno.env.get("ALL_EVENTS_API_KEY")?.trim() || "";
       let usedAllEvents = false;
 
