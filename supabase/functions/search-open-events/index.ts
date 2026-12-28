@@ -64,9 +64,9 @@ function genreAliases(genre: string): string[] {
   const aliases: Record<string, string[]> = {
     electronic: ["electronic", "techno", "house", "trance", "dnb", "drumbass", "electro", "edm"],
     edm: ["electronic", "techno", "house", "trance", "dnb", "drumbass", "electro", "edm"],
-    drumbass: ["drumbass", "dnb"], dnb: ["drumbass", "dnb"],
-    hiphop: ["hiphop", "rap"], rap: ["rap", "hiphop"],
-    rb: ["rb", "rnb", "rhythmandblues", "soul"], rnb: ["rb", "rnb", "rhythmandblues", "soul"],
+    drumbass: ["drum and bass", "drumbass", "dnb"], dnb: ["drum and bass", "drumbass", "dnb"],
+    hiphop: ["hip hop", "hiphop", "rap"], rap: ["hip hop", "hiphop", "rap"],
+    rb: ["r and b", "r b", "rnb", "rhythm and blues", "soul"], rnb: ["r and b", "r b", "rnb", "rhythm and blues", "soul"],
     indie: ["indie", "alternative"], alternative: ["alternative", "indie"],
     classical: ["classical", "orchestral", "opera", "chamber", "choral", "keyboard", "symphony"],
     orchestra: ["orchestra", "orchestral", "symphony", "classical"],
@@ -78,8 +78,21 @@ function genreAliases(genre: string): string[] {
 }
 function eventMatchesGenre(event: GigmateEvent, genre: string): boolean {
   if (!genre) return true;
-  const haystack = normalText([event.genre, event.title, event.artist, event.description].join(" ")).replace(/[^a-z0-9]/g, "");
-  return genreAliases(genre).some(term => haystack.includes(term.replace(/[^a-z0-9]/g, "")));
+  const key = normalText(genre).replace(/[^a-z0-9]/g, "");
+  const haystack = normalText([event.genre, event.title, event.artist, event.description].join(" "));
+  // Avoid matching unrelated event names such as "Rock climbing" as music genres.
+  if (key === "rock" && /\brock[ -]?climbing\b|\brock fishing\b|\brock pool\b/.test(haystack)) return false;
+  if ((key === "electronic" || key === "edm" || key === "house") &&
+      /\bhouse party\b/.test(haystack) && !/\bhouse music\b/.test(haystack)) return false;
+  if (key === "pop" && /\bpop[ -]?up\b/.test(haystack)) return false;
+  if (key === "metal" && /\bmetal(work|working|sculpture|fabrication)\b/.test(haystack)) return false;
+  const matchesTerm = (term: string) => {
+    const words = normalText(term).split(/[^a-z0-9]+/).filter(Boolean);
+    if (!words.length) return false;
+    const pattern = words.join("[^a-z0-9]+");
+    return new RegExp("(^|[^a-z0-9])" + pattern + "($|[^a-z0-9])").test(haystack);
+  };
+  return genreAliases(genre).some(matchesTerm);
 }
 const COUNTRY_CODES: Record<string, string> = {
   australia: "AU", au: "AU", "new zealand": "NZ", nz: "NZ",
@@ -416,7 +429,7 @@ function isLikelyMusicPerformance(event: GigmateEvent, query: string): boolean {
   ].join(" "));
 
   // Exclude classes, children's activities, talks and audiovisual screenings.
-  if (/\b(workshop|masterclass|lesson|lessons|training|course|class|classes|storytime|story time|baby rhyme|babies|baby|toddler|infants?|first 5 forever|cheeky monkey|kids? groups?|rhymes?|weaving|painting|paint and sip|craft|retreat|yoga|volunteer|walking tour|museum tour|guided tour|talk|panel|lecture|book launch|heritage stories|planetarium|skydome|astronomy|screening|film|movie|cinema|immersive experience|projection|exhibition|sound and light show)\b/i.test(text)) {
+  if (/\b(workshop|masterclass|lesson|lessons|training|course|class|classes|storytime|story time|baby rhyme|babies|baby|toddler|infants?|first 5 forever|cheeky monkey|kids? groups?|rhymes?|weaving|painting|paint and sip|craft|retreat|yoga|volunteer|walking tour|museum tour|guided tour|talk|panel|lecture|book launch|heritage stories|planetarium|skydome|astronomy|screening|film|movie|cinema|immersive experience|projection|exhibition|sound and light show|fitness|workout|exercise|climb(?:ing)?|zumba|running club|cycling class)\b/i.test(text)) {
     return false;
   }
 
@@ -825,7 +838,7 @@ Deno.serve(async (request: Request) => {
         if (detail) detail.error = reason;
       }
     });
-    const sorted = dedupeEvents(events);
+    const sorted = dedupeEvents(events.filter(event => eventMatchesGenre(event, genre)));
     return json({
       events: sorted,
       errors,
