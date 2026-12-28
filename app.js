@@ -36,9 +36,9 @@
     const aliases = {
       electronic: ["electronic", "techno", "house", "trance", "dnb", "drumbass", "electro", "edm"],
       edm: ["electronic", "techno", "house", "trance", "dnb", "drumbass", "electro", "edm"],
-      drumbass: ["drumbass", "dnb"], dnb: ["drumbass", "dnb"],
-      hiphop: ["hiphop", "rap"], rap: ["rap", "hiphop"],
-      rb: ["rb", "rnb", "rhythmandblues", "soul"], rnb: ["rb", "rnb", "rhythmandblues", "soul"],
+      drumbass: ["drum and bass", "drumbass", "dnb"], dnb: ["drum and bass", "drumbass", "dnb"],
+      hiphop: ["hip hop", "hiphop", "rap"], rap: ["hip hop", "hiphop", "rap"],
+      rb: ["r and b", "r b", "rnb", "rhythm and blues", "soul"], rnb: ["r and b", "r b", "rnb", "rhythm and blues", "soul"],
       indie: ["indie", "alternative"], alternative: ["alternative", "indie"],
       classical: ["classical", "orchestral", "opera", "chamber", "choral", "keyboard", "symphony"],
       orchestra: ["orchestra", "orchestral", "symphony", "classical"],
@@ -46,8 +46,19 @@
       chamber: ["chamber", "classical"], opera: ["opera", "classical"],
       choral: ["choral", "choir", "classical"]
     };
-    const haystack = [event.genre, event.title, event.artist, event.description].join(" ").toLowerCase().replace(/[^a-z0-9]/g, "");
-    return (aliases[key] || [key]).some(term => haystack.includes(term));
+    const haystack = [event.genre, event.title, event.artist, event.description].join(" ").toLowerCase();
+    if (key === "rock" && /\brock[ -]?climbing\b|\brock fishing\b|\brock pool\b/.test(haystack)) return false;
+    if ((key === "electronic" || key === "edm" || key === "house") &&
+        /\bhouse party\b/.test(haystack) && !/\bhouse music\b/.test(haystack)) return false;
+    if (key === "pop" && /\bpop[ -]?up\b/.test(haystack)) return false;
+    if (key === "metal" && /\bmetal(work|working|sculpture|fabrication)\b/.test(haystack)) return false;
+    const matchesTerm = (term) => {
+      const words = String(term).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+      if (!words.length) return false;
+      const pattern = words.join("[^a-z0-9]+");
+      return new RegExp("(^|[^a-z0-9])" + pattern + "($|[^a-z0-9])").test(haystack);
+    };
+    return (aliases[key] || [key]).some(matchesTerm);
   }
   let supabase = null, session = null, isSignup = false, toastTimer = null, avatarUrl = "", activeConversationId = null, activeConversationPartner = null, messagePollTimer = null;
   const GIGMATE_OWNER_ID = "3bb7e59d-77cf-4978-b541-e75bb517ba21";
