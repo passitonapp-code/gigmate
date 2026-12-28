@@ -107,11 +107,11 @@
   }
   function currentSearchDates() {
     const start = $("search-start").value || todayISO();
-    const end = $("search-end").value || addDays(start, 179);
+    const end = $("search-end").value || addDays(start, 364);
     return { start, end };
   }
   async function init() {
-    $("search-start").value = todayISO(); $("search-end").value = addDays(todayISO(), 179);
+    $("search-start").value = todayISO(); $("search-end").value = addDays(todayISO(), 364);
     $("event-date").min = todayISO();
     if (!cfg.supabaseUrl || !cfg.supabasePublishableKey || !window.supabase?.createClient) {
       notify("Supabase configuration is missing. Check supabase-config.js.");
