@@ -66,6 +66,8 @@ a{color:inherit;text-decoration:none}button,input,select,textarea{font:inherit}.
 .special-schedule{font-size:11px;line-height:1.6;margin:0;color:var(--ink);overflow-wrap:anywhere}
 .special-schedule span{display:inline-block;margin-right:5px;font-size:9px;font-weight:900;letter-spacing:1px;color:var(--muted)}
 .special-source-note{font-size:10px;line-height:1.6;color:var(--muted);margin:2px 0 0}
+.nearby-special-directory-links{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:14px 0;border-top:1px solid var(--line);margin-top:12px}
+.nearby-special-directory-links p{flex:0 0 100%;margin:0;font-size:11px;color:var(--muted)}
 .invite-gate-card{max-width:760px}.invite-gate-card h3{font-family:'Barlow Condensed';font-size:31px;text-transform:uppercase;margin:0 0 8px}
 .invite-password-form{display:flex;align-items:end;gap:12px;margin-top:20px}.invite-password-form .field{flex:1}
 @media(max-width:680px){.invite-password-form{flex-direction:column;align-items:stretch}.invite-password-form .button{align-self:flex-start}}
