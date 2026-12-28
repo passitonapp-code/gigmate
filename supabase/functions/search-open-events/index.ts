@@ -219,8 +219,11 @@ async function searchTicketmaster(
   const url = new URL("https://app.ticketmaster.com/discovery/v2/events.json");
   url.searchParams.set("apikey", apiKey);
   url.searchParams.set("classificationName", "music");
-  url.searchParams.set("startDateTime", startDate + "T00:00:00Z");
-  url.searchParams.set("endDateTime", endDate + "T23:59:59Z");
+  // Pad the UTC query by one day on either side so local-date events in
+  // far-east and western time zones are not dropped; local dates are filtered below.
+  url.searchParams.set("startDateTime", addDays(startDate, -1) + "T00:00:00Z");
+  url.searchParams.set("endDateTime", addDays(endDate, 1) + "T23:59:59Z");
+  url.searchParams.set("locale", "*");
   url.searchParams.set("sort", "date,asc");
   url.searchParams.set("size", "100");
   if (query) url.searchParams.set("keyword", query);
