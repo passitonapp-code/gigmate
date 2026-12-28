@@ -198,7 +198,6 @@ for (const location of ["Gold Coast", "Brisbane", "Sydney", "Anywhere"]) {
   console.log("City-only search " + location + ": " + result.events.length + " matching events.");
 }
 
-if (!ticketsDevRateLimited) {
 console.log("\nRock genre search check");
 if (!ticketsDevRateLimited) {
   const rockWorld = await invokeGigmate("", "Anywhere", 1, "Rock");
@@ -207,28 +206,29 @@ if (!ticketsDevRateLimited) {
     console.log("Worldwide Rock genre search · " + rockWorld.events.length + " matches · scanned " +
       String(rockWorld.pagination?.catalogueScanned) + " of " + String(rockWorld.pagination?.catalogueTotal) + " catalogue events.");
   }
+}
+if (!ticketsDevRateLimited) {
+  const rockBrisbane = await invokeGigmate("", "Brisbane", 1, "Rock");
   if (!ticketsDevRateLimited) {
-    const rockBrisbane = await invokeGigmate("", "Brisbane", 1, "Rock");
-    if (!ticketsDevRateLimited) {
-      assert(rockBrisbane.pagination?.mode === "genre-filtered", "Brisbane Rock search did not use multi-page genre filtering");
-      assert(Number(rockBrisbane.pagination?.catalogueScanned || 0) > 100,
-        "Brisbane Rock search only scanned the first 100 catalogue events");
-      console.log("Brisbane Rock search · " + rockBrisbane.events.length + " matches · scanned " +
-        String(rockBrisbane.pagination?.catalogueScanned) + " of " + String(rockBrisbane.pagination?.catalogueTotal) + " catalogue events.");
-    }
+    assert(rockBrisbane.pagination?.mode === "genre-filtered", "Brisbane Rock search did not use multi-page genre filtering");
+    assert(Number(rockBrisbane.pagination?.catalogueScanned || 0) > 100,
+      "Brisbane Rock search only scanned the first 100 catalogue events");
+    console.log("Brisbane Rock search · " + rockBrisbane.events.length + " matches · scanned " +
+      String(rockBrisbane.pagination?.catalogueScanned) + " of " + String(rockBrisbane.pagination?.catalogueTotal) + " catalogue events.");
   }
+}
+if (!ticketsDevRateLimited) {
+  const classicRockBrisbane = await invokeGigmate("", "Brisbane", 1, "Classic Rock");
   if (!ticketsDevRateLimited) {
-    const classicRockBrisbane = await invokeGigmate("", "Brisbane", 1, "Classic Rock");
-    if (!ticketsDevRateLimited) {
-      assert(classicRockBrisbane.pagination?.mode === "genre-filtered", "Classic Rock search did not use multi-page genre filtering");
-      assert(Number(classicRockBrisbane.pagination?.catalogueScanned || 0) > 100,
-        "Classic Rock search only scanned the first 100 catalogue events");
-      console.log("Brisbane Classic Rock search · " + classicRockBrisbane.events.length + " matches · scanned " +
-        String(classicRockBrisbane.pagination?.catalogueScanned) + " of " + String(classicRockBrisbane.pagination?.catalogueTotal) + " catalogue events.");
-    }
+    assert(classicRockBrisbane.pagination?.mode === "genre-filtered", "Classic Rock search did not use multi-page genre filtering");
+    assert(Number(classicRockBrisbane.pagination?.catalogueScanned || 0) > 100,
+      "Classic Rock search only scanned the first 100 catalogue events");
+    console.log("Brisbane Classic Rock search · " + classicRockBrisbane.events.length + " matches · scanned " +
+      String(classicRockBrisbane.pagination?.catalogueScanned) + " of " + String(classicRockBrisbane.pagination?.catalogueTotal) + " catalogue events.");
   }
-} else {
-  console.log("Skipped live genre checks because the free daily catalogue allowance is exhausted.");
+}
+if (ticketsDevRateLimited) {
+  console.log("Skipped remaining live genre checks because the free daily catalogue allowance is exhausted.");
 }
 
 console.log("\nPagination checks");
