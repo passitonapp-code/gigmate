@@ -167,11 +167,11 @@ async function probeAlternativeUrl(label: string, url: string) {
       sample,
       htmlTitle: !payload ? (body.match(/<title[^>]*>(.*?)<\/title>/is)?.[1] || "") : "",
       bodyPreview: !payload ? body.replace(/<script[\s\S]*?<\/script>/gi, "").replace(/<style[\s\S]*?<\/style>/gi, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 10000) : "",
-      pageLinks: !payload ? [...body.matchAll(/<a\\b[^>]*href=["']([^"']+)["'][^>]*>([\\s\\S]*?)<\\/a>/gi)]
-        .slice(0, 120).map((m: any) => ({ href: m[1], text: String(m[2] || "").replace(/<[^>]+>/g, " ").replace(/\\s+/g, " ").trim().slice(0, 120) })) : [],
-      forms: !payload ? [...body.matchAll(/<form\\b[^>]*>[\\s\\S]*?<\\/form>/gi)]
+      pageLinks: !payload ? [...body.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)]
+        .slice(0, 120).map((m: any) => ({ href: m[1], text: String(m[2] || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 120) })) : [],
+      forms: !payload ? [...body.matchAll(/<form\b[^>]*>[\s\S]*?<\/form>/gi)]
         .slice(0, 10).map((m: any) => m[0].slice(0, 2000)) : [],
-      jsonLd: !payload ? [...body.matchAll(/<script[^>]*type=["']application\\/ld\\+json["'][^>]*>([\\s\\S]*?)<\\/script>/gi)]
+      jsonLd: !payload ? [...body.matchAll(/<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)]
         .slice(0, 20).map((m: any) => String(m[1]).slice(0, 4000)) : []
     };
     headlinerProbeReport.push(report);
