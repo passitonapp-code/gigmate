@@ -139,7 +139,7 @@ with matched as (
       or lower(coalesce(e.title,'') || ' ' || coalesce(e.artist,'') || ' ' || coalesce(e.description,'')) like '%' || lower(btrim(p_genre)) || '%'
     )
     and (
-      coalesce(nullif(btrim(p_location), ''), 'anywhere') = 'anywhere'
+      coalesce(nullif(lower(btrim(p_location)), ''), 'anywhere') = 'anywhere'
       or not exists (
         select 1
         from regexp_split_to_table(lower(btrim(p_location)), '[,[:space:]]+') as term(value)
