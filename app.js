@@ -2,6 +2,10 @@
   "use strict";
   const cfg = window.GIGMATE_CONFIG || {};
   const $ = (id) => document.getElementById(id);
+  let activeSearchSignature = "";
+  let activeSearchEvents = [];
+  let activeSearchPage = 1;
+  let activeSearchHasMore = false;
   const localDateISO = (date) => date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
   const todayISO = () => localDateISO(new Date());
   const addDays = (date, days) => { const d = new Date(date + "T12:00:00"); d.setDate(d.getDate() + days); return localDateISO(d); };
@@ -741,7 +745,7 @@
     return error?.message || String(error || "Unknown search error.");
   }
 
-  async function runSearch() {
+  async function runSearch(page = 1, append = false) {
     if (!supabase) return;
     const { start, end } = currentSearchDates();
     const query = $("search-query").value.trim();
@@ -749,16 +753,33 @@
     const genreName = $("search-genre").value.trim();
     if (end < start) return notify("The end date must be on or after the start date.");
 
-    $("result-summary").textContent = "Searching the global live-music catalogue and Gigmate events…";
-    $("results").innerHTML = '<div class="empty-state"><h3>Looking for good noise…</h3><p>Searching a single shared global event catalogue.</p></div>';
+    const signature = JSON.stringify([query, locationName, genreName, start, end]);
+    if (!append || signature !== activeSearchSignature) {
+      page = 1;
+      append = false;
+      activeSearchSignature = signature;
+      activeSearchEvents = [];
+      activeSearchPage = 1;
+      activeSearchHasMore = false;
+    }
+
+    $("result-summary").textContent = append
+      ? "Loading the next catalogue page…"
+      : "Searching the ticket-event catalogue and Gigmate community…";
+    if (!append) {
+      $("results").innerHTML = '<div class="empty-state"><h3>Looking for good noise…</h3><p>Searching the selected dates and location.</p></div>';
+    }
+
     const openPromise = supabase.functions.invoke("search-open-events", {
-      body: { query, location: locationName, genre: genreName, startDate: start, endDate: end }
+      body: { query, location: locationName, genre: genreName, startDate: start, endDate: end, page }
     });
-    const dbPromise = supabase.from("gigmate_events")
-      .select("id,title,artist,genre,event_type,venue,city,region,country,event_date,start_time,price_text,ticket_url,description,visibility")
-      .eq("status", "published").eq("visibility", "public")
-      .gte("event_date", start).lte("event_date", end)
-      .order("event_date", { ascending: true }).limit(200);
+    const dbPromise = append
+      ? Promise.resolve({ data: [], error: null })
+      : supabase.from("gigmate_events")
+        .select("id,title,artist,genre,event_type,venue,city,region,country,event_date,start_time,price_text,ticket_url,description,visibility")
+        .eq("status", "published").eq("visibility", "public")
+        .gte("event_date", start).lte("event_date", end)
+        .order("event_date", { ascending: true }).limit(200);
     const [openResult, dbResult] = await Promise.all([openPromise, dbPromise]);
 
     let community = [];
@@ -772,16 +793,34 @@
       matchesGenreFilter(ev, genreName) && matchesLocationFilter(ev, locationName)
     ).map(ev => ({
       id: "community-" + ev.id, source: "community", title: ev.title,
-      artist: ev.artist, genre: ev.genre, venue: ev.venue, city: ev.city,
+      artist: ev.artist, genre: ev.genre, eventType: ev.event_type,
+      venue: ev.venue, city: ev.city,
       region: ev.region, country: ev.country, date: ev.event_date,
       time: ev.start_time, price: ev.price_text, url: ev.ticket_url,
       description: ev.description
     }));
+
     const openEvents = Array.isArray(openResult.data?.events) ? openResult.data.events : [];
-    const all = [...community, ...openEvents].sort((x,y) =>
+    const pageEvents = [...community, ...openEvents];
+    const merged = new Map();
+    for (const event of (append ? [...activeSearchEvents, ...pageEvents] : pageEvents)) {
+      merged.set(String(event.id), event);
+    }
+    const all = [...merged.values()].sort((x,y) =>
       String(x.date).localeCompare(String(y.date)) ||
       String(x.time || "").localeCompare(String(y.time || "")));
-    renderResults(all, { query, location: locationName, start, end, needsKey: (openResult.data?.setupRequired || []).includes("TICKETS_DEV_API_KEY") });
+    activeSearchEvents = all;
+
+    const pagination = openResult.data?.pagination || {};
+    activeSearchPage = Number(pagination.page || page);
+    activeSearchHasMore = Boolean(pagination.hasMore);
+    renderResults(all, {
+      query, location: locationName, start, end,
+      page: activeSearchPage,
+      hasMore: activeSearchHasMore,
+      pagination,
+      needsKey: (openResult.data?.setupRequired || []).includes("TICKETS_DEV_API_KEY")
+    });
 
     const setupRequired = openResult.data?.setupRequired || [];
     const requestError = openResult.error
@@ -790,16 +829,23 @@
     const diagnostics = openResult.data?.providerDiagnostics || [];
     const activeFilters = [locationName.toLowerCase() !== "anywhere" ? locationName : "", genreName, query].filter(Boolean);
     let msg = all.length
-      ? all.length + " gig" + (all.length === 1 ? "" : "s") + " found · " + start + " to " + end + "."
+      ? all.length + " results shown"
       : setupRequired.includes("TICKETS_DEV_API_KEY")
-        ? "One setup step remains: create a free Tickets.dev API key and save it in Supabase as TICKETS_DEV_API_KEY. The website is ready; live catalogue results will appear once the key is added."
+        ? "One setup step remains: create a free Tickets.dev API key and save it in Supabase as TICKETS_DEV_API_KEY."
         : requestError
-          ? "Global gig search couldn't complete: " + requestError
-          : "No matching gigs were returned for these filters and dates.";
+          ? "Global event search couldn't complete: " + requestError
+          : "No matching ticketed events were returned for these filters and dates.";
+    if (pagination.total != null) {
+      msg += " · Tickets.dev page " + activeSearchPage +
+        " of " + String(pagination.numberOfPages || 1) +
+        " (" + String(pagination.total) + " catalogue matches before Gigmate filters).";
+    }
+    if (activeSearchHasMore) msg += " Use Load 100 more listings to continue.";
     if (activeFilters.length) msg += " Filters: " + activeFilters.join(" · ") + ".";
+    if (genreName) msg += " Genre matching is best-effort: Tickets.dev does not supply structured genre tags.";
     if (communityError) msg += " Community listings couldn't be loaded: " + communityError + ".";
     const diagnostic = diagnostics[0];
-    if (diagnostic?.cached) msg += " Shared global results reused from cache.";
+    if (diagnostic?.cached) msg += " Shared results reused from cache.";
     else if (diagnostic?.error) msg += " The global catalogue is temporarily unavailable.";
     $("result-summary").textContent = msg;
   }
@@ -807,32 +853,52 @@
     const root = $("results"); root.innerHTML = "";
     if (!events.length) {
       if (context.needsKey) {
-        root.innerHTML = '<div class="empty-state"><span class="empty-icon">✳</span><h3>Connect the global gig catalogue.</h3><p>Gigmate is ready to search one worldwide event database. It needs one free Tickets.dev API key before real events can appear. Catalogue searches are free; Gigmate does not use paid ticket captures.</p><div class="empty-actions"><a class="button button-primary" href="https://tickets.dev" target="_blank" rel="noopener noreferrer">Get a free API key ↗</a><a class="button button-quiet" href="https://tickets.dev/events-api" target="_blank" rel="noopener noreferrer">Read API details ↗</a></div><p class="form-hint">After creating the key, add it in Supabase → Edge Functions → Secrets as TICKETS_DEV_API_KEY.</p></div>';
+        root.innerHTML = '<div class="empty-state"><span class="empty-icon">✳</span><h3>Connect the global event catalogue.</h3><p>Gigmate is ready to search a worldwide ticketed-event database. Catalogue searches are free; Gigmate does not use paid ticket captures.</p><div class="empty-actions"><a class="button button-primary" href="https://tickets.dev" target="_blank" rel="noopener noreferrer">Get a free API key ↗</a><a class="button button-quiet" href="https://tickets.dev/events-api" target="_blank" rel="noopener noreferrer">Read API details ↗</a></div><p class="form-hint">The private API key is saved in Supabase Edge Function Secrets as TICKETS_DEV_API_KEY.</p></div>';
         return;
       }
       const place = String(context.location || "Anywhere");
       const words = [context.query || "live music gigs", place, "upcoming concerts"].join(" ");
       const webUrl = "https://www.google.com/search?q=" + encodeURIComponent(words);
       const mapUrl = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent("live music venues " + place);
-      root.innerHTML = '<div class="empty-state"><span class="empty-icon">✳</span><h3>No matching gigs in the global catalogue.</h3><p>Try a wider date range or remove a filter. You can also check live listings outside Gigmate.</p><div class="empty-actions"><a class="button button-primary" href="' + escapeHtml(webUrl) + '" target="_blank" rel="noopener noreferrer">Search the web ↗</a><a class="button button-quiet" href="' + escapeHtml(mapUrl) + '" target="_blank" rel="noopener noreferrer">Find local venues ↗</a></div></div>';
-      return;
+      root.innerHTML = '<div class="empty-state"><span class="empty-icon">✳</span><h3>No matching events on this page.</h3><p>Try another search or load the next catalogue page.</p><div class="empty-actions"><a class="button button-primary" href="' + escapeHtml(webUrl) + '" target="_blank" rel="noopener noreferrer">Search the web ↗</a><a class="button button-quiet" href="' + escapeHtml(mapUrl) + '" target="_blank" rel="noopener noreferrer">Find local venues ↗</a></div></div>';
+    } else {
+      events.forEach(ev => {
+        const card = document.createElement("article"); card.className = "event-card"; card.dataset.source = ev.source;
+        const sourceName = ev.source === "ticketsdev" ? "Tickets.dev event catalogue" : "Gigmate community";
+        const sourceTag = ev.source === "ticketsdev"
+          ? '<a class="source-tag" href="https://tickets.dev/events-api" target="_blank" rel="noopener noreferrer">Ticketed events ↗</a>'
+          : '<span class="source-tag">' + escapeHtml(sourceName) + '</span>';
+        const location = [ev.venue, ev.city, ev.region, ev.country].filter(Boolean).join(" · ");
+        const dateText = ev.date ? new Date(ev.date + "T12:00:00").toLocaleDateString(undefined, { weekday:"short", day:"numeric", month:"short", year:"numeric" }) : "Date TBA";
+        const link = safeUrl(ev.url);
+        const image = safeUrl(ev.image);
+        card.innerHTML = (image
+          ? '<div class="event-cover"><img src="' + escapeHtml(image) + '" alt="" loading="lazy" referrerpolicy="no-referrer"><span class="event-cover-date">' + escapeHtml(dateText) + '</span></div>'
+          : '<div class="event-card-top"></div>') +
+          '<div class="event-card-body"><div class="event-meta">' + (image ? '' : '<span>' + escapeHtml(dateText + (ev.time ? " · " + ev.time : "")) + '</span>') + sourceTag + '</div><h3>' + escapeHtml(ev.title || "Untitled event") + '</h3>' + (ev.artist ? '<p class="event-artist">' + escapeHtml(ev.artist) + '</p>' : '') + (ev.genre ? '<p class="event-detail event-genre">GENRE · ' + escapeHtml(ev.genre) + '</p>' : '') + '<p class="event-detail event-location">' + escapeHtml(location || "Location not supplied") + (ev.time ? ' · ' + escapeHtml(ev.time) : '') + '</p>' + (ev.price ? '<p class="event-price">' + escapeHtml(ev.price) + '</p>' : '') + (ev.description ? '<p class="event-detail event-description">' + escapeHtml(String(ev.description).slice(0, 150)) + '</p>' : '') + '<div class="event-card-bottom"><span class="event-detail">' + escapeHtml(sourceName) + '</span>' + (link ? '<a href="' + escapeHtml(link) + '" target="_blank" rel="noopener noreferrer">EVENT INFO ↗</a>' : '<span class="event-detail">No external link</span>') + '</div></div>';
+        root.append(card);
+      });
     }
-    events.forEach(ev => {
-      const card = document.createElement("article"); card.className = "event-card"; card.dataset.source = ev.source;
-      const sourceName = ev.source === "ticketsdev" ? "Global event catalogue · Tickets.dev" : "Gigmate community";
-      const sourceTag = ev.source === "ticketsdev"
-        ? '<a class="source-tag" href="https://tickets.dev/events-api" target="_blank" rel="noopener noreferrer">Global music events ↗</a>'
-        : '<span class="source-tag">' + escapeHtml(sourceName) + '</span>';
-      const location = [ev.venue, ev.city, ev.region, ev.country].filter(Boolean).join(" · ");
-      const dateText = ev.date ? new Date(ev.date + "T12:00:00").toLocaleDateString(undefined, { weekday:"short", day:"numeric", month:"short", year:"numeric" }) : "Date TBA";
-      const link = safeUrl(ev.url);
-      const image = safeUrl(ev.image);
-      card.innerHTML = (image
-        ? '<div class="event-cover"><img src="' + escapeHtml(image) + '" alt="" loading="lazy" referrerpolicy="no-referrer"><span class="event-cover-date">' + escapeHtml(dateText) + '</span></div>'
-        : '<div class="event-card-top"></div>') +
-        '<div class="event-card-body"><div class="event-meta">' + (image ? '' : '<span>' + escapeHtml(dateText + (ev.time ? " · " + ev.time : "")) + '</span>') + sourceTag + '</div><h3>' + escapeHtml(ev.title || "Untitled event") + '</h3>' + (ev.artist ? '<p class="event-artist">' + escapeHtml(ev.artist) + '</p>' : '') + (ev.genre ? '<p class="event-detail event-genre">GENRE · ' + escapeHtml(ev.genre) + '</p>' : '') + '<p class="event-detail event-location">' + escapeHtml(location || "Location not supplied") + (ev.time ? ' · ' + escapeHtml(ev.time) : '') + '</p>' + (ev.price ? '<p class="event-price">' + escapeHtml(ev.price) + '</p>' : '') + (ev.description ? '<p class="event-detail event-description">' + escapeHtml(String(ev.description).slice(0, 150)) + '</p>' : '') + '<div class="event-card-bottom"><span class="event-detail">' + escapeHtml(sourceName) + '</span>' + (link ? '<a href="' + escapeHtml(link) + '" target="_blank" rel="noopener noreferrer">EVENT INFO ↗</a>' : '<span class="event-detail">No external link</span>') + '</div></div>';
-      root.append(card);
-    });
+
+    if (context.hasMore) {
+      const pagination = document.createElement("div");
+      pagination.className = "results-pagination";
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "button button-quiet";
+      button.textContent = "Load 100 more listings";
+      button.addEventListener("click", () => {
+        button.disabled = true;
+        button.textContent = "Loading next page…";
+        runSearch((Number(context.page) || 1) + 1, true).catch(error => {
+          button.disabled = false;
+          button.textContent = "Retry loading more listings";
+          notify(error?.message || "Could not load the next page.");
+        });
+      });
+      pagination.append(button);
+      root.append(pagination);
+    }
   }
   async function processInviteIfPresent() {
     if (!pendingInvite.get("invite_event")) return;
