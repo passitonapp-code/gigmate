@@ -6,6 +6,8 @@
   let activeSearchEvents = [];
   let activeSearchPage = 1;
   let activeSearchHasMore = false;
+  let activeSpecialsPage = 1;
+  let activeSpecialsOffers = [];
   const localDateISO = (date) => date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
   const todayISO = () => localDateISO(new Date());
   const addDays = (date, days) => { const d = new Date(date + "T12:00:00"); d.setDate(d.getDate() + days); return localDateISO(d); };
@@ -429,37 +431,119 @@
     root.append(wrap);
   }
 
-  function renderVenueSpecialSearch(locationText) {
+  async function renderVenueSpecialSearch(locationText, page = 1, append = false) {
     const root = $("venue-specials");
     const message = $("venue-specials-message");
     const place = String(locationText || "").trim();
     if (!place) {
-      message.textContent = "Enter a city or suburb, or use your location to find local offer searches.";
+      message.textContent = "Enter a city or suburb to see actual local offers.";
       root.innerHTML = "";
       return;
     }
-    const query = terms => "https://www.google.com/search?q=" + encodeURIComponent(terms + " " + place);
-    const maps = "https://www.google.com/maps/search/?api=1&query=" +
-      encodeURIComponent("happy hour food specials drink specials " + place);
-    const cards = [
-      { title: "Food & drink near you", kicker: "MAP SEARCH", description: "Open a live map search for nearby pubs, bars, cafes and restaurants advertising specials.", url: maps, action: "Open map search ↗", tone: "map" },
-      { title: "Happy hours", kicker: "DRINK SPECIALS", description: "Search current happy-hour times, discounted drinks and venue promotions.", url: query("happy hour drink specials"), action: "Find happy hours ↗", tone: "drinks" },
-      { title: "Food specials", kicker: "MEAL DEALS", description: "Find advertised lunch deals, dinner specials, cheap eats and weekly menus.", url: query("food lunch dinner restaurant specials"), action: "Find food deals ↗", tone: "food" },
-      { title: "I'm Keen", kicker: "AUSTRALIAN OFFERS", description: "Search the Australian local dining and hospitality offers directory.", url: query("site:imkeen.com.au food drink specials"), action: "Search I'm Keen ↗", tone: "directory" },
-      { title: "Eat Drink Cheap", kicker: "AUSTRALIAN OFFERS", description: "Find local cheap eats and advertised restaurant deals.", url: query("site:eatdrinkcheap.com.au specials"), action: "Search Eat Drink Cheap ↗", tone: "directory" },
-      { title: "The Happiest Hour", kicker: "HAPPY HOUR DIRECTORY", description: "Look up bars and happy-hour offers in the selected area.", url: query("site:thehappiesthour.com happy hour"), action: "Search happy hours ↗", tone: "directory" }
-    ];
-    root.innerHTML = "";
-    cards.forEach(item => {
-      const card = document.createElement("article");
-      card.className = "venue-special-card specials-search-card specials-" + item.tone;
-      card.innerHTML = '<div class="special-card-top"><span class="special-kicker">' + escapeHtml(item.kicker) + '</span><span class="special-arrow">↗</span></div><h4>' +
-        escapeHtml(item.title) + '</h4><p class="special-search-description">' + escapeHtml(item.description) +
-        '</p><a class="button button-quiet small" href="' + escapeHtml(item.url) +
-        '" target="_blank" rel="noopener noreferrer">' + escapeHtml(item.action) + '</a>';
-      root.append(card);
+    if (!supabase) {
+      message.textContent = "The specials service is unavailable until Gigmate connects to Supabase.";
+      root.innerHTML = "";
+      return;
+    }
+    if (!append) {
+      activeSpecialsPage = 1;
+      activeSpecialsOffers = [];
+      root.innerHTML = '<div class="specials-start">Loading current venue offers and checking their published sources…</div>';
+    } else {
+      const loadButton = root.querySelector(".specials-load-more");
+      if (loadButton) { loadButton.disabled = true; loadButton.textContent = "Loading more offers…"; }
+    }
+    message.textContent = "Finding current food and drink specials in " + place + "…";
+
+    const { data, error } = await supabase.functions.invoke("search-nearby-specials", {
+      body: { location: place, page }
     });
-    message.textContent = "Search links for " + place + ". These open current venue and directory results; Gigmate does not invent offers or claim a promotion is still active.";
+    if (error) {
+      root.innerHTML = '<div class="specials-start">The verified offers feed could not be reached. Please try again.</div>';
+      message.textContent = await invokeErrorMessage(error);
+      return;
+    }
+    if (data?.error && !Array.isArray(data?.offers)) {
+      root.innerHTML = '<div class="specials-start">' + escapeHtml(data.error) + '</div>';
+      message.textContent = data.error;
+      return;
+    }
+    if (data?.error && Array.isArray(data?.offers) && !data.offers.length && !data.city) {
+      const supported = Array.isArray(data.supportedCities) ? data.supportedCities.join(", ") : "";
+      root.innerHTML = '<div class="specials-start"><strong>No verified offers feed for ' + escapeHtml(place) +
+        ' yet.</strong><p>' + escapeHtml(data.error) + '</p>' +
+        (supported ? '<p class="specials-supported">Currently indexed cities: ' + escapeHtml(supported) + '.</p>' : '') +
+        '</div>';
+      message.textContent = "No source-verified deals are indexed for this location.";
+      return;
+    }
+
+    const received = Array.isArray(data?.offers) ? data.offers : [];
+    const unique = new Map();
+    for (const offer of (append ? [...activeSpecialsOffers, ...received] : received)) {
+      unique.set(String(offer.id), offer);
+    }
+    activeSpecialsOffers = [...unique.values()];
+    activeSpecialsPage = Number(data?.page || page);
+
+    if (!append) root.innerHTML = "";
+    if (!activeSpecialsOffers.length) {
+      root.innerHTML = '<div class="specials-start"><strong>No current verified food or drink specials found in ' +
+        escapeHtml(data?.city?.name || place) + '.</strong><p>Gigmate only displays offers with an official source, current validity dates and a recent source check. It will not fill this space with search links or invented deals.</p></div>';
+    } else {
+      // Only add the new offers when loading another page. On a fresh search,
+      // render the full list returned by the first response.
+      const toRender = append ? received : activeSpecialsOffers;
+      toRender.forEach(offer => {
+        const card = document.createElement("article");
+        card.className = "venue-special-card actual-special-card";
+        const priceText = offer.price != null && Number.isFinite(Number(offer.price))
+          ? new Intl.NumberFormat(undefined, { style: "currency", currency: offer.currency || "AUD", maximumFractionDigits: 2 }).format(Number(offer.price))
+          : (offer.discountPercent != null ? Number(offer.discountPercent) + "% off" : "");
+        const details = [offer.serving, offer.priceBasis && offer.priceBasis !== "nett" ? offer.priceBasis : ""].filter(Boolean).join(" · ");
+        const locationLine = [offer.area, offer.address].filter(Boolean).join(" · ");
+        const checked = offer.lastChecked
+          ? "Source checked " + new Date(offer.lastChecked).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })
+          : "Official venue source";
+        const source = safeUrl(offer.sourceUrl);
+        const website = safeUrl(offer.venueWebsite);
+        card.innerHTML =
+          '<div class="special-offer-meta"><span class="special-kicker">✓ OFFICIAL SOURCE CHECKED</span>' +
+          (offer.category ? '<span class="special-category">' + escapeHtml(offer.category) + '</span>' : '') + '</div>' +
+          '<h4>' + escapeHtml(offer.venueName || "Local venue") + '</h4>' +
+          '<p class="special-offer-location">' + escapeHtml(locationLine || data?.city?.name || place) + '</p>' +
+          '<div class="actual-offer-title">' + escapeHtml(offer.title || "Current special") + '</div>' +
+          (priceText ? '<div class="actual-offer-price">' + escapeHtml(priceText) + (details ? '<small>' + escapeHtml(details) + '</small>' : '') + '</div>' : '') +
+          (offer.description ? '<p class="special-offer-description">' + escapeHtml(offer.description) + '</p>' : '') +
+          (offer.schedule ? '<p class="special-offer-schedule"><strong>When:</strong> ' + escapeHtml(offer.schedule) + '</p>' : '') +
+          (offer.conditions?.length ? '<p class="special-offer-conditions">' + escapeHtml(offer.conditions.join(" · ")) + '</p>' : '') +
+          (offer.validUntil ? '<p class="special-offer-conditions">Valid until ' + escapeHtml(new Date(offer.validUntil + "T12:00:00").toLocaleDateString()) + '</p>' : '') +
+          '<div class="special-offer-footer"><small>' + escapeHtml(checked) + '</small>' +
+          (source ? '<a href="' + escapeHtml(source) + '" target="_blank" rel="noopener noreferrer">Offer source ↗</a>' : '') +
+          (website && website !== source ? '<a href="' + escapeHtml(website) + '" target="_blank" rel="noopener noreferrer">Venue website ↗</a>' : '') +
+          '</div>';
+        root.append(card);
+      });
+    }
+
+    const hasMore = Boolean(data?.hasMore);
+    if (hasMore) {
+      const footer = document.createElement("div");
+      footer.className = "specials-pagination";
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "button button-quiet specials-load-more";
+      button.textContent = "Load more venue specials";
+      button.addEventListener("click", () => renderVenueSpecialSearch(place, activeSpecialsPage + 1, true));
+      footer.append(button);
+      root.append(footer);
+    }
+    const cityName = data?.city?.name || place;
+    const count = activeSpecialsOffers.length;
+    message.textContent = count
+      ? count + " current official-source food and drink offers shown for " + cityName +
+        (data?.area ? " · " + data.area : "") + ". Prices, times and source-check dates are shown on each card."
+      : "No current official-source offers found for " + cityName + ".";
   }
 
   function searchVenueSpecialsFromInput(event) {
@@ -467,32 +551,45 @@
     renderVenueSpecialSearch($("specials-location").value.trim());
   }
 
-  function findNearbyVenueSpecials() {
+  async function findNearbyVenueSpecials() {
     const input = $("specials-location");
     const root = $("venue-specials");
     const message = $("venue-specials-message");
     const button = $("use-my-location");
-    if (input.value.trim()) {
-      renderVenueSpecialSearch(input.value.trim());
-      return;
-    }
     if (!navigator.geolocation) {
-      message.textContent = "Location is unavailable in this browser. Enter a suburb or city instead.";
+      message.textContent = "Location is unavailable in this browser. Enter your city or suburb instead.";
       return;
     }
     button.disabled = true;
-    message.textContent = "Getting your location…";
+    message.textContent = "Finding your suburb…";
     root.innerHTML = "";
-    navigator.geolocation.getCurrentPosition(position => {
-      const place = position.coords.latitude.toFixed(4) + ", " + position.coords.longitude.toFixed(4);
-      input.value = place;
-      renderVenueSpecialSearch(place);
-      button.disabled = false;
+    navigator.geolocation.getCurrentPosition(async position => {
+      try {
+        const reverseUrl = new URL("https://nominatim.openstreetmap.org/reverse");
+        reverseUrl.searchParams.set("format", "jsonv2");
+        reverseUrl.searchParams.set("lat", String(position.coords.latitude));
+        reverseUrl.searchParams.set("lon", String(position.coords.longitude));
+        reverseUrl.searchParams.set("zoom", "10");
+        reverseUrl.searchParams.set("addressdetails", "1");
+        const response = await fetch(reverseUrl.toString(), { headers: { "Accept": "application/json" } });
+        if (!response.ok) throw new Error("Could not identify your suburb.");
+        const payload = await response.json();
+        const address = payload?.address || {};
+        const place = address.suburb || address.city_district || address.neighbourhood ||
+          address.city || address.town || address.municipality || address.village || "";
+        if (!place) throw new Error("No suburb or city name was returned for your location.");
+        input.value = place;
+        await renderVenueSpecialSearch(place);
+      } catch (error) {
+        message.textContent = (error?.message || "Location lookup failed.") + " Enter your city or suburb instead.";
+      } finally {
+        button.disabled = false;
+      }
     }, error => {
       button.disabled = false;
       message.textContent = error.code === 1
-        ? "Location permission was denied. Enter a suburb or city to search instead."
-        : "Your location could not be determined. Enter a suburb or city to search instead.";
+        ? "Location permission was denied. Enter your city or suburb instead."
+        : "Your location could not be determined. Enter your city or suburb instead.";
     }, { enableHighAccuracy: false, timeout: 12000, maximumAge: 300000 });
   }
 
