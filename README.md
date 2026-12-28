@@ -17,8 +17,8 @@ A responsive music and live-event discovery app.
 
 ## Features in this foundation
 
-- MALRO public cultural-event database search.
-- Live Music Locator public gig API search.
+- Search across currently connected public event feeds, including One Ticket, selected Headliner city feeds, Brisbane-only council data, Classical Concert Map, and the Victorian Live Music Locator.
+- Optional OpenWeb Ninja Google Events search (requires a separate API key; 10 results per query and country coverage varies).
 - Public Gigmate community event search.
 - Supabase email/password account signup and login.
 - Editable profile.
@@ -41,7 +41,7 @@ See the full guide for exact steps.
 
 ## Event data caveat
 
-Free event feeds are not complete worldwide tour databases. Results only include events provided by MALRO, Live Music Locator and Gigmate users. No JamBase or Ticketmaster dependency is included.
+Gigmate is not a complete worldwide tour database. Its no-key feeds are regional or limited. OpenWeb Ninja is an optional extra source with a 10-card-per-query Google Events limit, variable country coverage, and a separate API key. Ticketmaster is not enabled or required.
 
 ## Security reminder
 
