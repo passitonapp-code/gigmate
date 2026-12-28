@@ -953,14 +953,24 @@
         : requestError
           ? "Global event search couldn't complete: " + requestError
           : "No matching ticketed events were returned for these filters and dates.";
-    if (pagination.total != null) {
+    if (pagination.mode === "genre-filtered") {
+      msg += " · " + String(pagination.total || 0) + " " + genreName +
+        " matches after checking " + String(pagination.catalogueScanned || 0) +
+        " of " + String(pagination.catalogueTotal || 0) + " catalogue events.";
+      if (pagination.scanTruncated) msg += " The catalogue is larger than the 2,000-event scan limit; narrow the dates or city.";
+      if (!pagination.total && !requestError) {
+        msg = "No " + genreName + " matches found after checking " +
+          String(pagination.catalogueScanned || 0) + " events for " + locationName +
+          ". Search checks artist and event names because Tickets.dev does not supply official genre tags.";
+      }
+    } else if (pagination.total != null) {
       msg += " · Tickets.dev page " + activeSearchPage +
         " of " + String(pagination.numberOfPages || 1) +
-        " (" + String(pagination.total) + " catalogue matches before Gigmate filters).";
+        " (" + String(pagination.total) + " catalogue events in this date range).";
     }
     if (activeSearchHasMore) msg += " Use Load 100 more listings to continue.";
     if (activeFilters.length) msg += " Filters: " + activeFilters.join(" · ") + ".";
-    if (genreName) msg += " Genre matching is best-effort: Tickets.dev does not supply structured genre tags.";
+    if (genreName && pagination.mode !== "genre-filtered") msg += " Genre matching is based on available event and artist text; the provider has no official genre field.";
     if (communityError) msg += " Community listings couldn't be loaded: " + communityError + ".";
     const diagnostic = diagnostics[0];
     if (diagnostic?.cached) msg += " Shared results reused from cache.";
@@ -1004,7 +1014,7 @@
       const button = document.createElement("button");
       button.type = "button";
       button.className = "button button-quiet";
-      button.textContent = "Load 100 more listings";
+      button.textContent = "Load 100 more " + (context.query ? "search results" : "events");
       button.addEventListener("click", () => {
         button.disabled = true;
         button.textContent = "Loading next page…";
