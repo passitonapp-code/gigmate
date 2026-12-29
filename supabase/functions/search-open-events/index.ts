@@ -1456,11 +1456,11 @@ async function searchHelsinkiLinkedEvents(
 function xmlTextValue(block: string, name: string): string {
   const match = block.match(new RegExp("<" + name + "\\b[^>]*>([\\s\\S]*?)</" + name + ">", "i"));
   return String(match?.[1] || "")
-    .replace(/<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>/g, "$1")
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
     .replace(/<[^>]*>/g, " ")
     .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"').replace(/&apos;/g, "'")
-    .replace(/\\s+/g, " ").trim();
+    .replace(/\s+/g, " ").trim();
 }
 
 function xmlAttributeValue(attributes: string, name: string): string {
@@ -1468,7 +1468,7 @@ function xmlAttributeValue(attributes: string, name: string): string {
 }
 
 function parseCompactHongKongDate(value: string): string {
-  return /^\\d{8}$/.test(value)
+  return /^\d{8}$/.test(value)
     ? value.slice(0,4) + "-" + value.slice(4,6) + "-" + value.slice(6,8)
     : "";
 }
@@ -1513,24 +1513,24 @@ async function searchHongKongLcsd(
     }, "Hong Kong LCSD programme venues", ttl)
   ]);
 
-  const dateRows = [...String(datesXml).matchAll(/<event\\b([^>]*)>([\\s\\S]*?)<\\/event>/gi)];
+  const dateRows = [...String(datesXml).matchAll(/<event\b([^>]*)>([\s\S]*?)<\/event>/gi)];
   const dateMap = new Map<string, string[]>();
   for (const row of dateRows) {
     const id = xmlAttributeValue(row[1], "id");
     if (!id) continue;
-    const dates = [...row[2].matchAll(/<indate>\\s*<!\\[CDATA\\[(\\d{8})\\]\\]>\\s*<\\/indate>/gi)]
+    const dates = [...row[2].matchAll(/<indate>\s*<!\[CDATA\[(\d{8})\]\]>\s*<\/indate>/gi)]
       .map(match => parseCompactHongKongDate(match[1]))
       .filter(Boolean);
     dateMap.set(id, dates);
   }
 
   const venueMap = new Map<string, string>();
-  for (const row of String(venuesXml).matchAll(/<venue\\b([^>]*)>([\\s\\S]*?)<\\/venue>/gi)) {
+  for (const row of String(venuesXml).matchAll(/<venue\b([^>]*)>([\s\S]*?)<\/venue>/gi)) {
     const id = xmlAttributeValue(row[1], "id");
     if (id) venueMap.set(id, xmlTextValue(row[2], "venuee") || xmlTextValue(row[2], "venuec"));
   }
 
-  const rows = [...String(eventsXml).matchAll(/<event\\b([^>]*)>([\\s\\S]*?)<\\/event>/gi)];
+  const rows = [...String(eventsXml).matchAll(/<event\b([^>]*)>([\s\S]*?)<\/event>/gi)];
   const events: GigmateEvent[] = [];
   let musicProgrammes = 0;
   for (const row of rows) {
