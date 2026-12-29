@@ -854,6 +854,62 @@
     return error?.message || String(error || "Unknown search error.");
   }
 
+  function renderSearchEmptyState({ query, location, genre, start, end, partial, searchError, providerErrors, communityError }) {
+    const root = $("results");
+    root.innerHTML = "";
+
+    const card = document.createElement("div");
+    card.className = "empty-state";
+    const icon = document.createElement("div");
+    icon.className = "empty-icon";
+    icon.textContent = partial || searchError || communityError ? "⚠" : "🎸";
+
+    const heading = document.createElement("h3");
+    heading.textContent = searchError
+      ? "Gigmate couldn't complete this search"
+      : partial || communityError
+        ? "No gigs found — search may be incomplete"
+        : "No gigs found for these filters";
+
+    const filters = [];
+    if (query) filters.push("“" + query + "”");
+    if (genre) filters.push(genre);
+    if (location && location.toLowerCase() !== "anywhere") filters.push("in " + location);
+    if (start && end) filters.push(start + " to " + end);
+    const detail = document.createElement("p");
+    detail.textContent = searchError
+      ? "The event search service did not respond. Please try again. " + searchError
+      : "We searched " + (filters.join(" · ") || "the selected date range") +
+        ", but no matching gigs were returned. " +
+        (partial || communityError
+          ? "Some event sources could not be checked, so this result may be incomplete. Try again or broaden your search."
+          : "Try widening the dates or removing the genre or artist filter.");
+    card.append(icon, heading, detail);
+
+    if (genre) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "button button-quiet";
+      button.textContent = "Search without the genre filter";
+      button.addEventListener("click", () => {
+        $("search-genre").value = "";
+        runSearch(1, false).catch(error => notify(error?.message || "Could not retry the search."));
+      });
+      card.append(button);
+    }
+
+    if (Array.isArray(providerErrors) && providerErrors.length) {
+      const note = document.createElement("p");
+      note.className = "event-detail";
+      note.textContent = "Unavailable sources: " + providerErrors.slice(0, 3).join(", ") +
+        (providerErrors.length > 3 ? " and others" : "") + ".";
+      card.append(note);
+    }
+
+    root.append(card);
+    root.hidden = false;
+  }
+
   async function runSearch(page = 1, append = false) {
     if (!supabase) return;
     const { start, end } = currentSearchDates();
@@ -881,19 +937,20 @@
 
     const openPromise = supabase.functions.invoke("search-open-events", {
       body: { query, location: locationName, genre: genreName, startDate: start, endDate: end, page }
-    });
+    }).catch(error => ({ data: null, error }));
     const dbPromise = append
       ? Promise.resolve({ data: [], error: null })
       : supabase.from("gigmate_events")
         .select("id,title,artist,genre,event_type,venue,city,region,country,event_date,start_time,price_text,ticket_url,description,visibility")
         .eq("status", "published").eq("visibility", "public")
         .gte("event_date", start).lte("event_date", end)
-        .order("event_date", { ascending: true }).limit(200);
+        .order("event_date", { ascending: true }).limit(200)
+        .catch(error => ({ data: [], error }));
     const [openResult, dbResult] = await Promise.all([openPromise, dbPromise]);
 
     let community = [];
     let communityError = null;
-    if (dbResult.error) communityError = dbResult.error.message;
+    if (dbResult.error) communityError = dbResult.error.message || String(dbResult.error);
     else community = dbResult.data || [];
     const q = query.toLowerCase();
     community = community.filter(ev =>
@@ -921,8 +978,22 @@
     activeSearchEvents = all;
 
     const pagination = openResult.data?.pagination || {};
+    const diagnostics = Array.isArray(openResult.data?.providerDiagnostics)
+      ? openResult.data.providerDiagnostics : [];
+    const providerErrors = diagnostics
+      .filter(item => item && item.error)
+      .map(item => item.name || "Event provider");
+    const scanIncomplete = Boolean(
+      openResult.data?.rateLimited ||
+      openResult.data?.partial ||
+      pagination.quotaLimited ||
+      pagination.scanTruncated
+    );
+    const hasPartialFailures = scanIncomplete || providerErrors.length > 0 || Boolean(communityError);
+    const searchError = openResult.error ? await invokeErrorMessage(openResult.error) : "";
     activeSearchPage = Number(pagination.page || page);
     activeSearchHasMore = Boolean(pagination.hasMore);
+
     if (all.length) {
       $("results").hidden = false;
       $("results-toolbar").hidden = false;
@@ -931,33 +1002,39 @@
         page: activeSearchPage,
         hasMore: activeSearchHasMore,
         pagination,
-        partialScan: Boolean(pagination.quotaLimited || pagination.scanTruncated),
+        partialScan: scanIncomplete,
         rateLimited: Boolean(openResult.data?.rateLimited),
         allEventsSetupRequired: Boolean(openResult.data?.allEventsSetupRequired),
         needsKey: (openResult.data?.setupRequired || []).includes("TICKETS_DEV_API_KEY")
       });
-    } else {
-      $("results").innerHTML = "";
-      $("results").hidden = true;
-      $("results-toolbar").hidden = true;
-    }
-
-    if (all.length) {
       $("source-note").hidden = false;
-      const diagnostics = openResult.data?.providerDiagnostics || [];
       let msg = all.length + " results shown";
       if (pagination.total != null) msg += " · " + String(pagination.total) + " matching gigs";
       if (activeSearchHasMore) msg += " · Load more for additional listings";
+      if (hasPartialFailures) msg += " · Some sources were unavailable; results may be incomplete";
       const summary = $("result-summary");
       summary.textContent = msg;
       summary.hidden = false;
     } else {
-      $("result-summary").textContent = "";
-      $("result-summary").hidden = true;
+      $("results-toolbar").hidden = false;
+      $("result-summary").textContent = searchError
+        ? "Search could not be completed"
+        : hasPartialFailures
+          ? "No gigs returned — search may be incomplete"
+          : "No matching gigs found";
+      $("result-summary").hidden = false;
       $("source-note").hidden = true;
-      $("results").innerHTML = "";
-      $("results").hidden = true;
-      $("results-toolbar").hidden = true;
+      renderSearchEmptyState({
+        query,
+        location: locationName,
+        genre: genreName,
+        start,
+        end,
+        partial: hasPartialFailures,
+        searchError,
+        providerErrors,
+        communityError
+      });
     }
   }
   function renderResults(events, context = {}) {
