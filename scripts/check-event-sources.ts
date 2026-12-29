@@ -195,6 +195,32 @@ assert(ticketFairyDiag, "Gigmate did not check Ticket Fairy on a Melbourne Rock 
 assert(lmlDiag, "Gigmate did not check Live Music Locator on a one-year search");
 console.log("Gigmate Melbourne Rock: events=" + searchPayload.events.length +
   " · pagination=" + JSON.stringify(searchPayload.pagination || {}));
+async function searchGigmateLive(query: string, location: string, genre: string): Promise<any> {
+  const response = await fetch(supabaseUrl + "/functions/v1/search-open-events", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "apikey": publishableKey,
+      "Authorization": "Bearer " + publishableKey
+    },
+    body: JSON.stringify({ query, location, genre, startDate: today, endDate: oneYear, page: 1 }),
+    signal: AbortSignal.timeout(60000)
+  });
+  const payload = await readJson(response, "Gigmate " + (query || genre || "all gigs") + " in " + location);
+  assert(response.ok && Array.isArray(payload?.events), "Gigmate search failed for " + location);
+  const sourceSummary = (payload.providerDiagnostics || []).map((item: any) =>
+    item.name + "=" + (item.matchedCount ?? "n/a") + (item.error ? " [error]" : "")
+  ).join(" | ");
+  console.log("Gigmate live " + (query || genre || "all gigs") + " / " + location +
+    ": events=" + payload.events.length + " · " + JSON.stringify(payload.events.slice(0, 2).map((event: any) => ({
+      title:event.title, artist:event.artist, date:event.date, city:event.city, country:event.country, source:event.source
+    }))) + " · " + sourceSummary);
+  return payload;
+}
+const gigmateDarwin = await searchGigmateLive("", "Darwin", "");
+const gigmateLondon = await searchGigmateLive("", "London", "");
+const gigmateAnywhere = await searchGigmateLive("Metallica", "Anywhere", "");
+
 console.log("Provider diagnostics: " + diagnostics.map((item: any) =>
   item.name + "=" + (item.matchedCount ?? "n/a") + (item.error ? " [error: " + item.error + "]" : "")
 ).join(" | "));
@@ -238,6 +264,9 @@ const specialsCode = await Deno.readTextFile("supabase/functions/search-nearby-s
 const worker = await Deno.readTextFile("service-worker.js");
 
 assert(edgeCode.includes("https://www.ticketfairy.com/api/v1/events/listing"), "Ticket Fairy public API is missing");
+assert(edgeCode.includes('url.searchParams.set("section_type", "none")') &&
+  edgeCode.includes('"ticketfairy-v2"') && edgeCode.includes('const searchTerm = query || cityTerm || genre || ""'),
+  "Ticket Fairy must use the valid date-filter mode and search all events when no query is given");
 assert(edgeCode.includes("https://api.lml.live/gigs/query"), "Live Music Locator public API is missing");
 assert(edgeCode.includes("searchSupplementalEventSources"), "Supplemental sources are not part of the search flow");
 assert(edgeCode.includes("if (!usedAllEvents && apiKey)") && edgeCode.includes("catch (primaryError)"),
@@ -251,7 +280,9 @@ assert(edgeCode.includes("api.tickets.dev/v1/events") && edgeCode.includes("TICK
   "Primary Tickets.dev catalogue integration is missing");
 assert(!app.includes("Tickets.dev event catalogue") && !app.includes("escapeHtml(sourceName)") && !app.includes("sourceTag"),
   "A provider catalogue label is still rendered in the public gig UI");
-assert(app.includes("Searching gig listings and community events"), "Neutral search status text is missing");
+assert(app.includes('$("result-summary").hidden = true') &&
+  app.includes('if (all.length)') && html.includes('id="result-summary" class="result-summary" hidden'),
+  "Search summary text is not hidden when no gig results are returned");
 const communityStart = html.indexOf('<section id="community"');
 const specialsStart = html.indexOf('<section id="specials"');
 const messagesStart = html.indexOf('<section id="messages"');
