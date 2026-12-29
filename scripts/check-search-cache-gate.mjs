@@ -24,7 +24,7 @@ assert.ok(edge.includes("const ttlMs = eventCount === 0"),
   "empty/partial result caches must use shorter TTLs than successful results");
 assert.ok(edge.includes("countUnfilteredCatalogueMatches"),
   "genre-only zero results must report broader catalogue matches");
-assert.ok(edge.includes("gigmate-search-v13:"),
+assert.ok(edge.includes("gigmate-search-v14:"),
   "changed provider semantics must invalidate older search-result cache entries");
 
 const handlerStart = edge.indexOf("Deno.serve(async (request: Request) =>");
@@ -81,7 +81,7 @@ assert.ok(handler.includes("searchCentralEventCatalogue(") &&
   "the visitor flow must serve and cache central-database results");
 assert.ok(edge.includes("const ttlMs = eventCount === 0"),
   "empty search results must expire more quickly than positive results");
-assert.ok(edge.includes("gigmate-search-v13:"),
+assert.ok(edge.includes("gigmate-search-v14:"),
   "the new search architecture must invalidate old shared search responses");
 assert.ok(edge.includes("async function syncMalroGlobalCataloguePage(") &&
   edge.includes("input?.malroBulkMode === true"),
