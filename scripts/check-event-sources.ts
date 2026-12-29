@@ -76,6 +76,45 @@ if (ticketSeaSample?.slug) {
   assert(detailResponse.ok, "TicketSea event detail returned HTTP " + detailResponse.status);
 }
 
+console.log("\nNextkt public no-key marketplace event probes");
+async function probeNextkt(label: string, city: string, country: string, q: string): Promise<any> {
+  const url = new URL("https://api-partners.nextkt.com/storefront/events");
+  if (country) url.searchParams.set("country", country);
+  if (city) url.searchParams.set("city", city);
+  if (q) url.searchParams.set("q", q);
+  url.searchParams.set("category", "concerts");
+  url.searchParams.set("from", today);
+  url.searchParams.set("to", oneYear);
+  url.searchParams.set("limit", "50");
+  url.searchParams.set("page", "1");
+  const response = await fetch(url, {
+    headers: { "Accept": "application/json", "User-Agent": "Gigmate/1.0 (https://passitonapp-code.github.io/gigmate/)" },
+    signal: AbortSignal.timeout(30000)
+  });
+  const payload = await readJson(response, "Nextkt " + label);
+  assert(response.ok, "Nextkt " + label + " returned HTTP " + response.status);
+  const rows = Array.isArray(payload?.events) ? payload.events :
+    Array.isArray(payload?.data?.events) ? payload.data.events : [];
+  console.log("Nextkt " + label + ": HTTP " + response.status +
+    " · keys=" + JSON.stringify(Object.keys(payload || {})) +
+    " · count=" + rows.length +
+    " · sample=" + JSON.stringify(rows.slice(0, 3)).slice(0, 3200));
+  return payload;
+}
+const nextktCategoriesResponse = await fetch("https://api-partners.nextkt.com/public/event-categories", {
+  headers: { "Accept": "application/json" },
+  signal: AbortSignal.timeout(30000)
+});
+const nextktCategories = await readJson(nextktCategoriesResponse, "Nextkt categories");
+console.log("Nextkt concert categories: HTTP " + nextktCategoriesResponse.status +
+  " · " + JSON.stringify(nextktCategories?.categories || nextktCategories).slice(0, 1200));
+await probeNextkt("Darwin AU concerts", "Darwin", "AU", "");
+await probeNextkt("Melbourne AU concerts", "Melbourne", "AU", "");
+await probeNextkt("London GB concerts", "London", "GB", "");
+await probeNextkt("New York US concerts", "New York", "US", "");
+await probeNextkt("Global concerts", "", "", "");
+await probeNextkt("Metallica global", "", "", "Metallica");
+
 console.log("\nMALRO public CC BY 4.0 open event API probe");
 async function queryMalro(sql: string): Promise<any> {
   const url = "https://malro.org/sql/" + encodeURI(sql) + "?format=json";
