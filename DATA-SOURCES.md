@@ -142,7 +142,7 @@ Gigmate does not use JamBase, a paid AllEvents enterprise feed, Ticketmaster, or
 - The filters include concerts, opera, orchestra, festivals, rock, hard rock, metal, punk, blues, jazz, folk, hip-hop, country, reggae, soul, pop and other musical types.
 - MALRO stores country using ISO-3166 alpha-2 values. Gigmate normalises these for location search.
 - MALRO's general open-data licence is CC BY 4.0 unless an individual event says otherwise. Gigmate retains MALRO attribution and original organiser/booking links.
-- Events removed from a completed MALRO snapshot are marked inactive rather than being served indefinitely. Visitors search the shared Gigmate database and never query MALRO directly.
+- Events removed from a completed MALRO snapshot are marked inactive rather than being served indefinitely. A live probe on 29 December 2026 found only 25 published records in the entire MALRO database and zero event calendars in 2026 or 2027. The importer therefore currently stores zero MALRO gigs and its city-by-city calls are disabled; one daily global check remains so future additions can be detected. Visitors search the shared Gigmate database and never query MALRO directly.
 
 ### 6. Brisbane City Council — public music-event datasets
 
