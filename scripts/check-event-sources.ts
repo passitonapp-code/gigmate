@@ -115,6 +115,38 @@ await probeNextkt("New York US concerts", "New York", "US", "");
 await probeNextkt("Global concerts", "", "", "");
 await probeNextkt("Metallica global", "", "", "Metallica");
 
+console.log("\nSuumer public licensed US local-music feed probes");
+async function probeSuumer(label: string, town: string, category: string): Promise<any> {
+  const url = new URL("https://suumer.com/api/v1/events");
+  url.searchParams.set("town", town);
+  url.searchParams.set("from", today);
+  url.searchParams.set("to", addDays(today, 61));
+  url.searchParams.set("category", category);
+  url.searchParams.set("limit", "20");
+  const response = await fetch(url, {
+    headers: { "Accept": "application/json", "User-Agent": "Gigmate/1.0 (https://passitonapp-code.github.io/gigmate/)" },
+    signal: AbortSignal.timeout(30000)
+  });
+  const payload = await readJson(response, "Suumer " + label);
+  assert(response.ok, "Suumer " + label + " returned HTTP " + response.status);
+  const rows = Array.isArray(payload?.events) ? payload.events :
+    Array.isArray(payload?.data?.events) ? payload.data.events : [];
+  console.log("Suumer " + label + ": HTTP " + response.status +
+    " · keys=" + JSON.stringify(Object.keys(payload || {})) +
+    " · count=" + rows.length +
+    " · nextCursor=" + String(payload?.nextCursor || "") +
+    " · sample=" + JSON.stringify(rows.slice(0, 2)).slice(0, 2400));
+  return payload;
+}
+for (const town of ["Nashville, TN", "New York, NY", "Los Angeles, CA", "Chicago, IL"]) {
+  for (const category of ["live_music", "local_band", "open_mic"]) {
+    try {
+      await probeSuumer(town + " / " + category, town, category);
+    } catch (error) {
+      console.log("Suumer unavailable " + town + " / " + category + ": " + String(error).slice(0, 500));
+    }
+  }
+}
 console.log("\nMALRO public CC BY 4.0 open event API probe");
 async function queryMalro(sql: string): Promise<any> {
   const url = "https://malro.org/sql/" + encodeURI(sql) + "?format=json";
