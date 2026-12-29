@@ -974,7 +974,7 @@ const SUUMER_CITY_STATES: Record<string, string> = {
   "asbury park":"NJ","cleveland heights":"OH","ann arbor":"MI","madison":"WI",
   "boulder":"CO","providence":"RI","buffalo":"NY","rochester":"NY","albany":"NY",
   "knoxville":"TN","chattanooga":"TN","palm beach":"FL","west palm beach":"FL",
-  "san diego":"CA","santa monica":"CA","brooklyn":"NY","queens":"NY","bronx":"NY",
+  ,"santa monica":"CA","brooklyn":"NY","queens":"NY","bronx":"NY",
   "manhattan":"NY","st petersburg":"FL","saint petersburg":"FL","pittsburgh":"PA",
   "birmingham":"AL","little rock":"AR","boise":"ID","des moines":"IA",
   "omaha":"NE","wichita":"KS","lexington":"KY","baton rouge":"LA","jackson":"MS",
