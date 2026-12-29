@@ -34,10 +34,10 @@ assert.ok(supplementalStart >= 0 && supplementalEnd > supplementalStart &&
 const supplemental = edge.slice(supplementalStart, supplementalEnd);
 const durable = edge.slice(durableStart, durableEnd);
 assert.ok(supplemental.includes("Temporarily disabled: public SQL read probe returns HTTP 400") &&
-  !/^\\s*searchMalro\\(/m.test(supplemental),
+  supplemental.indexOf("searchMalro(query, genre, startDate, endDate, location, malro)") === -1,
   "MALRO must remain outside interactive provider fan-out until its public SQL query passes");
 assert.ok(durable.includes("Temporarily disabled: public SQL read probe returns HTTP 400") &&
-  !/^\\s*searchMalro\\(/m.test(durable),
+  durable.indexOf("searchMalro(query, genre, startDate, endDate, location, malro)") === -1,
   "MALRO must remain outside scheduled ingestion until its public SQL query passes");
 
 console.log("PASS: a partial saved hit cannot suppress a new artist search; repeat searches reuse the saved provider page cache.");
