@@ -35,7 +35,7 @@ assert.doesNotMatch(durable, /searchAllEventsCity\(/, "AllEvents free-trial city
 assert.equal((source.match(/searchAllEventsCity\(/g) || []).length, 1, "AllEvents free-trial calls must stay dormant until a deliberate quota budget is configured.");
 
 const persistAllowLists = source.match(/\[[^\]]+\]\.includes\(event\.source\)/g) || [];
-assert.ok(persistAllowLists.length >= 3, "Expected explicit permanent catalogue source allowlists.");
+assert.ok(persistAllowLists.length >= 1, "Expected the explicit shared-catalogue provider allowlist.");
 for (const allowList of persistAllowLists) {
   assert.doesNotMatch(allowList, /"ticketsea"|"ticketfairy"/, "TicketSea and Ticket Fairy must remain query-cache only.");
 }
