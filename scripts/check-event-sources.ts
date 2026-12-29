@@ -82,7 +82,7 @@ async function probeNextkt(label: string, city: string, country: string, q: stri
   if (country) url.searchParams.set("country", country);
   if (city) url.searchParams.set("city", city);
   if (q) url.searchParams.set("q", q);
-  url.searchParams.set("category", "concerts");
+  url.searchParams.set("category", "concert");
   url.searchParams.set("from", today);
   url.searchParams.set("to", oneYear);
   url.searchParams.set("limit", "50");
