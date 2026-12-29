@@ -19,6 +19,50 @@ async function readJson(response: Response, label: string): Promise<any> {
 }
 
 console.log("Public event-source API probes");
+console.log("\nTicketSea public worldwide music API probes");
+async function probeTicketSea(label: string, query: string, city: string, country: string): Promise<any> {
+  const url = new URL("https://ticketsea.com/api/v1/events");
+  if (query) url.searchParams.set("query", query);
+  if (city) url.searchParams.set("city", city);
+  if (country) url.searchParams.set("country", country);
+  url.searchParams.set("kind", "music");
+  url.searchParams.set("from", today);
+  url.searchParams.set("to", oneYear);
+  url.searchParams.set("limit", "10");
+  url.searchParams.set("offset", "0");
+  const response = await fetch(url, {
+    headers: { "Accept": "application/json", "User-Agent": "Gigmate/1.0 (https://passitonapp-code.github.io/gigmate/)" },
+    signal: AbortSignal.timeout(30000)
+  });
+  const body = await response.text();
+  let payload: any;
+  try { payload = JSON.parse(body); }
+  catch { throw new Error("TicketSea " + label + " HTTP " + response.status + " non-JSON: " + body.slice(0, 1000)); }
+  assert(response.ok, "TicketSea " + label + " returned HTTP " + response.status);
+  const rows = Array.isArray(payload?.events) ? payload.events :
+    Array.isArray(payload?.items) ? payload.items :
+    Array.isArray(payload?.data?.events) ? payload.data.events : [];
+  console.log("TicketSea " + label + ": HTTP " + response.status +
+    " · keys=" + JSON.stringify(Object.keys(payload || {})) +
+    " · count=" + rows.length +
+    " · pagination=" + JSON.stringify({
+      total:payload?.total ?? payload?.meta?.total ?? payload?.pagination?.total,
+      nextOffset:payload?.nextOffset ?? payload?.pagination?.nextOffset,
+      hasMore:payload?.hasMore ?? payload?.pagination?.hasMore,
+      scanLimited:payload?.scanLimited,
+      listingUpdatedAt:payload?.listingUpdatedAt
+    }) +
+    " · sample=" + JSON.stringify(rows.slice(0, 2)).slice(0, 3000));
+  return payload;
+}
+await probeTicketSea("Darwin AU", "", "Darwin", "AU");
+await probeTicketSea("Melbourne AU", "", "Melbourne", "AU");
+await probeTicketSea("London GB", "", "London", "GB");
+await probeTicketSea("Paris FR", "", "Paris", "FR");
+await probeTicketSea("New York US", "", "New York", "US");
+await probeTicketSea("Metallica Anywhere", "Metallica", "", "");
+await probeTicketSea("Anywhere all music", "", "", "");
+
 console.log("\nMALRO public CC BY 4.0 open event API probe");
 async function queryMalro(sql: string): Promise<any> {
   const url = "https://malro.org/sql/" + encodeURI(sql) + "?format=json";
