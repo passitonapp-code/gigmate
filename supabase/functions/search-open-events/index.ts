@@ -915,7 +915,8 @@ async function searchTicketSea(
   const results = normalized.filter((event: GigmateEvent) =>
     event.date >= startDate &&
     event.date <= endDate &&
-    matchesLocation(event, location) &&
+    (!city || normalText(event.city || "").includes(city)) &&
+    (!countryCode || String(event.country || "").toUpperCase() === countryCode) &&
     (!genre || matchesGenre(event, genre))
   );
   const totalAvailable = Number(payload?.total ?? payload?.meta?.total ?? 0);
@@ -1030,7 +1031,9 @@ async function searchCentralEventCatalogue(
     const supplemental = await searchSupplementalEventSources(query, genre, startDate, endDate, location, page);
     const mergedEvents = dedupeGigmateEvents([...events, ...supplemental.events]).slice(0, 100);
     const savedSupplemental = await persistGigmateCatalogueEvents(supplemental.events.filter((event: GigmateEvent) => event.source === "livemusiclocator"));
-    const combinedTotal = Math.max(total, mergedEvents.length);
+    const supplementalTotal = supplemental.diagnostics.reduce((maximum: number, item: any) =>
+      Math.max(maximum, Number(item.totalAvailable || 0)), 0);
+    const combinedTotal = Math.max(total, supplementalTotal, mergedEvents.length);
     return json({
       events: mergedEvents,
       errors: [],
@@ -1054,7 +1057,7 @@ async function searchCentralEventCatalogue(
       rateLimited: false,
       allEventsSetupRequired: false,
       setupRequired: [],
-      coverageNote: "Searches Gigmate's saved catalogue and supplements it with public Ticket Fairy listings and Live Music Locator local gigs. Live Music Locator is limited to seven days in supported Victorian areas.",
+      coverageNote: "Searches Gigmate's saved catalogue plus TicketSea's worldwide cached music listings, Ticket Fairy public listings and Live Music Locator local gigs. Coverage depends on each provider's indexed listings; no provider guarantees every independent gig. Live Music Locator currently covers supported Victorian areas and a seven-day window.",
       source: { id: "gigmate-multi-source", name: "Gigmate event sources" }
     });
   } catch (error) {
@@ -1239,13 +1242,15 @@ Deno.serve(async (request: Request) => {
       diagnostics.push(...supplemental.diagnostics);
       const mergedEvents = dedupeGigmateEvents([...events, ...supplemental.events]);
       const mergedTotal = mergedEvents.length;
+      const supplementalTotal = supplemental.diagnostics.reduce((maximum: number, item: any) =>
+        Math.max(maximum, Number(item.totalAvailable || 0)), 0);
       events = mergedEvents.slice(0, 100);
       pagination = {
         ...pagination,
         page: requestedPage,
         pageSize: 100,
-        total: Math.max(Number(pagination.total || 0), mergedTotal),
-        numberOfPages: Math.max(1, Math.ceil(Math.max(Number(pagination.total || 0), mergedTotal) / 100)),
+        total: Math.max(Number(pagination.total || 0), supplementalTotal, mergedTotal),
+        numberOfPages: Math.max(1, Math.ceil(Math.max(Number(pagination.total || 0), supplementalTotal, mergedTotal) / 100)),
         hasMore: Boolean(pagination.hasMore) || mergedTotal > 100 ||
           supplemental.diagnostics.some((diagnostic: any) => Boolean(diagnostic.hasMore))
       };
@@ -1267,7 +1272,7 @@ Deno.serve(async (request: Request) => {
         rateLimited: Boolean(pagination?.quotaLimited),
         allEventsSetupRequired: false,
         setupRequired: [],
-        coverageNote: "Gigmate searches its saved catalogue plus Tickets.dev, Ticket Fairy public event listings and Live Music Locator local gigs. Ticket Fairy covers events published on its platform; Live Music Locator adds local Victorian gigs for the first seven days of the selected date window. Other independent gigs may still be missing.",
+        coverageNote: "Gigmate searches its saved catalogue plus Tickets.dev, TicketSea worldwide music listings, Ticket Fairy public listings and Live Music Locator local gigs. Coverage depends on what each provider indexes; independent gigs may still be missing.",
         source: { id: "gigmate-multi-source", name: "Gigmate event sources" }
       });
     } catch (error) {
