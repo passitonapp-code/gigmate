@@ -1817,8 +1817,11 @@ async function searchMalro(
     brazil: "br", br: "br", mexico: "mx", mx: "mx", "south africa": "za", za: "za"
   };
   const countryKey = normalText(country);
-  const countryCode = countryCodes[countryKey] || countryKey;
-  const countryFilter = country
+  // Only filter by country when the final location token is a recognised
+  // country name/code. Values such as "MA" and "CA" in "Boston, MA" or
+  // "San Francisco, CA" are US state abbreviations, not countries.
+  const countryCode = countryCodes[countryKey] || "";
+  const countryFilter = countryCode
     ? " AND lower(coalesce(events.country,'')) LIKE '%" + escapeSql(countryCode) + "%'"
     : "";
   const artistFilter = query
