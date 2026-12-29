@@ -601,14 +601,17 @@ function normaliseTicketFairy(item: any): GigmateEvent | null {
   const rawDate = item?.startDate || item?.start_date || item?.date || "";
   const date = dateOnly(rawDate);
   if (!date) return null;
+
   const performers = Array.isArray(item?.performers) ? item.performers :
     Array.isArray(item?.artists) ? item.artists :
     Array.isArray(item?.lineup) ? item.lineup : [];
   const artist = performers.map((person: any) => person?.name || person).filter(Boolean).join(", ");
   const genreValues = [
     item?.genre, item?.category, item?.eventType,
+    ...(Array.isArray(item?.eventTypes) ? item.eventTypes : []),
     ...(Array.isArray(item?.categories) ? item.categories : []),
-    ...(Array.isArray(item?.genres) ? item.genres : [])
+    ...(Array.isArray(item?.genres) ? item.genres : []),
+    ...(Array.isArray(item?.tags) ? item.tags : [])
   ].filter(Boolean);
   const genre = genreValues.map((value: any) =>
     typeof value === "string" ? value : value?.name || ""
@@ -618,24 +621,34 @@ function normaliseTicketFairy(item: any): GigmateEvent | null {
   const musicText = [title, artist, genre, description, item?.eventType, item?.category]
     .filter(Boolean).join(" ").toLowerCase();
   const likelyMusic = Boolean(artist || genre) ||
-    /\b(music|concert|live|gig|dj|band|festival|club night|open mic|tour|orchestra|opera|karaoke)\b/i.test(musicText);
+    /\b(music|concert|live|gig|dj|band|festival|club night|open mic|tour|orchestra|opera|karaoke|metal|rock|jazz|blues|punk|indie)\b/i.test(musicText);
   if (!likelyMusic) return null;
+
   const countryRaw = String(venue?.country || item?.country || "").toLowerCase();
   const country = countryRaw === "au" ? "Australia" : countryRaw === "nz" ? "New Zealand" :
     countryRaw === "us" ? "United States" : countryRaw === "gb" ? "United Kingdom" :
-    countryRaw || undefined;
+    countryRaw === "ca" ? "Canada" : countryRaw === "de" ? "Germany" :
+    countryRaw === "fr" ? "France" : countryRaw || undefined;
   const idValue = item?.id || item?.eventId || item?.url || [title, date, venue?.name, venue?.city].join("-");
   const price = item?.startingPrice?.amount
     ? String(item.startingPrice.amount) + " " + String(item.startingPrice.currency || "")
     : "";
   return {
-    id: "ticketfairy-" + String(idValue), source: "ticketfairy", title,
-    artist: artist || undefined, genre: genre || undefined,
-    venue: venue?.name || undefined, city: venue?.city || undefined,
-    region: venue?.state || venue?.region || undefined, country, date,
+    id: "ticketfairy-" + String(idValue),
+    source: "ticketfairy",
+    title,
+    artist: artist || undefined,
+    genre: genre || undefined,
+    venue: venue?.name || undefined,
+    city: venue?.city || undefined,
+    region: venue?.state || venue?.region || undefined,
+    country,
+    date,
     time: String(rawDate).includes("T") ? String(rawDate).slice(11, 16) : undefined,
-    price, url: typeof item?.url === "string" ? item.url : undefined,
-    description, image: item?.image || item?.imageUrl || undefined
+    price,
+    url: typeof item?.url === "string" ? item.url : undefined,
+    description,
+    image: item?.imageURL || item?.thumbnailURL || item?.backgroundURL || item?.image || item?.imageUrl || undefined
   };
 }
 
@@ -650,18 +663,29 @@ async function searchTicketFairy(
   query: string, genre: string, startDate: string, endDate: string,
   location: string, page: number, diagnostic: Record<string, unknown>
 ): Promise<GigmateEvent[]> {
-  const locationKey = normalText(location).replace(/\s+/g, " ").trim();
-  const countryCode = TICKET_FAIRY_COUNTRIES[locationKey] || "";
-  const cityTerm = locationKey !== "anywhere" && !countryCode ? location.split(",")[0].trim() : "";
-  const searchTerm = [query || genre || "music", cityTerm].filter(Boolean).join(" ");
-  const cacheKey = ["ticketfairy", searchTerm, countryCode, locationKey, startDate, endDate, page]
-    .join(":").toLowerCase();
+  const locationParts = normalText(location).split(",").map(value => value.trim()).filter(Boolean);
+  const countryCode = locationParts.map(part => TICKET_FAIRY_COUNTRIES[part]).find(Boolean) || "";
+  const cityTerm = location.toLowerCase() !== "anywhere"
+    ? locationParts.find(part => !TICKET_FAIRY_COUNTRIES[part]) || ""
+    : "";
+  // Ticket Fairy's search matches event/brand/venue/city text. Search by the
+  // artist first, otherwise by the selected city, then genre. Do not invent
+  // the word "music": it removes valid listings that simply omit that word.
+  const searchTerm = query || cityTerm || genre || "";
+  const cacheKey = [
+    "ticketfairy-v2", searchTerm || "*", countryCode, startDate, endDate, page
+  ].join(":").toLowerCase();
+
   const payload = await fetchSharedPayload(cacheKey, async () => {
     const url = new URL("https://www.ticketfairy.com/api/v1/events/listing");
-    url.searchParams.set("search", searchTerm);
+    if (searchTerm) url.searchParams.set("search", searchTerm);
     if (countryCode) url.searchParams.set("country", countryCode);
-    if (locationKey === "victoria" || locationKey === "vic") url.searchParams.set("state", "Victoria");
-    url.searchParams.set("section_type", "upcoming");
+    if (locationParts.some(part => part.toLowerCase() === "victoria" || part.toLowerCase() === "vic")) {
+      url.searchParams.set("state", "Victoria");
+    }
+    // IMPORTANT: the public API applies from/to only when section_type is
+    // "none" or omitted. "upcoming" ignores the explicit date window.
+    url.searchParams.set("section_type", "none");
     url.searchParams.set("sort", "start_date");
     url.searchParams.set("order", "asc");
     url.searchParams.set("from", startDate);
@@ -673,29 +697,35 @@ async function searchTicketFairy(
       signal: AbortSignal.timeout(18000)
     });
     if (!response.ok) throw new Error("Ticket Fairy HTTP " + response.status);
-    return await response.json();
+    const result = await response.json();
+    if (result?.success === false) throw new Error("Ticket Fairy: " + String(result.message || result.code || "listing unavailable"));
+    return result;
   }, "Ticket Fairy", 6 * 60 * 60 * 1000);
+
   const rows = Array.isArray(payload?.data?.events) ? payload.data.events :
     Array.isArray(payload?.events) ? payload.events : [];
   const normalised = rows.map(normaliseTicketFairy)
     .filter((event: GigmateEvent | null): event is GigmateEvent => !!event);
   const results = normalised.filter((event: GigmateEvent) =>
-    event.date >= startDate && event.date <= endDate &&
+    event.date >= startDate &&
+    event.date <= endDate &&
     matchesLocation(event, location) &&
-    (!genre || matchesGenre(event, genre)) &&
-    (!query || (event.title + " " + (event.artist || "") + " " + (event.description || ""))
-      .toLowerCase().includes(query.toLowerCase()))
+    (!genre || matchesGenre(event, genre))
   );
+
   const pageInfo = payload?.data?.pagination || payload?.pagination || {};
+  const totalAvailable = Number(pageInfo.totalCount || pageInfo.total || rows.length);
+  const diagnosticPage = Number(pageInfo.page || page);
+  const diagnosticPages = Number(pageInfo.totalPages || pageInfo.numberOfPages || 1);
   diagnostic.name = "Ticket Fairy public event API";
   diagnostic.rawCount = rows.length;
   diagnostic.matchedCount = results.length;
-  diagnostic.totalAvailable = Number(pageInfo.totalCount || pageInfo.total || rows.length);
-  const diagnosticPage = Number(pageInfo.page || page);
-  const diagnosticPages = Number(pageInfo.totalPages || pageInfo.numberOfPages || 1);
+  diagnostic.totalAvailable = totalAvailable;
   diagnostic.page = diagnosticPage;
   diagnostic.numberOfPages = diagnosticPages;
   diagnostic.hasMore = Boolean(pageInfo.nextCursor || diagnosticPage < diagnosticPages);
+  diagnostic.searchTerm = searchTerm || "(all public events)";
+  diagnostic.dateWindow = startDate + " to " + endDate;
   diagnostic.cached = true;
   diagnostic.cacheWindow = "6 hours shared across Gigmate visitors";
   diagnostic.limits = "120 public listing requests per minute per caller address; no account or API key";
