@@ -33,14 +33,13 @@ async function queryMalro(sql: string): Promise<any> {
   assert(response.ok, "MALRO returned HTTP " + response.status);
   return payload;
 }
-const malroSample = await queryMalro("SELECT * FROM events WHERE status='published' LIMIT 1");
-console.log("MALRO published event sample: " + JSON.stringify(malroSample).slice(0, 2500));
 const malroUpcoming = await queryMalro(
-  "SELECT events.*, MIN(calendar.start) AS next_start FROM events INNER JOIN calendar USING (id) " +
-  "WHERE status='published' AND calendar.start >= strftime('%Y-%m-%d','now') " +
+  "SELECT events.*, MIN(calendar.start) AS next_start FROM calendar " +
+  "INNER JOIN events USING (id) INNER JOIN linked_to USING (id) " +
+  "WHERE linked_to.status='published' AND calendar.start >= strftime('%Y-%m-%d','now') " +
   "GROUP BY events.id ORDER BY next_start LIMIT 25"
 );
-console.log("MALRO upcoming published events: " + JSON.stringify(malroUpcoming).slice(0, 3500));
+console.log("MALRO upcoming published events: " + JSON.stringify(malroUpcoming).slice(0, 5000));
 
 console.log("\nCommusic Center open music API probes");
 for (const city of ["melbourne", "london", ""]) {
