@@ -21,28 +21,26 @@ async function readJson(response: Response, label: string): Promise<any> {
 console.log("Public event-source API probes");
 console.log("\nMALRO public CC BY 4.0 open event API probe");
 async function queryMalro(sql: string): Promise<any> {
-  const url = new URL("https://malro.org/sql/query");
-  url.searchParams.set("format", "json");
-  url.searchParams.set("query", sql);
+  const url = "https://malro.org/sql/query?format=json&query=" + encodeURI(sql);
   const response = await fetch(url, {
     headers: { "Accept": "application/json" },
     signal: AbortSignal.timeout(30000)
   });
-  const payload = await readJson(response, "MALRO SQLite API");
+  const body = await response.text();
+  let payload: any;
+  try { payload = JSON.parse(body); }
+  catch { throw new Error("MALRO returned non-JSON HTTP " + response.status + ": " + body.slice(0, 800)); }
   assert(response.ok, "MALRO returned HTTP " + response.status);
   return payload;
 }
-const malroTables = await queryMalro("SELECT name FROM sqlite_master WHERE type='table' LIMIT 10");
-console.log("MALRO tables: " + JSON.stringify(malroTables).slice(0, 1000));
 const malroSample = await queryMalro("SELECT * FROM events WHERE status='published' LIMIT 1");
-console.log("MALRO event sample: " + JSON.stringify(malroSample).slice(0, 2500));
+console.log("MALRO published event sample: " + JSON.stringify(malroSample).slice(0, 2500));
 const malroUpcoming = await queryMalro(
   "SELECT events.*, MIN(calendar.start) AS next_start FROM events INNER JOIN calendar USING (id) " +
   "WHERE status='published' AND calendar.start >= strftime('%Y-%m-%d','now') " +
   "GROUP BY events.id ORDER BY next_start LIMIT 25"
 );
 console.log("MALRO upcoming published events: " + JSON.stringify(malroUpcoming).slice(0, 3500));
-
 
 console.log("\nCommusic Center open music API probes");
 for (const city of ["melbourne", "london", ""]) {
