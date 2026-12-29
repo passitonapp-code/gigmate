@@ -18,6 +18,11 @@ assert.ok(app.includes('"No gigs found — search may be incomplete"'));
 assert.ok(app.includes('"Gigmate couldn\'t complete this search"'));
 assert.ok(app.includes('button.textContent = "Search without the genre filter"'));
 assert.ok(app.includes("Unavailable sources: "));
+assert.ok(app.includes("OPENAGENDA_PUBLIC_API_KEY"));
+assert.ok(app.includes("oa_pk_"));
+assert.ok(app.includes("const attributionName = String(ev.attributionName || ev.sourceName || \"\" ).trim();") || app.includes("const attributionName = String(ev.attributionName || ev.sourceName || \"\").trim();"));
+assert.ok(app.includes("event-licence"));
+assert.ok(app.includes("SOURCE UPDATED · "));
 assert.ok(app.includes("const searchError = openResult.error ? await invokeErrorMessage(openResult.error) : \"\";"));
 assert.ok(app.includes("Some sources were unavailable; results may be incomplete"));
 
