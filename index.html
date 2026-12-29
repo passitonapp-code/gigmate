@@ -18,13 +18,14 @@
   <header class="topbar">
     <a class="brand" href="#home" aria-label="Gigmate home"><span class="brand-mark">G</span><span>gig<span class="brand-light">mate</span></span></a>
     <nav class="main-nav" aria-label="Main navigation">
-      <a href="#discover">Discover</a><a href="#community">Community</a><a href="#messages">Messages</a><a href="#create">Host an event</a><a href="#account">Account</a>
+      <a href="#discover">Discover</a><a href="#community">Community</a><a href="#specials">Specials</a><a href="#messages">Messages</a><a href="#create">Host an event</a><a href="#account">Account</a>
     </nav>
     <div class="header-right"><span id="session-label" class="session-label">Not signed in</span><button id="logout-btn" class="button button-quiet small hidden" type="button">Sign out</button></div>
   </header>
   <nav class="mobile-tabbar" aria-label="App navigation">
     <a href="#discover"><span class="tab-icon" aria-hidden="true">⌕</span><span>Discover</span></a>
     <a href="#community"><span class="tab-icon" aria-hidden="true">♬</span><span>Community</span></a>
+    <a href="#specials"><span class="tab-icon" aria-hidden="true">⌖</span><span>Specials</span></a>
     <a href="#create"><span class="tab-icon" aria-hidden="true">＋</span><span>Host</span></a>
     <a href="#messages"><span class="tab-icon" aria-hidden="true">✉</span><span>Messages</span></a>
     <a href="#account"><span class="tab-icon" aria-hidden="true">●</span><span>Account</span></a>
@@ -109,7 +110,7 @@
       <p class="microcopy">Search the worldwide sources by default. Choose a city shortcut or enter any city, region or country.</p>
       <div class="results-toolbar"><div id="result-summary" class="result-summary">Choose your dates and search to discover events.</div></div>
       <div id="results" class="results-grid"><div class="empty-state"><span class="empty-icon">✳</span><h3>Your next favourite gig is out there.</h3><p>Search a band or a place to get started.</p></div></div>
-      <p id="source-note" class="source-note">Gigmate searches the global ticketed-event catalogue alongside community gigs. Genre searches scan multiple pages for the selected city; genres are inferred from event and performer names because the provider does not supply official genre tags.</p>
+      <p id="source-note" class="source-note">Discover gigs from multiple event sources and Gigmate community listings.</p>
     </section>
 
     <section id="create" class="section host-section app-view">
@@ -180,7 +181,7 @@
     </section>
 
     <section id="community" class="section community-section app-view">
-      <div class="section-heading"><div><p class="eyebrow">THE GIGMATE COMMUNITY</p><h2>Find your people.</h2><p class="muted">Member events, music people and verified nearby food & drink specials.</p></div><span class="section-index">04 / COMMUNITY</span></div>
+      <div class="section-heading"><div><p class="eyebrow">THE GIGMATE COMMUNITY</p><h2>Find your people.</h2><p class="muted">Member-created gigs, meetups and music people.</p></div><span class="section-index">04 / COMMUNITY</span></div>
 
       <section class="community-block">
         <div class="subsection-heading"><h3>Community events</h3><span class="eyebrow">MEMBER-CREATED GIGS & MEETUPS</span></div>
@@ -188,6 +189,20 @@
         <div id="community-events" class="community-events-grid"></div>
       </section>
 
+      <section class="community-block">
+        <div class="subsection-heading"><h3>Music people</h3><span class="eyebrow">MEMBERS & PROFILES</span></div>
+        <form id="community-search-form" class="community-search">
+          <input id="community-search" type="search" maxlength="60" placeholder="Search members or community events…" aria-label="Search community">
+          <button class="button button-primary" type="submit">Search community ↗</button>
+        </form>
+        <p id="community-message" class="form-message" role="status">Loading the community…</p>
+        <div id="community-people" class="community-grid"></div>
+      </section>
+
+    </section>
+
+    <section id="specials" class="section community-section app-view">
+      <div class="section-heading"><div><p class="eyebrow">LOCAL FOOD & DRINK</p><h2>Find a good deal.</h2><p class="muted">Current specials, happy hours and cheap eats near you.</p></div><span class="section-index">05 / SPECIALS</span></div>
       <section class="community-block venue-specials-block">
         <div class="subsection-heading"><h3>Food & drink specials</h3><span class="eyebrow">CURRENT DEALS · OFFICIAL VENUE SOURCES</span></div>
         <div class="specials-hero">
@@ -206,16 +221,6 @@
         </div>
         <p id="venue-specials-message" class="specials-message" role="status">Enter a supported city or suburb to see current offers verified against venue menus and published sources. Only actual offers appear below.</p>
         <div id="venue-specials" class="venue-specials-grid"><div class="specials-start">Search your area to find current specials, happy hours and cheap eats.</div></div>
-      </section>
-
-      <section class="community-block">
-        <div class="subsection-heading"><h3>Music people</h3><span class="eyebrow">MEMBERS & PROFILES</span></div>
-        <form id="community-search-form" class="community-search">
-          <input id="community-search" type="search" maxlength="60" placeholder="Search members, community events or venue offers…" aria-label="Search community">
-          <button class="button button-primary" type="submit">Search community ↗</button>
-        </form>
-        <p id="community-message" class="form-message" role="status">Loading the community…</p>
-        <div id="community-people" class="community-grid"></div>
       </section>
 
     </section>
@@ -254,7 +259,7 @@
 
     <section class="closing-band home-only active"><span class="closing-star">✳</span><p>GO OUT. FIND YOUR PEOPLE.<br><strong>MAKE SOME NOISE.</strong></p><a href="#discover" class="button button-light">Find a gig ↗</a></section>
   </main>
-  <footer><a class="brand footer-brand" href="#home"><span class="brand-mark">G</span><span>gig<span class="brand-light">mate</span></span></a><p>Built for the live music community.</p><div><a href="https://tickets.dev/events-api" target="_blank" rel="noopener noreferrer">Global event catalogue · Tickets.dev</a><a href="./privacy.html">Privacy</a><a href="./terms.html">Terms</a><a href="./DATA-SOURCES.md">Data sources</a></div></footer>
+  <footer><a class="brand footer-brand" href="#home"><span class="brand-mark">G</span><span>gig<span class="brand-light">mate</span></span></a><p>Built for the live music community.</p><div><a href="./privacy.html">Privacy</a><a href="./terms.html">Terms</a><a href="./DATA-SOURCES.md">Data sources</a></div></footer>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 </body>
 </html>
