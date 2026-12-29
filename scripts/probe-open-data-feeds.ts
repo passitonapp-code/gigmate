@@ -76,3 +76,33 @@ try {
 } catch (error) {
   console.log("Paris open data probe unavailable: " + String(error).slice(0, 600));
 }
+
+try {
+  const u = new URL("https://data.brisbane.qld.gov.au/api/explore/v2.1/catalog/datasets/music-events/records");
+  u.searchParams.set("limit", "100");
+  u.searchParams.set("order_by", "start_datetime");
+  await probeJson("Brisbane Council Music Events (CC BY 4.0)", u.toString());
+  const where = new URL(u.toString());
+  where.searchParams.set("where", "primaryeventtype = 'Music'");
+  await probeJson("Brisbane Council Music Events / primary music only", where.toString());
+} catch (error) {
+  console.log("Brisbane music-events probe unavailable: " + String(error).slice(0, 700));
+}
+
+try {
+  const u = new URL("https://api.hel.fi/linkedevents/v1/event/");
+  u.searchParams.set("start", "today");
+  u.searchParams.set("page_size", "20");
+  u.searchParams.set("format", "json");
+  u.searchParams.set("keyword", "yso:p1808");
+  u.searchParams.set("include", "location");
+  await probeJson("Helsinki music events with expanded venues", u.toString());
+} catch (error) {
+  console.log("Helsinki expanded music feed unavailable: " + String(error).slice(0, 700));
+}
+
+try {
+  await probeXml("Hong Kong LCSD programme venues.xml", "https://www.lcsd.gov.hk/datagovhk/event/venues.xml");
+} catch (error) {
+  console.log("Hong Kong venue data unavailable: " + String(error).slice(0, 600));
+}
