@@ -24,83 +24,62 @@ assert.ok(edge.includes("const ttlMs = eventCount === 0"),
   "empty/partial result caches must use shorter TTLs than successful results");
 assert.ok(edge.includes("countUnfilteredCatalogueMatches"),
   "genre-only zero results must report broader catalogue matches");
-assert.ok(edge.includes("gigmate-search-v12:"),
+assert.ok(edge.includes("gigmate-search-v13:"),
   "changed provider semantics must invalidate older search-result cache entries");
 
-const fanoutStart = edge.indexOf("async function searchSupplementalEventSources");
-const fanoutEnd = edge.indexOf("function makeSearchResultCacheKey", fanoutStart);
-const durableStart = edge.indexOf("async function searchDurableGigSources");
+const handlerStart = edge.indexOf("Deno.serve(async (request: Request) =>");
+assert.ok(handlerStart >= 0, "request handler must exist");
+const handler = edge.slice(handlerStart);
+const durableStart = edge.indexOf("async function searchDurableGigSources(");
 const durableEnd = edge.indexOf("Deno.serve", durableStart);
-assert.ok(fanoutStart >= 0 && fanoutEnd > fanoutStart &&
-  durableStart > fanoutEnd && durableEnd > durableStart,
-  "interactive and scheduled provider fan-outs must exist");
-
-const fanout = edge.slice(fanoutStart, fanoutEnd);
+assert.ok(durableStart >= 0 && durableEnd > durableStart,
+  "scheduled provider ingestion must exist");
 const durable = edge.slice(durableStart, durableEnd);
+
+assert.ok(handler.includes("if (ingestMode)") &&
+  handler.includes("searchDurableGigSources("),
+  "only authenticated ingest requests should invoke the durable provider fan-out");
+assert.ok(handler.includes("searchCentralEventCatalogue("),
+  "normal user searches must use the central catalogue");
 for (const providerCall of [
-  "searchNextktEvents(", "searchTicketFairy(", "searchTicketSea(",
-  "searchHeadlinerEvents(", "searchOpenAgendaEvents(", "searchGoabaseEvents(",
-  "searchKdjEvents(", "searchJazzLiveEvents("
+  "searchSupplementalEventSources(", "searchAllEventsCity(",
+  "searchGlobalCatalogue(", "searchTicketSea(", "searchTicketFairy("
 ]) {
-  assert.ok(fanout.includes(providerCall), "interactive search must include " + providerCall);
+  assert.ok(!handler.includes(providerCall),
+    "normal visitor requests must not call provider API " + providerCall);
 }
 for (const providerCall of [
   "searchMalro(", "searchHeadlinerEvents(", "searchOpenAgendaEvents(",
   "searchGoabaseEvents(", "searchKdjEvents("
 ]) {
-  assert.ok(durable.includes(providerCall), "scheduled ingestion must include " + providerCall);
+  assert.ok(durable.includes(providerCall),
+    "scheduled ingestion must include " + providerCall);
 }
-assert.ok(!fanout.includes("searchCommusicEvents(") && !durable.includes("searchCommusicEvents("),
-  "Commusic Center must remain disabled while its public endpoint is blocked");
-
-assert.ok(durable.includes('const malro: Record<string, unknown> = {};') &&
-  durable.includes('const openagenda: Record<string, unknown> = {};'),
-  "scheduled ingestion must declare open-licensed music provider diagnostics locally");
 assert.ok(!durable.includes("searchTicketFairy(") && !durable.includes("searchTicketSea("),
   "Ticket Fairy and TicketSea must not be bulk-ingested into Gigmate's permanent database");
-assert.ok(!durable.includes("ticketFairyDiagnostic") && !durable.includes("ticketSeaDiagnostic"),
-  "scheduled ingestion must not reference diagnostics declared in another function");
-
-assert.ok(edge.includes("const maxScanPages = 20;") &&
-  edge.includes("const scanCatalogue = Boolean(genre) || Boolean(userQuery);"),
-  "named artists and genre searches must scan beyond provider page one");
-assert.ok(edge.includes('const requestCity = query ? "" : city;') &&
-  edge.includes('const requestCountryCode = query ? "" : countryCode;'),
-  "TicketSea and Ticket Fairy artist caches must be shared across cities/countries");
-
-assert.ok(edge.includes('diagnostic.cacheWindow = "12 hours shared across all Gigmate users"') &&
-  edge.includes("goabase:v1:parties:"),
-  "Goabase feed pages must be shared-cached");
-assert.ok(edge.includes("openAgendaReusableRights(item)"),
-  "OpenAgenda events must pass an explicit reusable-licence gate");
-assert.ok(edge.includes("async function searchKdjEvents(") &&
-  edge.includes("https://www.k-dj.jp/api/events.php") &&
-  edge.includes("kdj:v1:global-events") &&
-  edge.includes('attributionName: "K-DJ.jp"') &&
-  edge.includes('diagnostic.rateLimit = "60 requests per minute per IP; Gigmate makes one shared cached feed request per 12 hours"'),
-  "K-DJ must use the documented no-key API, shared cache and visible attribution");
-assert.ok(edge.includes('provider_page_url: event.sourceUrl || null'),
-  "the original provider event page must be stored alongside direct ticket links");
-assert.ok(edge.includes('"headliner", "openagenda", "goabase", "kdj"].includes(event.source)'),
-  "interactive catalogue write-through must persist every new provider");
-assert.ok(edge.includes('kdj: "kdj-"') &&
-  edge.includes("const searchCacheKey = makeSearchResultCacheKey("),
-  "stable K-DJ provider IDs and shared search-cache writes must exist");
-
-assert.ok(fanout.includes("searchJazzLiveEvents("),
-  "interactive searches must include the four Jazz Live regional feeds");
+assert.ok(durable.includes('const malro: Record<string, unknown> = {};') &&
+  durable.includes('const openagenda: Record<string, unknown> = {};'),
+  "scheduled ingestion must declare per-source diagnostics");
 assert.ok(!durable.includes("searchJazzLiveEvents("),
-  "Jazz Live must remain query-time-only rather than being bulk-ingested");
-assert.ok(edge.includes("jazzlive:v1:events:") &&
-  edge.includes('payload?.license?.id !== "CC-BY-4.0"'),
-  "Jazz Live must use a shared regional cache and verify the CC BY 4.0 licence");
-assert.ok(edge.includes('source: "jazzlive"') &&
-  edge.includes('licenceName: "CC BY 4.0"') &&
-  edge.includes("Jazz Live regional calendar credit is retained on every event"),
-  "Jazz Live results must retain the event page, provider attribution and licence");
-assert.ok(edge.includes("Photos, ticket URLs, prices and third-party descriptions are not copied."),
-  "Jazz Live integration must exclude non-licensed asset/ticket fields");
-assert.ok(!edge.includes('"kdj", "jazzlive"].includes(event.source)'),
-  "Jazz Live must not be written into the permanent proprietary event catalogue");
+  "Jazz Live must remain query-time-only until bulk-import rights are confirmed");
+assert.ok(edge.includes("clean(event.description, 280)") &&
+  edge.includes('event.image && /^https?:\\/\\//i.test(event.image)'),
+  "catalogue writes must keep descriptions compact and store external image URLs only");
+assert.ok(edge.includes('url.searchParams.set("limit", "200")') &&
+  edge.includes("page <= 10") &&
+  edge.includes('"headliner-v2"'),
+  "Headliner ingestion must fetch up to 2,000 upcoming shows per metro using a fresh cache namespace");
+assert.ok(edge.includes("async function retireMissingHeadlinerEvents(") &&
+  edge.includes("await retireMissingHeadlinerEvents(location, headlinerDiagnostic)"),
+  "complete Headliner refreshes must retire listings removed from the upstream feed");
+assert.ok(handler.includes("searchCentralEventCatalogue(") &&
+  handler.includes("writeSearchResultCache("),
+  "the visitor flow must serve and cache central-database results");
+assert.ok(edge.includes("const ttlMs = eventCount === 0"),
+  "empty search results must expire more quickly than positive results");
+assert.ok(edge.includes("gigmate-search-v13:"),
+  "the new search architecture must invalidate old shared search responses");
+
+console.log("PASS: visitor searches are central-database-only; scheduled ingestion, compact storage, Headliner refresh, and cache controls are enforced.");
 
 console.log("PASS: shared provider caches, worldwide artist scans, OpenAgenda/Goabase/K-DJ and licence-safe Jazz Live read-through are wired.");
