@@ -10,7 +10,7 @@ This architecture reduces duplicate upstream API calls, but it does not create a
 
 ## Scheduled catalogue ingestion
 
-Supabase Cron runs `public.gigmate_dispatch_catalogue_ingest()` every minute. Each run handles one location from `public.gigmate_catalogue_ingest_locations`. The current worldwide queue contains 237 city/metro targets; the latest check showed 50 attempted and 48 successful. At one target per minute, a complete 237-target pass takes about 3 hours 57 minutes, although failed targets can be retried. The rotation uses free/public or licensed feeds; it does not call paid ticket-capture endpoints.
+Supabase Cron runs `public.gigmate_dispatch_catalogue_ingest()` every minute. Each run handles one location from `public.gigmate_catalogue_ingest_locations`. The current queue contains 237 city/metro targets. The live database check on 29 December 2026 showed 124 attempted and 122 successful. The queue is still heavily US-weighted (176 US targets, 21 UK, 18 Australian, 13 Canadian, 4 Irish, 3 New Zealand, 1 Hong Kong and 1 Finnish target). At one target per minute, a full pass takes about 3 hours 57 minutes; the next geographic expansion needs more cities across continental Europe, Asia and South America. The rotation uses free/public or licensed feeds; it does not call paid ticket-capture endpoints.
 
 Eligible records are saved in `public.gigmate_event_catalogue`. The location table records each target's last attempt, last success, saved row count and source errors.
 
@@ -116,11 +116,14 @@ Members can publish public, private or invite-only events. Invite-only events re
 Gigmate does not use JamBase, a paid AllEvents enterprise feed, Ticketmaster, or paid ticket-capture APIs. No provider emails or paid data agreements are part of the current implementation.
 
 
-### MALRO (open cultural event data) — temporarily disabled
+### MALRO — worldwide open cultural and music-event database (re-enabled)
 - Project/source: https://malro.org and https://github.com/charnould/malro
-- MALRO's source code documents a read-only SQLite route at `/sql/:sql`, but Gigmate's live SQL probes currently return HTTP 400.
-- It is disabled in the live search and scheduled ingestion fan-out until a minimal SQL query passes. It is not counted as active event coverage.
-- MALRO content is CC BY 4.0 except where individual records state otherwise. If re-enabled, Gigmate will use a short shared query cache, provide attribution and avoid bulk mirroring.
+- Public read-only API: `GET https://malro.org/sql/query?format=json&query=<URL-encoded SQLite SELECT>`; no API key is required.
+- Gigmate now uses the documented `/sql/query` route (the previous `/sql/<query>` path was returning HTTP 400), requests a bounded result set, and shares each city/date/genre query for 30 minutes.
+- The query filters upcoming calendar occurrences and includes MALRO's structured concert, opera, orchestra, festival, rock, hard-rock, metal, punk, blues, jazz, folk, hip-hop, country, reggae, soul, pop and other music types. The normaliser converts MALRO's `hard_rock` and `hip_hop` labels into searchable genre text.
+- Country filtering maps names such as Australia and United States to MALRO's ISO-3166 alpha-2 values.
+- MALRO's open data is CC BY 4.0 unless an individual event says otherwise. Gigmate links back to MALRO and displays MALRO attribution; records are deduplicated by MALRO's event ID.
+- MALRO is included in scheduled catalogue ingestion and on-demand searches. Actual volume depends on how many current, licensed music events the source returns for each location.
 
 ### 6. Brisbane City Council — public music-event datasets
 
@@ -179,10 +182,13 @@ Gigmate does not use JamBase, a paid AllEvents enterprise feed, Ticketmaster, or
 - Documentation: https://developers.openagenda.com/en/
 - API v2: `GET https://api.openagenda.com/v2/agendas` and `GET /v2/agendas/{uid}/events`.
 - A free public read-only API key is required. Store it only in Supabase as `OPENAGENDA_PUBLIC_API_KEY`, using the public `oa_pk_` key. Gigmate rejects secret `oa_sk_` keys.
-- Agenda discovery pages are shared-cached for 24 hours; event feeds are shared-cached for 12 hours.
+- Agenda discovery is shared-cached for 24 hours; event feeds are shared-cached for 12 hours.
+- Discovery includes a broad live-music search plus rock, indie and metal terms, alongside the current user search and city. Event classification also checks agenda title/description so local band shows are not rejected just because the event title does not literally say "rock" or "indie".
+- During scheduled ingestion Gigmate limits each location to two selected agenda feeds and 100 events per agenda response, uses a reduced field list, and shares those results for 12 hours. Normal user searches can check up to four local agendas or six global agendas.
 - Gigmate accepts only event records with a recognised reusable open licence (for example Etalab/Open Licence, CC BY, CC BY-SA, CC0 or ODC-BY). Unknown or more restrictive event licences are excluded.
 - Each accepted event stores the licensor name and URL, licence name and URL, and the provider update timestamp. The result card displays this attribution/licence information.
-- The API documents public reads and published-event visibility, with up to 1,000 read requests per minute and 500 MB/day. Gigmate uses shared cache keys so visitors do not each call the upstream API.
+- The API documents up to 1,000 read requests per minute and 500 MB/day. Its documentation estimates roughly 80,000 full event records at typical response sizes; Gigmate requests fewer fields and caps ingestion fan-out to keep usage controlled.
+- The OpenAgenda integration is ready in the Edge Function but is not activated until the public read-only key is set as the Supabase secret `OPENAGENDA_PUBLIC_API_KEY`. The key must begin `oa_pk_`; secret keys beginning `oa_sk_` are rejected.
 - Source coverage varies by agenda and country; it is not assumed to include every venue or independent gig.
 
 ### Goabase — worldwide psytrance and Goa parties (new, no key)
