@@ -164,7 +164,7 @@ for (const [town, category] of [
 
 console.log("\nMALRO public CC BY 4.0 open event API probe");
 async function queryMalro(sql: string): Promise<any> {
-  const url = "https://malro.org/sql/query?query=" + encodeURI(sql) + "&format=json";
+  const url = "https://malro.org/sql/" + encodeURIComponent(sql) + "?format=json";
   const response = await fetch(url, {
     headers: { "Accept": "application/json" },
     signal: AbortSignal.timeout(30000)
