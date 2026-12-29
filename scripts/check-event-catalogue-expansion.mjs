@@ -1,0 +1,33 @@
+import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
+
+const source = readFileSync("supabase/functions/search-open-events/index.ts", "utf8");
+const durableStart = source.indexOf("async function searchDurableGigSources(");
+const durableEnd = source.indexOf("Deno.serve(async (request: Request) =>", durableStart);
+assert.ok(durableStart >= 0 && durableEnd > durableStart, "Durable ingestion function must exist.");
+const durable = source.slice(durableStart, durableEnd);
+
+assert.match(source, /https:\/\/malro\.org\/sql\/query/, "MALRO must use its documented SQL API route.");
+assert.match(source, /countryCodes: Record<string, string>/, "MALRO country names must map to ISO country codes.");
+assert.match(source, /LIKE '%hard_rock%'/, "MALRO catalogue queries must include rock genres.");
+assert.match(source, /LIKE '%metal%'/, "MALRO catalogue queries must include metal.");
+assert.match(source, /attributionName: "MALRO"/, "MALRO records must retain attribution.");
+assert.match(durable, /searchMalro\(/, "MALRO must be included in permanent ingestion.");
+assert.match(durable, /searchOpenAgendaEvents\([\s\S]*?ingestMode/, "OpenAgenda must be included in bounded ingestion.");
+assert.doesNotMatch(durable, /searchTicketFairy|searchTicketSea/, "Sources without explicit catalogue reuse permission must not be in permanent ingestion.");
+
+assert.match(source, /"rock" \+ locationSuffix/, "OpenAgenda must discover rock agendas.");
+assert.match(source, /"indie" \+ locationSuffix/, "OpenAgenda must discover indie agendas.");
+assert.match(source, /"metal" \+ locationSuffix/, "OpenAgenda must discover metal agendas.");
+assert.match(source, /const agendaLimit = ingestMode \? 2/, "OpenAgenda ingestion must stay bounded per location.");
+assert.match(source, /url\.searchParams\.append\("if\[\]", field\)/, "OpenAgenda must request a reduced event-field set.");
+assert.match(source, /openAgendaReusableRights\(item\)/, "OpenAgenda events must pass the reusable-licence gate.");
+assert.match(source, /gigmate-search-v10:/, "The updated source integration must invalidate old full-search cache entries.");
+
+const persistAllowLists = source.match(/\[[^\]]+\]\.includes\(event\.source\)/g) || [];
+assert.ok(persistAllowLists.length >= 3, "Expected explicit permanent catalogue source allowlists.");
+for (const allowList of persistAllowLists) {
+  assert.doesNotMatch(allowList, /"ticketsea"|"ticketfairy"/, "TicketSea and Ticket Fairy must remain query-cache only.");
+}
+
+console.log("PASS: open-licensed music expansion, MALRO, cache invalidation and permanent-source reuse gates.");
