@@ -201,7 +201,7 @@ select jsonb_build_object(
     from page
   ), '[]'::jsonb)
 );
-$function$
+$function$;
 
 
 update public.gigmate_event_catalogue
