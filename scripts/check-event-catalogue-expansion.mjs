@@ -35,12 +35,12 @@ for (const allowList of persistAllowLists) {
   assert.doesNotMatch(allowList, /"ticketsea"|"ticketfairy"/, "TicketSea and Ticket Fairy must remain query-cache only.");
 }
 
-assert.match(source, /async function syncMalroGlobalCataloguePage\\(/, "MALRO global bulk importer must exist.");
-assert.match(source, /const pageSize = 250;/, "MALRO bulk pages must stay bounded.");
-assert.match(source, /ORDER BY id LIMIT /, "MALRO bulk importer must use keyset pagination with a LIMIT.");
-assert.match(source, /expandMalroEventOccurrences/, "recurring MALRO event calendars must be expanded into gig occurrences.");
-assert.match(source, /input\\?\\.malroBulkMode === true/, "MALRO bulk mode must be behind the ingest token.");
-assert.match(source, /normalText\\(String\\(location\\)\\.split\\(","\\)\\[0\\]\\) === "anywhere"/, "the regular city queue must not issue a second MALRO Anywhere query.");
-assert.match(source, /id: index === 0/, "the first bulk occurrence must reuse the existing source ID.");
-
+assert.ok(source.includes("async function syncMalroGlobalCataloguePage("), "MALRO global bulk importer must exist.");
+assert.ok(source.includes("const pageSize = 250;"), "MALRO bulk pages must stay bounded.");
+assert.ok(source.includes("ORDER BY id LIMIT "), "MALRO bulk importer must use keyset pagination with a LIMIT.");
+assert.ok(source.includes("expandMalroEventOccurrences"), "recurring MALRO event calendars must be expanded into gig occurrences.");
+assert.ok(source.includes("input?.malroBulkMode === true"), "MALRO bulk mode must be behind the ingest token.");
+assert.ok(source.includes('normalText(String(location).split(",")[0]) === "anywhere"'),
+  "the regular city queue must not issue a second MALRO Anywhere query.");
+assert.ok(source.includes("id: index === 0"), "the first bulk occurrence must reuse the existing source ID.");
 console.log("PASS: open-licensed music expansion, MALRO bulk pagination, recurring occurrence expansion, Headliner, AllEvents policy and cache invalidation.");
