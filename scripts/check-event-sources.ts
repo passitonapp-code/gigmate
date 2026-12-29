@@ -362,6 +362,9 @@ async function searchGigmateLive(query: string, location: string, genre: string)
 }
 const gigmateDarwin = await searchGigmateLive("", "Darwin", "");
 const gigmateLondon = await searchGigmateLive("", "London", "");
+const gigmateNashville = await searchGigmateLive("", "Nashville, TN", "");
+assert(gigmateNashville.events.some((event: any) => event.source === "suumer"),
+  "Suumer did not add US live-music events to Gigmate's Nashville search");
 const gigmateAnywhere = await searchGigmateLive("Metallica", "Anywhere", "");
 
 console.log("Provider diagnostics: " + diagnostics.map((item: any) =>
@@ -406,6 +409,14 @@ const edgeCode = await Deno.readTextFile("supabase/functions/search-open-events/
 const specialsCode = await Deno.readTextFile("supabase/functions/search-nearby-specials/index.ts");
 const worker = await Deno.readTextFile("service-worker.js");
 
+assert(edgeCode.includes("https://suumer.com/api/v1/events") &&
+  edgeCode.includes("async function searchSuumer") &&
+  edgeCode.includes('suumer: "suumer-"') &&
+  edgeCode.includes('url.searchParams.set("category", "music")') &&
+  edgeCode.includes("addDays(cursorDate, 62)") &&
+  edgeCode.includes('item?.links?.source') &&
+  edgeCode.includes('item?.links?.suumer'),
+  "Suumer licensed US local music feed is missing, or its date splits/source links are not implemented");
 assert(edgeCode.includes("https://ticketsea.com/api/v1/events") &&
   edgeCode.includes("TicketSea worldwide music event API") &&
   edgeCode.includes('"ticketsea-v1"') &&
