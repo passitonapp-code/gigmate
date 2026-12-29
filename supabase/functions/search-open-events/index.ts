@@ -1605,13 +1605,16 @@ async function searchMalro(
     : "";
   const cacheKey = ["malro-v1", normalText(first), normalText(country), normalText(query), normalText(genre), startDate, endDate].join(":");
   const payload = await fetchSharedPayload(cacheKey, async () => {
-    // Match MALRO's documented SQLite query style. Apply artist/city/genre
-    // filters locally after retrieval to avoid unsupported SQL expressions.
-    const sql = "SELECT *, MIN(start) AS next FROM calendar " +
+    // This exact SQLite shape has been accepted by MALRO's public probe.
+    // Keep column filters to fields verified in its public schema, then apply
+    // city/artist/genre/date matching after parsing the returned rows.
+    const sql = "SELECT events.*, MIN(calendar.start) AS next_start FROM calendar " +
       "INNER JOIN events USING (id) " +
-      "WHERE status='published' AND calendar.start >= strftime('%Y-%m-%d','now') " +
-      "AND calendar.start <= '" + endDate + "' " +
-      "GROUP BY id ORDER BY next LIMIT 75";
+      "WHERE events.status='published' AND calendar.start >= strftime('%Y-%m-%d','now') " +
+      "AND (lower(coalesce(events.type,'')) LIKE '%concert%' OR " +
+      "lower(coalesce(events.type,'')) LIKE '%music%' OR lower(coalesce(events.type,'')) LIKE '%opera%' OR " +
+      "lower(coalesce(events.type,'')) LIKE '%orchestra%' OR lower(coalesce(events.type,'')) LIKE '%festival%')" +
+      " GROUP BY events.id ORDER BY next_start LIMIT 75";
     const url = new URL("https://malro.org/sql/query");
     url.searchParams.set("query", sql);
     url.searchParams.set("format", "json");
