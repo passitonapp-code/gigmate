@@ -351,9 +351,7 @@ async function searchGigmateLive(query: string, location: string, genre: string)
   });
   const payload = await readJson(response, "Gigmate " + (query || genre || "all gigs") + " in " + location);
   assert(response.ok && Array.isArray(payload?.events), "Gigmate search failed for " + location);
-  const sourceSummary = (payload.providerDiagnostics || []).map((item: any) =>
-    item.name + "=" + (item.matchedCount ?? "n/a") + (item.error ? " [error]" : "")
-  ).join(" | ");
+  const sourceSummary = JSON.stringify(payload.providerDiagnostics || []);
   console.log("Gigmate live " + (query || genre || "all gigs") + " / " + location +
     ": events=" + payload.events.length + " · " + JSON.stringify(payload.events.slice(0, 2).map((event: any) => ({
       title:event.title, artist:event.artist, date:event.date, city:event.city, country:event.country, source:event.source
