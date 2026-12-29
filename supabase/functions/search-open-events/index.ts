@@ -2873,7 +2873,7 @@ async function searchDurableGigSources(
     searchTicketFairy(query, genre, startDate, endDate, location, 1, ticketFairy),
     searchTicketSea(query, genre, startDate, endDate, location, 1, ticketSea),
     searchLiveMusicLocator(query, genre, startDate, endDate, location, lml),
-    searchSuumer(query, genre, startDate, endDate, location, 1, suumer),
+    searchSuumer(query, genre, startDate, endDate, location, suumer),
     Promise.resolve([] as GigmateEvent[]).then(events => {
       malro.name = "MALRO";
       malro.skipped = "Disabled: the public database currently contains no upcoming event records.";
