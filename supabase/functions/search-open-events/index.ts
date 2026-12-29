@@ -3642,7 +3642,7 @@ function normaliseMusickGig(item: any): GigmateEvent | null {
   };
 }
 
-async function syncMusickAustraliaCatalogue(startDate: string, endDate: string, page = 1): Promise<Record<string, unknown>> {
+async function syncMusickAustraliaCatalogue(startDate: string, endDate: string, page = 1, artistFilter = ""): Promise<Record<string, unknown>> {
   const credentials = sharedCacheCredentials();
   if (!credentials) {
     return { ok: false, provider: "Musick", error: "Gigmate shared database credentials are unavailable." };
@@ -3677,6 +3677,7 @@ async function syncMusickAustraliaCatalogue(startDate: string, endDate: string, 
   url.searchParams.set("limit", String(requestedLimit));
   url.searchParams.set("page", String(requestedPage));
   url.searchParams.set("offset", String((requestedPage - 1) * requestedLimit));
+  if (artistFilter.trim()) url.searchParams.set("artist", artistFilter.trim());
 
   const response = await fetch(url, {
     headers: {
@@ -3713,6 +3714,26 @@ async function syncMusickAustraliaCatalogue(startDate: string, endDate: string, 
   const totalAvailable = Math.max(events.length, Number(payload?.meta?.total || rows.length));
   const returnedLimit = Number(payload?.meta?.limit || rows.length);
   const totalPages = Math.max(1, Math.ceil(totalAvailable / Math.max(1, returnedLimit)));
+
+  // Artist-targeted discovery runs use the provider's documented artist filter.
+  // They write matching events into the shared catalogue but do not alter the
+  // national import cursor or completion checkpoint.
+  if (artistFilter.trim()) {
+    const saved = await persistGigmateCatalogueEvents(events);
+    return {
+      ok: true,
+      provider: "Musick",
+      scope: "Australia-wide artist filter",
+      artist: artistFilter.trim(),
+      recordsReturned: rows.length,
+      recordsNormalised: events.length,
+      recordsSaved: saved,
+      totalAvailable,
+      requestedLimit,
+      effectiveLimit: returnedLimit,
+      rateLimitHeaders: Object.fromEntries([...response.headers.entries()].filter(([name]) => /rate|quota/i.test(name)))
+    };
+  }
 
   // Persist the first-page checkpoint and cumulative progress so scheduled
   // runs can resume from the next offset instead of repeatedly fetching page 1.
@@ -3865,7 +3886,7 @@ Deno.serve(async (request: Request) => {
       try {
         const startDate = String(input.startDate || new Date().toISOString().slice(0, 10));
         const endDate = String(input.endDate || addDays(startDate, 365));
-        const result = await syncMusickAustraliaCatalogue(startDate, endDate, Number(input.page) || 1);
+        const result = await syncMusickAustraliaCatalogue(startDate, endDate, Number(input.page) || 1, String(input.artistFilter || ""));
         return json(result);
       } catch (error) {
         const message = String(error || "Musick Australia-wide sync failed").slice(0, 700);
