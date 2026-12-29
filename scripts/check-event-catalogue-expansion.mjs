@@ -20,6 +20,28 @@ assert.ok(source.includes("async function syncMalroGlobalCataloguePage(") &&
 assert.match(durable, /searchOpenAgendaEvents\([\s\S]*?ingestMode/, "OpenAgenda must be included in bounded ingestion.");
 assert.doesNotMatch(durable, /searchTicketFairy|searchTicketSea/, "Sources without explicit catalogue reuse permission must not be in permanent ingestion.");
 
+
+const musickStart = source.indexOf("async function syncMusickAustraliaCatalogue(");
+const musickEnd = source.indexOf("async function searchDurableGigSources(", musickStart);
+assert.ok(musickStart >= 0 && musickEnd > musickStart,
+  "Musick Australia-wide snapshot importer must exist before the city-based ingestion worker.");
+const musick = source.slice(musickStart, musickEnd);
+assert.match(musick, /MUSICK_RAPIDAPI_KEY/, "Musick API key must be read only from server-side Edge Function secrets.");
+assert.match(musick, /MUSICK_RAPIDAPI_HOST/, "Musick RapidAPI host must be configurable from a server-side secret.");
+assert.match(musick, /\/v1\/gigs/, "Musick must use its documented gigs endpoint.");
+assert.match(musick, /searchParams\.set\("from"/, "Musick snapshot must set its start date.");
+assert.match(musick, /searchParams\.set\("to"/, "Musick snapshot must set its end date.");
+assert.match(musick, /requestedLimit = 20000/, "Musick must request a broad national snapshot in one quota-controlled call.");
+assert.match(musick, /X-RapidAPI-Key/, "Musick RapidAPI credentials must be sent server-side.");
+assert.match(musick, /source: "musick"/, "Musick records must be normalised into the shared catalogue source.");
+assert.match(source, /musick: "musick-"/, "Musick event IDs must have a dedicated provider prefix.");
+assert.match(source, /input\?\.musickBulkMode === true/, "Musick bulk sync must be restricted to the authenticated ingestion branch.");
+assert.match(source, /await syncMusickAustraliaCatalogue\(/, "Musick ingestion must be invoked by its authenticated bulk branch.");
+assert.match(musick, /Partial national snapshot/, "Incomplete Musick results must be reported rather than treated as full coverage.");
+assert.match(musick, /snapshotComplete && saved >= events\.length/, "Missing source records may only be deactivated after a complete successful snapshot.");
+assert.doesNotMatch(durable, /syncMusickAustraliaCatalogue|MUSICK_RAPIDAPI/,
+  "Musick provider requests must never run from per-user city searches.");
+
 assert.match(source, /"rock" \+ locationSuffix/, "OpenAgenda must discover rock agendas.");
 assert.match(source, /"indie" \+ locationSuffix/, "OpenAgenda must discover indie agendas.");
 assert.match(source, /"metal" \+ locationSuffix/, "OpenAgenda must discover metal agendas.");
@@ -49,4 +71,4 @@ assert.ok(source.includes("MALRO's live probe found no published 2026") &&
   source.includes("Promise.resolve([]),"),
   "the regular city queue must skip repeated MALRO reads while the live dataset has no upcoming music gigs.");
 assert.ok(source.includes("id: index === 0"), "the first bulk occurrence must reuse the existing source ID.");
-console.log("PASS: open-licensed music expansion, MALRO bulk pagination, recurring occurrence expansion, Headliner, AllEvents policy and cache invalidation.");
+console.log("PASS: Musick Australia-wide snapshot, open-licensed music expansion, MALRO bulk pagination, recurring occurrence expansion, Headliner, AllEvents policy and cache invalidation.");
