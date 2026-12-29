@@ -178,9 +178,10 @@ async function queryMalro(sql: string): Promise<any> {
 }
 try {
   const malroUpcoming = await queryMalro(
-    "SELECT events.*, MIN(calendar.start) AS next_start FROM calendar " +
-    "INNER JOIN events USING (id) " +
-    "WHERE events.status='published' AND calendar.start >= strftime('%Y-%m-%d','now') " +
+    "SELECT events.*, MIN(json_extract(calendar_occurrence.value, '$.start')) AS next_start " +
+    "FROM events, json_each(events.calendar) AS calendar_occurrence " +
+    "WHERE events.status='published' " +
+    "AND json_extract(calendar_occurrence.value, '$.start') >= strftime('%Y-%m-%dT%H:%M','now') " +
     "AND (lower(coalesce(events.type,'')) LIKE '%concert%' OR lower(coalesce(events.type,'')) LIKE '%music%' " +
     "OR lower(coalesce(events.type,'')) LIKE '%opera%' OR lower(coalesce(events.type,'')) LIKE '%orchestra%' " +
     "OR lower(coalesce(events.type,'')) LIKE '%festival%') " +
