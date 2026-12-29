@@ -872,6 +872,7 @@
       activeSearchHasMore = false;
     }
 
+    $("results-toolbar").hidden = true;
     $("result-summary").hidden = true;
     $("result-summary").textContent = "";
     $("source-note").hidden = true;
@@ -924,6 +925,7 @@
     activeSearchHasMore = Boolean(pagination.hasMore);
     if (all.length) {
       $("results").hidden = false;
+      $("results-toolbar").hidden = false;
       renderResults(all, {
         query, location: locationName, start, end,
         page: activeSearchPage,
@@ -936,6 +938,8 @@
       });
     } else {
       $("results").innerHTML = "";
+      $("results").hidden = true;
+      $("results-toolbar").hidden = true;
     }
 
     if (all.length) {
@@ -952,38 +956,15 @@
       $("result-summary").hidden = true;
       $("source-note").hidden = true;
       $("results").innerHTML = "";
+      $("results").hidden = true;
+      $("results-toolbar").hidden = true;
     }
   }
   function renderResults(events, context = {}) {
-    const root = $("results"); root.innerHTML = "";
-    if (!events.length) {
-      return;
-      if (context.partialScan) {
-        const checked = Number(context.pagination?.catalogueScanned || 0);
-        root.innerHTML = '<div class="empty-state"><span class="empty-icon">◷</span><h3>Search reached its current page limit.</h3><p>Gigmate checked ' +
-          escapeHtml(String(checked)) +
-          ' event records, but the catalogue has more pages to check. No matching results were found in the pages checked; that is not a complete no-results answer.</p></div>';
-        return;
-      }
-      if (context.rateLimited) {
-        const providerHint = context.allEventsSetupRequired
-          ? " Add ALL_EVENTS_API_KEY in Supabase Edge Function Secrets to enable the separate AllEvents city-search source; the key stays server-side."
-          : "";
-        root.innerHTML = '<div class="empty-state"><span class="empty-icon">◷</span><h3>Daily event-search allowance reached.</h3><p>Gigmate has reached the free event-feed read limit for today. Previously cached searches can still load; new searches resume after the daily reset.' +
-          escapeHtml(providerHint) + '</p></div>';
-        return;
-      }
-      if (context.needsKey) {
-        root.innerHTML = '<div class="empty-state"><span class="empty-icon">✳</span><h3>Connect the global event catalogue.</h3><p>Gigmate is ready to search a worldwide ticketed-event database. Catalogue searches are free; Gigmate does not use paid ticket captures.</p><div class="empty-actions"><a class="button button-primary" href="https://tickets.dev" target="_blank" rel="noopener noreferrer">Get a free API key ↗</a><a class="button button-quiet" href="https://tickets.dev/events-api" target="_blank" rel="noopener noreferrer">Read API details ↗</a></div><p class="form-hint">The private API key is saved in Supabase Edge Function Secrets as TICKETS_DEV_API_KEY.</p></div>';
-        return;
-      }
-      const place = String(context.location || "Anywhere");
-      const words = [context.query || "live music gigs", place, "upcoming concerts"].join(" ");
-      const webUrl = "https://www.google.com/search?q=" + encodeURIComponent(words);
-      const mapUrl = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent("live music venues " + place);
-      root.innerHTML = '<div class="empty-state"><span class="empty-icon">✳</span><h3>No matching events on this page.</h3><p>Try another search or load the next catalogue page.</p><div class="empty-actions"><a class="button button-primary" href="' + escapeHtml(webUrl) + '" target="_blank" rel="noopener noreferrer">Search the web ↗</a><a class="button button-quiet" href="' + escapeHtml(mapUrl) + '" target="_blank" rel="noopener noreferrer">Find local venues ↗</a></div></div>';
-    } else {
-      events.forEach(ev => {
+    const root = $("results");
+    root.innerHTML = "";
+    if (!events.length) return;
+    events.forEach(ev => {
         const card = document.createElement("article"); card.className = "event-card"; card.dataset.source = ev.source;
         const location = [ev.venue, ev.city, ev.region, ev.country].filter(Boolean).join(" · ");
         const dateText = ev.date ? new Date(ev.date + "T12:00:00").toLocaleDateString(undefined, { weekday:"short", day:"numeric", month:"short", year:"numeric" }) : "Date TBA";
@@ -995,8 +976,7 @@
           : '<div class="event-card-top"></div>') +
           '<div class="event-card-body"><div class="event-meta">' + (image ? '' : '<span>' + escapeHtml(dateText + (ev.time ? " · " + ev.time : "")) + '</span>') + '</div><h3>' + escapeHtml(ev.title || "Untitled event") + '</h3>' + (ev.artist ? '<p class="event-artist">' + escapeHtml(ev.artist) + '</p>' : '') + (ev.organizer ? '<p class="event-detail">ORGANISER · ' + escapeHtml(ev.organizer) + '</p>' : '') + (ev.genre ? '<p class="event-detail event-genre">GENRE · ' + escapeHtml(ev.genre) + '</p>' : '') + '<p class="event-detail event-location">' + escapeHtml(location || "Location not supplied") + (ev.time ? ' · ' + escapeHtml(ev.time) : '') + '</p>' + (ev.price ? '<p class="event-price">' + escapeHtml(ev.price) + '</p>' : '') + (ev.description ? '<p class="event-detail event-description">' + escapeHtml(String(ev.description).slice(0, 150)) + '</p>' : '') + '<div class="event-card-bottom">' + (link ? '<a href="' + escapeHtml(link) + '" target="_blank" rel="noopener noreferrer">EVENT INFO ↗</a>' : '<span class="event-detail">No external link</span>') + (originalSourceLink && originalSourceLink !== link ? '<a class="event-source-link" href="' + escapeHtml(originalSourceLink) + '" target="_blank" rel="noopener noreferrer">ORIGINAL SOURCE ↗</a>' : '') + '</div></div>';
         root.append(card);
-      });
-    }
+    });
 
     if (context.hasMore) {
       const pagination = document.createElement("div");
