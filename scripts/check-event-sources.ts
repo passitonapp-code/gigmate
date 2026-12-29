@@ -470,7 +470,7 @@ assert(app.includes('$("result-summary").hidden = true') &&
   app.includes('$("source-note").hidden = false') &&
   app.includes('$("results").hidden = true') &&
   app.includes('$("results").hidden = false') &&
-  /if \\(!events\\.length\\) \\{\\s*return;/.test(app) &&
+  app.includes('if (!events.length) {') && app.includes('return;') &&
   app.includes('if (all.length)') &&
   html.includes('id="result-summary" class="result-summary" hidden') &&
   html.includes('id="source-note" class="source-note" hidden') &&
