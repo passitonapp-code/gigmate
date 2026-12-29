@@ -22,7 +22,7 @@ assert.match(source, /"metal" \+ locationSuffix/, "OpenAgenda must discover meta
 assert.match(source, /const agendaLimit = ingestMode \? 2/, "OpenAgenda ingestion must stay bounded per location.");
 assert.match(source, /url\.searchParams\.append\("if\[\]", field\)/, "OpenAgenda must request a reduced event-field set.");
 assert.match(source, /openAgendaReusableRights\(item\)/, "OpenAgenda events must pass the reusable-licence gate.");
-assert.match(source, /gigmate-search-v11:/, "The updated source integration must invalidate old full-search cache entries.");
+assert.match(source, /gigmate-search-v12:/, "The updated source integration must invalidate old full-search cache entries.");
 assert.match(source, /Deno\.env\.get\("AE_API_KEY"\)/, "AllEvents must use a server-side Supabase Edge Function secret.");
 assert.match(source, /const pageWindowSize = 2;/, "AllEvents free-trial searches must be capped to two 10-event pages.");
 assert.match(source, /AllEvents 200M\+ event discovery catalogue/, "AllEvents must be visible in provider diagnostics.");
