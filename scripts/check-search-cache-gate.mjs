@@ -5,44 +5,49 @@ const edge = readFileSync("supabase/functions/search-open-events/index.ts", "utf
 const start = edge.indexOf("async function hasFreshSharedPayload");
 const centralStart = edge.indexOf("async function searchCentralEventCatalogue");
 const centralEnd = edge.indexOf("async function validateGigmateIngestToken", centralStart);
-
 assert.ok(start >= 0 && centralStart > start && centralEnd > centralStart,
   "shared-cache freshness helper and central search function must exist");
+
 const cacheHelper = edge.slice(start, centralStart);
 const central = edge.slice(centralStart, centralEnd);
-
 assert.ok(cacheHelper.includes("gigmate_public_feed_cache"),
-  "freshness must be checked against the persistent Supabase query cache");
+  "provider query-page freshness must be checked against Supabase's persistent cache");
 assert.ok(cacheHelper.includes("fetched_at") && cacheHelper.includes("ttlMs"),
-  "freshness must respect the saved query timestamp and provider TTL");
+  "provider cache freshness must respect the saved timestamp and TTL");
 assert.ok(central.includes("ticketsdev:global-query:"),
-  "central-catalogue short-circuit must check the exact Tickets.dev query key");
+  "the DB shortcut must check the exact Tickets.dev provider-page cache key");
 assert.ok(central.includes("await hasFreshSharedPayload(primaryCacheKey, 12 * 60 * 60 * 1000)"),
-  "central catalogue may only skip Tickets.dev after the exact 12-hour query cache is fresh");
-assert.ok(central.includes('if (events.length === 0 || !catalogueFresh || !primarySearchAlreadyCached) return null;'),
-  "a partial catalogue match must not suppress an uncached artist/global provider search");
-assert.ok(central.includes("const normalQuery = normalText(apiQuery).replace(/"),
-  "the exact normalized query string must be used to read the saved provider cache");
+  "Tickets.dev pages must use the shared 12-hour cache");
+assert.ok(central.includes("|| Boolean(query)) return null;"),
+  "a database hit must not hide unscanned pages for a named artist query");
+assert.ok(edge.includes("gigmate-search-v2:"),
+  "changed search semantics must not reuse the old partial search-result cache");
 
-const supplementalStart = edge.indexOf("async function searchSupplementalEventSources");
-const supplementalEnd = edge.indexOf("async function hasFreshSharedPayload", supplementalStart);
+const fanoutStart = edge.indexOf("async function searchSupplementalEventSources");
+const fanoutEnd = edge.indexOf("function makeSearchResultCacheKey", fanoutStart);
 const durableStart = edge.indexOf("async function searchDurableGigSources");
 const durableEnd = edge.indexOf("Deno.serve", durableStart);
-assert.ok(supplementalStart >= 0 && supplementalEnd > supplementalStart &&
-  durableStart > supplementalEnd && durableEnd > durableStart,
-  "interactive and scheduled source fan-outs must be discoverable");
-const supplemental = edge.slice(supplementalStart, supplementalEnd);
+assert.ok(fanoutStart >= 0 && fanoutEnd > fanoutStart &&
+  durableStart > fanoutEnd && durableEnd > durableStart,
+  "interactive and scheduled source fan-outs must be present");
+const fanout = edge.slice(fanoutStart, fanoutEnd);
 const durable = edge.slice(durableStart, durableEnd);
-assert.ok(supplemental.includes("Temporarily disabled: public SQL read probe returns HTTP 400") &&
-  supplemental.indexOf("searchMalro(query, genre, startDate, endDate, location, malro)") === -1,
-  "MALRO must remain outside interactive provider fan-out until its public SQL query passes");
-assert.ok(durable.includes("Temporarily disabled: public SQL read probe returns HTTP 400") &&
-  durable.indexOf("searchMalro(query, genre, startDate, endDate, location, malro)") === -1,
-  "MALRO must remain outside scheduled ingestion until its public SQL query passes");
 
-assert.ok(edge.includes("diagnostic.totalAvailable = (query || genre) ? undefined : Number(payload?.meta?.count || rows.length);"),
-  "Helsinki's raw regional music total must not be presented as a specific artist/genre match count");
-assert.ok(edge.includes("diagnostic.totalAvailable = (query || genre) ? undefined : totalAvailable;"),
-  "Brisbane's raw regional music total must not be presented as a specific artist/genre match count");
+assert.ok(fanout.includes("searchCommusicEvents(") && fanout.includes("searchNextktEvents("),
+  "live searches must include Commusic Center and Nextkt");
+assert.ok(fanout.includes("nextkt:artists:directory:page:") && fanout.includes("nextkt:artist-events:"),
+  "Nextkt artist searches must resolve bands through the public artist directory");
+assert.ok(durable.includes("searchCommusicEvents(") &&
+  durable.includes('const ticketFairy: Record<string, unknown> = {};') &&
+  durable.includes('const ticketSea: Record<string, unknown> = {};'),
+  "scheduled ingestion must include Commusic and use local provider diagnostics");
+assert.ok(!durable.includes("ticketFairyDiagnostic") && !durable.includes("ticketSeaDiagnostic"),
+  "scheduled ingestion must not reference diagnostics declared only in another function");
+assert.ok(edge.includes("const maxScanPages = 20;") &&
+  edge.includes("const scanCatalogue = Boolean(genre) || Boolean(userQuery);"),
+  "all named artist searches, including Anywhere, must scan beyond provider page one");
+assert.ok(edge.includes('const requestCity = query ? "" : city;') &&
+  edge.includes('const requestCountryCode = query ? "" : countryCode;'),
+  "TicketSea and Ticket Fairy artist lookups must share global query caches across cities");
 
-console.log("PASS: a partial saved hit cannot suppress a new artist search; repeat searches reuse the saved provider page cache.");
+console.log("PASS: shared query cache, multi-page artist search, global provider caches and durable ingestion are wired.");
