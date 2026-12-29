@@ -6,7 +6,7 @@ const corsHeaders = {
 
 type GigmateEvent = {
   id: string;
-  source: "ticketsdev" | "allevents" | "ticketfairy" | "livemusiclocator" | "ticketsea" | "suumer" | "malro";
+  source: "ticketsdev" | "allevents" | "ticketfairy" | "livemusiclocator" | "ticketsea" | "suumer" | "malro" | "brisbanemusic" | "helsinkievents";
   title: string;
   artist?: string;
   genre?: string;
@@ -287,7 +287,9 @@ async function persistGigmateCatalogueEvents(events: GigmateEvent[]): Promise<nu
   const prefixes: Record<string, string> = {
     ticketsdev: "ticketsdev-",
     livemusiclocator: "lml-",
-    suumer: "suumer-"
+    suumer: "suumer-",
+    brisbanemusic: "brisbanemusic-",
+    helsinkievents: "helsinkievents-"
   };
   const now = new Date().toISOString();
   const uniqueEvents = new Map<string, GigmateEvent>();
@@ -1235,6 +1237,220 @@ function normaliseMalroEvent(item: any): GigmateEvent | null {
   };
 }
 
+
+function brisbaneMusicMatch(item: any): boolean {
+  const title = normalText(item?.subject || "");
+  const description = normalText(item?.description || "");
+  const tags = normalText(Array.isArray(item?.event_type) ? item.event_type.join(" ") : item?.event_type || "");
+  const haystack = [title, description, tags, item?.primaryeventtype].map(normalText).join(" ");
+  if (/\b(zumba|aqua aerobics|fitness class|workout|yoga|toddler time|babies, books|rhyme time|first 5 forever|music beat kids|storytime|vocal workshop|music workshop|singing lessons|dance class|exercise class)\b/.test(haystack)) return false;
+  return /\b(live music|live band|band|bands|concert|gig|jazz|rock|punk|metal|blues|classical|symphony|orchestra|dj|deejay|karaoke|opera|songwriter|music festival|tribute|tour|pink floyd|city pop|music in)\b/.test(haystack);
+}
+
+function normaliseBrisbaneMusicEvent(item: any, dataset: string): GigmateEvent | null {
+  const date = dateOnly(item?.start_datetime);
+  const title = String(item?.subject || "").trim();
+  if (!date || !title || !brisbaneMusicMatch(item)) return null;
+  const description = String(item?.description || "").trim();
+  const tags = Array.isArray(item?.event_type) ? item.event_type.join(", ") : String(item?.event_type || "");
+  return {
+    id: "brisbanemusic-" + dataset + ":" + String(item?.record_id || item?.id || [title, date].join("-")),
+    source: "brisbanemusic",
+    title,
+    genre: String(item?.primaryeventtype || tags || "Live music"),
+    venue: String(item?.venue || item?.location || "") || undefined,
+    city: "Brisbane",
+    region: "Queensland",
+    country: "Australia",
+    date,
+    time: String(item?.start_datetime || "").includes("T") ? String(item.start_datetime).slice(11, 16) : undefined,
+    price: String(item?.cost || "") || undefined,
+    url: String(item?.web_link || "") || undefined,
+    sourceUrl: String(item?.web_link || "") || undefined,
+    description: description || undefined
+  };
+}
+
+async function searchBrisbaneCouncilMusic(
+  query: string, genre: string, startDate: string, endDate: string,
+  location: string, page: number, diagnostic: Record<string, unknown>
+): Promise<GigmateEvent[]> {
+  diagnostic.name = "Brisbane City Council open music events";
+  const locationKey = normalText(location);
+  if (locationKey !== "anywhere" && !/\b(brisbane|queensland|qld|australia|au)\b/.test(locationKey)) {
+    diagnostic.matchedCount = 0;
+    diagnostic.skipped = "Brisbane City Council only covers Brisbane, Queensland, Australia.";
+    return [];
+  }
+
+  const datasets = ["music-events", "creative-events", "brisbane-powerhouse-events"];
+  const offset = Math.max(0, (page - 1) * 100);
+  const results = await Promise.allSettled(datasets.map(async dataset => {
+    const cacheKey = ["brisbane-council-v1", dataset, startDate, endDate, offset].join(":");
+    const payload = await fetchSharedPayload(cacheKey, async () => {
+      const url = new URL("https://data.brisbane.qld.gov.au/api/explore/v2.1/catalog/datasets/" + dataset + "/records");
+      url.searchParams.set("limit", "100");
+      url.searchParams.set("offset", String(offset));
+      url.searchParams.set("order_by", "start_datetime");
+      url.searchParams.set("where",
+        'primaryeventtype = "Music" AND start_datetime >= "' + startDate + 'T00:00:00" AND start_datetime <= "' + endDate + 'T23:59:59"');
+      const response = await fetch(url, {
+        headers: { "Accept": "application/json", "User-Agent": "Gigmate/1.0 (CC BY 4.0 Brisbane event discovery)" },
+        signal: AbortSignal.timeout(15000)
+      });
+      if (!response.ok) {
+        const detail = await response.text();
+        throw new Error("Brisbane " + dataset + " HTTP " + response.status + ": " + detail.slice(0, 250));
+      }
+      return await response.json();
+    }, "Brisbane City Council " + dataset, 12 * 60 * 60 * 1000);
+    const rows = Array.isArray(payload?.results) ? payload.results : [];
+    const events = rows.map((item: any) => normaliseBrisbaneMusicEvent(item, dataset))
+      .filter((event: GigmateEvent | null): event is GigmateEvent => !!event)
+      .filter((event: GigmateEvent) =>
+        event.date >= startDate && event.date <= endDate &&
+        (!query || normalText([event.title, event.description || "", event.venue || ""].join(" ")).includes(normalText(query))) &&
+        (!genre || matchesGenre(event, genre)) &&
+        matchesLocation(event, location)
+      );
+    return {
+      dataset, events,
+      rawCount: rows.length,
+      totalAvailable: Number(payload?.total_count || rows.length),
+      hasMore: offset + rows.length < Number(payload?.total_count || rows.length)
+    };
+  }));
+  const events: GigmateEvent[] = [];
+  const datasetDiagnostics: any[] = [];
+  let totalAvailable = 0;
+  let hasMore = false;
+  for (let index = 0; index < results.length; index++) {
+    const result = results[index];
+    if (result.status === "fulfilled") {
+      events.push(...result.value.events);
+      totalAvailable += result.value.totalAvailable;
+      hasMore ||= result.value.hasMore;
+      datasetDiagnostics.push({
+        dataset: result.value.dataset,
+        rawCount: result.value.rawCount,
+        matchedCount: result.value.events.length,
+        totalAvailable: result.value.totalAvailable,
+        hasMore: result.value.hasMore
+      });
+    } else {
+      datasetDiagnostics.push({ dataset: datasets[index], error: String(result.reason || "Feed unavailable") });
+    }
+  }
+  diagnostic.rawCount = datasetDiagnostics.reduce((n, row) => n + Number(row.rawCount || 0), 0);
+  diagnostic.matchedCount = events.length;
+  diagnostic.totalAvailable = totalAvailable;
+  diagnostic.page = page;
+  diagnostic.hasMore = hasMore;
+  diagnostic.datasets = datasetDiagnostics;
+  diagnostic.cached = true;
+  diagnostic.cacheWindow = "12 hours shared across Gigmate visitors; Council dataset refreshed daily";
+  diagnostic.licence = "Creative Commons Attribution 4.0 (CC BY 4.0)";
+  diagnostic.attribution = "Brisbane City Council";
+  return dedupeGigmateEvents(events);
+}
+
+function normaliseHelsinkiEvent(item: any): GigmateEvent | null {
+  const name = item?.name && typeof item.name === "object"
+    ? (item.name.en || item.name.fi || item.name.sv || "")
+    : String(item?.name || "");
+  const descriptionValue = item?.description && typeof item.description === "object"
+    ? (item.description.en || item.description.fi || item.description.sv || "")
+    : String(item?.description || "");
+  const description = String(descriptionValue || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+  const title = String(name || "").trim();
+  const date = dateOnly(item?.start_time || item?.start);
+  if (!title || !date) return null;
+  const musicTerms = /\b(music|concert|gig|band|live|jazz|rock|pop|symphony|orchestra|opera|metal|punk|blues|rap|hip hop|dj|festival|keikka|konsertti|musiikki|orkesteri|bändi|festivaali|laulaja|kuoro|klassinen)\b/;
+  if (!musicTerms.test(normalText([title, description].join(" ")))) return null;
+  const place = item?.location || {};
+  const city = place?.address_locality?.en || place?.address_locality?.fi ||
+    place?.divisions?.find((division: any) => division?.type === "muni")?.name?.en ||
+    place?.divisions?.find((division: any) => division?.type === "muni")?.name?.fi || "Helsinki";
+  const venue = place?.name?.en || place?.name?.fi || "";
+  const infoUrl = item?.info_url?.en || item?.info_url?.fi ||
+    item?.offers?.[0]?.info_url?.en || item?.offers?.[0]?.info_url?.fi ||
+    item?.external_links?.[0]?.link || item?.["@id"] || "";
+  const offer = Array.isArray(item?.offers) ? item.offers.find((row: any) => row?.is_free || row?.price?.en || row?.price?.fi) : null;
+  const price = offer?.is_free ? "Free" : (offer?.price?.en || offer?.price?.fi || "");
+  return {
+    id: "helsinkievents-" + String(item?.id || [title, date, city].join("-")),
+    source: "helsinkievents",
+    title,
+    genre: "Live music",
+    venue: String(venue || "") || undefined,
+    city: String(city || "Helsinki"),
+    region: "Uusimaa",
+    country: "Finland",
+    date,
+    time: String(item?.start_time || "").includes("T") ? String(item.start_time).slice(11, 16) : undefined,
+    price: String(price || "") || undefined,
+    url: String(infoUrl || "") || undefined,
+    sourceUrl: String(item?.["@id"] || infoUrl || "") || undefined,
+    description: description || undefined,
+    image: undefined
+  };
+}
+
+async function searchHelsinkiLinkedEvents(
+  query: string, genre: string, startDate: string, endDate: string,
+  location: string, page: number, diagnostic: Record<string, unknown>
+): Promise<GigmateEvent[]> {
+  diagnostic.name = "Helsinki Linked Events open music API";
+  const locationKey = normalText(location);
+  if (locationKey !== "anywhere" && !/\b(helsinki|espoo|vantaa|finland|uusimaa)\b/.test(locationKey)) {
+    diagnostic.matchedCount = 0;
+    diagnostic.skipped = "Helsinki Linked Events currently covers Helsinki metropolitan-area listings.";
+    return [];
+  }
+  const pageSize = 100;
+  const cacheKey = ["helsinki-linked-events-v1", startDate, endDate, page].join(":");
+  const payload = await fetchSharedPayload(cacheKey, async () => {
+    const url = new URL("https://api.hel.fi/linkedevents/v1/event/");
+    url.searchParams.set("start", startDate);
+    url.searchParams.set("end", endDate);
+    url.searchParams.set("keyword", "yso:p1808");
+    url.searchParams.set("page_size", String(pageSize));
+    url.searchParams.set("page", String(page));
+    url.searchParams.set("format", "json");
+    url.searchParams.set("include", "location");
+    const response = await fetch(url, {
+      headers: { "Accept": "application/json", "User-Agent": "Gigmate/1.0 (Helsinki Linked Events open data)" },
+      signal: AbortSignal.timeout(18000)
+    });
+    if (!response.ok) {
+      const detail = await response.text();
+      throw new Error("Helsinki Linked Events HTTP " + response.status + ": " + detail.slice(0, 250));
+    }
+    return await response.json();
+  }, "Helsinki Linked Events music events", 6 * 60 * 60 * 1000);
+  const rows = Array.isArray(payload?.data) ? payload.data : [];
+  const results = rows.map(normaliseHelsinkiEvent)
+    .filter((event: GigmateEvent | null): event is GigmateEvent => !!event)
+    .filter((event: GigmateEvent) =>
+      event.date >= startDate && event.date <= endDate &&
+      (!query || normalText([event.title, event.artist || "", event.description || ""].join(" ")).includes(normalText(query))) &&
+      (!genre || matchesGenre(event, genre)) &&
+      matchesLocation(event, location)
+    );
+  diagnostic.rawCount = rows.length;
+  diagnostic.matchedCount = results.length;
+  diagnostic.totalAvailable = Number(payload?.meta?.count || rows.length);
+  diagnostic.page = page;
+  diagnostic.pageSize = pageSize;
+  diagnostic.hasMore = Boolean(payload?.meta?.next);
+  diagnostic.cached = true;
+  diagnostic.cacheWindow = "6 hours shared across Gigmate visitors";
+  diagnostic.licence = "Creative Commons Attribution 4.0 (CC BY 4.0), excluding images with narrower image-only licences";
+  diagnostic.attribution = "Helsinki Linked Events / City of Helsinki";
+  diagnostic.limits = "Helsinki metropolitan-area public event data; music keyword yso:p1808; image files are not copied.";
+  return results;
+}
+
 async function searchMalro(
   query: string, genre: string, startDate: string, endDate: string,
   location: string, diagnostic: Record<string, unknown>
@@ -1305,18 +1521,33 @@ async function searchSupplementalEventSources(
   const ticketSeaDiagnostic: Record<string, unknown> = {};
   const suumerDiagnostic: Record<string, unknown> = {};
   const malroDiagnostic: Record<string, unknown> = {};
+  const brisbaneDiagnostic: Record<string, unknown> = {};
+  const helsinkiDiagnostic: Record<string, unknown> = {};
   const results = await Promise.allSettled([
     searchTicketFairy(query, genre, startDate, endDate, location, page, ticketFairyDiagnostic),
     searchLiveMusicLocator(query, genre, startDate, endDate, location, lmlDiagnostic),
     searchTicketSea(query, genre, startDate, endDate, location, page, ticketSeaDiagnostic),
     searchSuumer(query, genre, startDate, endDate, location, suumerDiagnostic),
-    searchMalro(query, genre, startDate, endDate, location, malroDiagnostic)
+    searchMalro(query, genre, startDate, endDate, location, malroDiagnostic),
+    searchBrisbaneCouncilMusic(query, genre, startDate, endDate, location, page, brisbaneDiagnostic),
+    searchHelsinkiLinkedEvents(query, genre, startDate, endDate, location, page, helsinkiDiagnostic)
   ]);
   const events: GigmateEvent[] = [];
   const diagnostics: Record<string, unknown>[] = [];
-  const labels = ["Ticket Fairy public event API", "Live Music Locator Australian gig API", "TicketSea worldwide music event API", "Suumer US local music events", "MALRO open cultural event database"];
+  const labels = [
+    "Ticket Fairy public event API",
+    "Live Music Locator Australian gig API",
+    "TicketSea worldwide music event API",
+    "Suumer US local music events",
+    "MALRO open cultural event database",
+    "Brisbane City Council open music events",
+    "Helsinki Linked Events open music API"
+  ];
   results.forEach((result, index) => {
-    const diagnostic = [ticketFairyDiagnostic, lmlDiagnostic, ticketSeaDiagnostic, suumerDiagnostic, malroDiagnostic][index];
+    const diagnostic = [
+      ticketFairyDiagnostic, lmlDiagnostic, ticketSeaDiagnostic, suumerDiagnostic,
+      malroDiagnostic, brisbaneDiagnostic, helsinkiDiagnostic
+    ][index];
     if (result.status === "fulfilled") {
       events.push(...result.value);
       if (!diagnostic.name) diagnostic.name = labels[index];
@@ -1375,7 +1606,7 @@ async function searchCentralEventCatalogue(
     if (events.length === 0 || !catalogueFresh) return null;
     const supplemental = await searchSupplementalEventSources(query, genre, startDate, endDate, location, page);
     const mergedEvents = dedupeGigmateEvents([...events, ...supplemental.events]).slice(0, 100);
-    const savedSupplemental = await persistGigmateCatalogueEvents(supplemental.events.filter((event: GigmateEvent) => event.source === "livemusiclocator" || event.source === "suumer"));
+    const savedSupplemental = await persistGigmateCatalogueEvents(supplemental.events.filter((event: GigmateEvent) => event.source === "livemusiclocator" || event.source === "suumer" || event.source === "brisbanemusic" || event.source === "helsinkievents"));
     const supplementalTotal = supplemental.diagnostics.reduce((maximum: number, item: any) =>
       Math.max(maximum, Number(item.totalAvailable || 0)), 0);
     const combinedTotal = Math.max(total, supplementalTotal, mergedEvents.length);
@@ -1402,7 +1633,7 @@ async function searchCentralEventCatalogue(
       rateLimited: false,
       allEventsSetupRequired: false,
       setupRequired: [],
-      coverageNote: "Searches Gigmate's saved catalogue plus TicketSea's worldwide cached music listings, Ticket Fairy public listings and Live Music Locator local gigs. Coverage depends on each provider's indexed listings; no provider guarantees every independent gig. Live Music Locator currently covers supported Victorian areas and a seven-day window.",
+      coverageNote: "Searches Gigmate's saved catalogue plus TicketSea worldwide snapshots, Ticket Fairy public listings, Suumer US local music, Live Music Locator Victorian gigs, Brisbane City Council music listings and Helsinki Linked Events. Coverage depends on provider indexing and still does not include every independent venue or gig.",
       source: { id: "gigmate-multi-source", name: "Gigmate event sources" }
     });
   } catch (error) {
@@ -1600,7 +1831,7 @@ Deno.serve(async (request: Request) => {
           supplemental.diagnostics.some((diagnostic: any) => Boolean(diagnostic.hasMore))
       };
 
-      const catalogueSaved = await persistGigmateCatalogueEvents([...ticketsEventsToPersist, ...supplemental.events.filter((event: GigmateEvent) => event.source === "livemusiclocator" || event.source === "suumer")]);
+      const catalogueSaved = await persistGigmateCatalogueEvents([...ticketsEventsToPersist, ...supplemental.events.filter((event: GigmateEvent) => event.source === "livemusiclocator" || event.source === "suumer" || event.source === "brisbanemusic" || event.source === "helsinkievents")]);
       if (catalogueSaved) {
         diagnostics.push({
           name: "Gigmate central event catalogue",
@@ -1617,7 +1848,7 @@ Deno.serve(async (request: Request) => {
         rateLimited: Boolean(pagination?.quotaLimited),
         allEventsSetupRequired: false,
         setupRequired: [],
-        coverageNote: "Gigmate searches its saved catalogue plus Tickets.dev, TicketSea worldwide music listings, Ticket Fairy public listings and Live Music Locator local gigs. Coverage depends on what each provider indexes; independent gigs may still be missing.",
+        coverageNote: "Gigmate searches its saved catalogue plus Tickets.dev, TicketSea worldwide music snapshots, Ticket Fairy, Live Music Locator, Suumer, Brisbane City Council and Helsinki Linked Events. Coverage varies by source and location; independent gigs may still be missing.",
         source: { id: "gigmate-multi-source", name: "Gigmate event sources" }
       });
     } catch (error) {
