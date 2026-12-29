@@ -272,9 +272,14 @@ assert(edgeCode.includes("searchSupplementalEventSources"), "Supplemental source
 assert(edgeCode.includes("if (!usedAllEvents && apiKey)") && edgeCode.includes("catch (primaryError)"),
   "Supplemental feeds must still be searched if Tickets.dev is unconfigured or rate-limited");
 assert(edgeCode.includes("persistGigmateCatalogueEvents") &&
-  edgeCode.includes('livemusiclocator: "lml-"') && edgeCode.includes('ticketfairy: "ticketfairy-"'),
-  "Supplemental provider results are not saved to Gigmate's central catalogue");
+  edgeCode.includes('livemusiclocator: "lml-"') &&
+  !edgeCode.includes('ticketfairy: "ticketfairy-"') &&
+  edgeCode.includes('event.source === "livemusiclocator"'),
+  "Only approved durable feeds should enter the permanent event catalogue; Ticket Fairy remains in the shared query cache");
 assert(edgeCode.includes("addDays(startDate, 6)"), "Live Music Locator seven-day window is not implemented");
+assert(edgeCode.includes('url.searchParams.set("section_type", "none")') &&
+  edgeCode.includes('"ticketfairy-v2"'),
+  "Ticket Fairy must use the correct date-filter mode and not reuse the old invalid cache key");
 assert(edgeCode.includes("gigmate_public_feed_cache"), "Shared provider result cache is missing");
 assert(edgeCode.includes("api.tickets.dev/v1/events") && edgeCode.includes("TICKETS_DEV_API_KEY"),
   "Primary Tickets.dev catalogue integration is missing");
