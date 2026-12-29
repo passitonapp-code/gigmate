@@ -153,3 +153,28 @@ Gigmate does not use JamBase, a paid AllEvents enterprise feed, Ticketmaster, or
 - The companion **Events on Sale through URBTIX** dataset is also imported from its daily dated XML batch (`URBTIX_eventBatch_YYYYMMDD.xml`). Gigmate keeps only `MAIN_CAT=Music`, expands each performance into its own dated listing, and retains the official performance URL. Its DATA.GOV.HK page specifies daily updates and provides the dated XML endpoint.
 - DATA.GOV.HK says commercial and non-commercial re-use is free, with re-use subject to dataset terms and no resale of the data.
 - Feed cache: 12 hours; public catalogue records are persisted for search.
+
+
+### 9. Commusic Center — global live music events
+- Public API documentation: https://commusicenter.com/developers
+- Endpoint: `GET https://commusicenter.com/api/v1/events`
+- No API key or account required. The API returns upcoming live-music events with venue, city and lineup.
+- Pagination: `limit` up to 50 and `offset`; Gigmate scans up to 20 pages (1,000 source records) per refresh.
+- Gigmate caches each global offset page in `gigmate_public_feed_cache` for 24 hours, independent of the user's artist or city query. The same global pages are reused across all users.
+- Matching event records are saved to `gigmate_event_catalogue` with Commusic provider IDs for deduplication and repeat database search.
+- Commusic's terms permit free use with a **visible link to https://commusicenter.com/data**. Gigmate now shows that attribution in Discover. The API is the permitted automated access route; Gigmate does not scrape the website.
+- The source refreshes nightly and does not contain every independent event worldwide.
+
+### 10. Nextkt — public concert marketplace and artist directory
+- Developer documentation: https://developers.nextkt.com/reference/storefront/browse/
+- Public endpoints, no credentials: `GET /storefront/events`, `GET /storefront/artists`, and `GET /storefront/artists/{id}/events`.
+- Marketplace events support country, date, city, event-name text, category and artist ID filters. Page size is up to 200. The public artist directory returns artist IDs and names; the artist-events endpoint returns that artist's global upcoming listings.
+- Gigmate resolves a named band through the artist directory first, then queries the artist's event pages. It also checks event titles as a fallback.
+- Artist directory pages are shared-cached for 24 hours; artist event pages and marketplace searches for 12 hours. Cache keys use the artist ID or global query, not the visitor's city.
+- Nextkt only exposes approved, public, on-sale events from live accounts using its marketplace. It is a useful supplementary source, not every gig worldwide.
+- Gigmate currently keeps Nextkt results in the shared query cache and does not permanently mirror them into the event catalogue while redistribution terms are reviewed.
+
+### Global artist search and repeat-search behaviour
+- Named-artist searches now scan up to 20 Tickets.dev pages (up to 2,000 results when the provider reports that many), including Anywhere searches. Daily provider quota can still stop a scan early.
+- TicketSea and Ticket Fairy artist-query cache keys no longer vary by city/country when Gigmate can filter those dimensions locally.
+- Exact Gigmate search responses are saved in `gigmate_search_result_cache` for six hours. The provider result pages are saved in `gigmate_public_feed_cache` with source-specific TTLs. This means repeat visitors reuse the saved search response, and searches for the same band in other cities reuse global artist pages where supported.
