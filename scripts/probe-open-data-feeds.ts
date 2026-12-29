@@ -126,3 +126,56 @@ try {
 } catch (error) {
   console.log("Hong Kong category details unavailable: " + String(error).slice(0, 700));
 }
+
+console.log("\nHong Kong LCSD licensed music categories and event-date joins");
+try {
+  const [eventsResponse, datesResponse, venuesResponse] = await Promise.all([
+    fetch("https://www.lcsd.gov.hk/datagovhk/event/events.xml", {headers, signal:AbortSignal.timeout(20000)}),
+    fetch("https://www.lcsd.gov.hk/datagovhk/event/eventDates.xml", {headers, signal:AbortSignal.timeout(20000)}),
+    fetch("https://www.lcsd.gov.hk/datagovhk/event/venues.xml", {headers, signal:AbortSignal.timeout(20000)})
+  ]);
+  const [eventsXml, datesXml, venuesXml] = await Promise.all([eventsResponse.text(),datesResponse.text(),venuesResponse.text()]);
+  const eventRows = [...eventsXml.matchAll(/<event\b([^>]*)>([\s\S]*?)<\/event>/gi)];
+  const dateRows = [...datesXml.matchAll(/<event\b([^>]*)>([\s\S]*?)<\/event>/gi)];
+  const venueRows = [...venuesXml.matchAll(/<venue\b([^>]*)>([\s\S]*?)<\/venue>/gi)];
+  const tag = (xml: string, name: string) => {
+    const m = xml.match(new RegExp("<" + name + ">([\\s\\S]*?)</" + name + ">", "i"));
+    return (m?.[1] || "").replace(/<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>/g,"$1").replace(/<[^>]*>/g,"").trim();
+  };
+  const id = (attrs: string) => attrs.match(/\bid=["']([^"']+)["']/i)?.[1] || "";
+  const music = eventRows.filter(row => /<cat2>\\s*<!\\[CDATA\\[inc4sc(?:1|9)\\]\\]>/i.test(row[2]));
+  const dateMap = new Map<string,string[]>();
+  for (const row of dateRows) {
+    const key = id(row[1]); if(!key) continue;
+    const dates = [...row[2].matchAll(/<indate>\\s*<!\\[CDATA\\[(\\d{8})\\]\\]>/gi)].map(m=>m[1]);
+    dateMap.set(key,dates);
+  }
+  const venueMap = new Map<string,string>();
+  for(const row of venueRows) venueMap.set(id(row[1]),tag(row[2],"venuee")||tag(row[2],"venuec"));
+  const examples = music.slice(0,12).map(row=>{
+    const key=id(row[1]), block=row[2];
+    const venueId=tag(block,"venueid");
+    return {id:key,title:tag(block,"titlee")||tag(block,"titlec"),category:tag(block,"cat2"),predate:tag(block,"predateE")||tag(block,"predateC"),time:tag(block,"progtimee"),venue:venueMap.get(venueId)||"",dates:(dateMap.get(key)||[]).filter(d=>d>="20261229"&&d<="20271229").slice(0,10)};
+  });
+  console.log("Hong Kong LCSD music records: eventsHTTP="+eventsResponse.status+", datesHTTP="+datesResponse.status+", venuesHTTP="+venuesResponse.status+
+    " · allEvents="+eventRows.length+" · musicEvents="+music.length+" · dateEventIds="+dateMap.size+
+    " · venueIds="+venueMap.size+" · musicWithUpcomingDates="+music.filter(row=>(dateMap.get(id(row[1]))||[]).some(d=>d>="20261229"&&d<="20271229")).length+
+    " · examples="+JSON.stringify(examples).slice(0,10000));
+} catch(error) {
+  console.log("Hong Kong LCSD structured event/date test unavailable: "+String(error).slice(0,1000));
+}
+
+console.log("\nHong Kong URBTIX daily on-sale event API");
+try {
+  let found = false;
+  for (let back=0; back<7 && !found; back++) {
+    const date = new Date(Date.UTC(2026,11,29-back)).toISOString().slice(0,10).replace(/-/g,"");
+    const url = "https://fs-open-1304240968.cos.ap-hongkong.myqcloud.com/prod/gprd/URBTIX_eventBatch_"+date+".xml";
+    const response = await fetch(url,{headers:{...headers,"Accept":"application/xml,text/xml,*/*"},signal:AbortSignal.timeout(20000)});
+    const body = await response.text();
+    console.log("URBTIX "+date+": HTTP "+response.status+" · bytes="+body.length+" · eventTags="+(body.match(/<event\\b/gi)||[]).length+" · sample="+body.slice(0,3800));
+    if(response.ok){found=true;}
+  }
+} catch(error) {
+  console.log("URBTIX probe unavailable: "+String(error).slice(0,1000));
+}
