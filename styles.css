@@ -174,3 +174,6 @@ a{color:inherit;text-decoration:none}button,input,select,textarea{font:inherit}.
 .specials-start{grid-column:1/-1}
 .specials-supported{font-size:11px;line-height:1.6;margin-top:8px}
 @media(max-width:680px){.actual-special-card{padding:16px}.special-offer-footer{align-items:flex-start}}
+
+/* Do not reserve space or render stale status messages for empty gig searches. */
+#results-toolbar[hidden],#results[hidden],#result-summary[hidden],#source-note[hidden]{display:none!important}
