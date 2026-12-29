@@ -26,7 +26,7 @@ Coverage is based on events indexed from the ticketing marketplaces supported by
 - No account, API key or payment is required for public event reads.
 - The documented rate limit is 120 requests per minute per caller address.
 - Gigmate searches filtered upcoming listings, not the full catalogue, and shares query results for six hours.
-- Matching music-event results are saved in Gigmate's central catalogue.
+- Matching results are shared for six hours in Gigmate's database-backed query cache. They are not copied into the permanent event catalogue; the public documentation does not grant an explicit permanent redistribution licence.
 
 Coverage is limited to public events published through Ticket Fairy. It is a supplementary source, not a complete worldwide gig database. Ticket Fairy's public documentation describes unauthenticated reads and rate limits; it does not clearly spell out a commercial third-party redistribution licence. That uncertainty should be reviewed before treating it as a permanent high-volume commercial feed.
 
