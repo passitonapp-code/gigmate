@@ -1033,9 +1033,7 @@
           ev.source === "songkick" ? "https://www.songkick.com" : "");
         const sourceLabel = ev.source === "allevents" ? "Data from AllEvents" :
           ev.source === "jambase" ? "Data from JamBase" : sourceName;
-        const sourceTag = sourceUrl
-          ? '<a class="source-tag" href="' + escapeHtml(sourceUrl) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(sourceLabel) + ' ↗</a>'
-          : '<span class="source-tag">' + escapeHtml(sourceName) + '</span>';
+        const sourceTag = "";
         const location = [ev.venue, ev.city, ev.region, ev.country].filter(Boolean).join(" · ");
         const dateText = ev.date ? new Date(ev.date + "T12:00:00").toLocaleDateString(undefined, { weekday:"short", day:"numeric", month:"short", year:"numeric" }) : "Date TBA";
         const link = safeUrl(ev.url);
