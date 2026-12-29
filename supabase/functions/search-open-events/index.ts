@@ -1067,35 +1067,45 @@ async function searchSuumer(
     return [];
   }
   diagnostic.resolvedTown = resolved.town;
-  const matchingEvents: GigmateEvent[] = [];
+
+  // Suumer's music category is not an umbrella for gigs (it returns music-bingo listings).
+  // Query the actual performance categories instead.
+  const categories = [
+    "live_music", "local_band", "dj_set", "singer_songwriter",
+    "music_jam", "drum_circle", "open_mic"
+  ];
   const windows: Array<{ from: string; to: string }> = [];
   for (let cursorDate = startDate; cursorDate <= endDate; cursorDate = addDays(cursorDate, 62)) {
     const windowEnd = endDate < addDays(cursorDate, 61) ? endDate : addDays(cursorDate, 61);
     windows.push({ from: cursorDate, to: windowEnd });
   }
-  let rawCount = 0;
-  let normalisedCount = 0;
-  let dateFilteredCount = 0;
-  let queryFilteredCount = 0;
+
+  const tasks: Array<{ category: string; window: { from: string; to: string } }> = [];
+  for (const window of windows) {
+    for (const category of categories) tasks.push({ category, window });
+  }
+
+  const matchingEvents: GigmateEvent[] = [];
   const categoryCounts: Record<string, number> = {};
-  const sampleRaw: any[] = [];
+  const errors: string[] = [];
+  let rawCount = 0;
   let pagesFetched = 0;
   let hasMore = false;
-  for (const window of windows) {
-    let cursor: string | null = null;
-    for (let page = 0; page < 2; page++) {
-      const cursorKey = cursor || "first";
+
+  // Bound concurrency below Suumer's published 120-requests/minute limit.
+  for (let offset = 0; offset < tasks.length; offset += 6) {
+    const batch = tasks.slice(offset, offset + 6);
+    const results = await Promise.allSettled(batch.map(async ({ category, window }) => {
       const cacheKey = [
-        "suumer-v1", normalText(resolved.town), window.from, window.to, "music", cursorKey
+        "suumer-v2", normalText(resolved.town), window.from, window.to, category, "first"
       ].join(":");
       const payload = await fetchSharedPayload(cacheKey, async () => {
         const url = new URL("https://suumer.com/api/v1/events");
         url.searchParams.set("town", resolved.town);
         url.searchParams.set("from", window.from);
         url.searchParams.set("to", window.to);
-        url.searchParams.set("category", "music");
+        url.searchParams.set("category", category);
         url.searchParams.set("limit", "50");
-        if (cursor) url.searchParams.set("cursor", cursor);
         const response = await fetch(url, {
           headers: {
             "Accept": "application/json",
@@ -1105,52 +1115,51 @@ async function searchSuumer(
         });
         if (!response.ok) {
           const detail = await response.text();
-          throw new Error("Suumer HTTP " + response.status + ": " + detail.slice(0, 250));
+          throw new Error("Suumer " + category + " HTTP " + response.status + ": " + detail.slice(0, 250));
         }
         return await response.json();
-      }, "Suumer US local music events", 6 * 60 * 60 * 1000);
+      }, "Suumer US " + category, 6 * 60 * 60 * 1000);
+      return { category, window, payload };
+    }));
+
+    for (let index = 0; index < results.length; index++) {
+      const result = results[index];
+      const task = batch[index];
+      if (result.status === "rejected") {
+        errors.push(task.category + ": " + String(result.reason || "feed unavailable"));
+        continue;
+      }
+      const { category, window, payload } = result.value;
       const rows = Array.isArray(payload?.events) ? payload.events : [];
       rawCount += rows.length;
       pagesFetched++;
+      categoryCounts[category] = (categoryCounts[category] || 0) + rows.length;
+      if (payload?.nextCursor) hasMore = true;
       for (const item of rows) {
-        const categoryKey = String(item?.category?.key || "");
-        categoryCounts[categoryKey || "(missing)"] = (categoryCounts[categoryKey || "(missing)"] || 0) + 1;
-        if (sampleRaw.length < 4) sampleRaw.push({
-          id:item?.id, title:item?.title, status:item?.status, date:item?.start?.date,
-          category:item?.category, city:item?.venue?.address?.city, region:item?.venue?.address?.region
-        });
         const event = normaliseSuumerEvent(item);
-        if (!event) continue;
-        normalisedCount++;
-        if (event.date < window.from || event.date > window.to) { dateFilteredCount++; continue; }
-        if (query && !normalText([event.title, event.venue || ""].join(" ")).includes(normalText(query).trim())) { queryFilteredCount++; continue; }
+        if (!event || event.date < window.from || event.date > window.to) continue;
+        if (query && !normalText([event.title, event.venue || ""].join(" ")).includes(normalText(query).trim())) continue;
         if (genre && !matchesGenre(event, genre)) continue;
         matchingEvents.push(event);
       }
-      const next = String(payload?.nextCursor || "");
-      if (!next) break;
-      hasMore = true;
-      if (page === 1) break;
-      cursor = next;
     }
   }
+
   const unique = dedupeGigmateEvents(matchingEvents);
   diagnostic.rawCount = rawCount;
-  diagnostic.normalisedCount = normalisedCount;
-  diagnostic.dateFilteredCount = dateFilteredCount;
-  diagnostic.queryFilteredCount = queryFilteredCount;
+  diagnostic.normalisedCount = unique.length;
   diagnostic.categoryCounts = categoryCounts;
-  diagnostic.sampleRaw = sampleRaw;
   diagnostic.matchedCount = unique.length;
   diagnostic.dateWindows = windows.length;
+  diagnostic.categoriesQueried = categories;
   diagnostic.pagesFetched = pagesFetched;
   diagnostic.hasMore = hasMore;
   diagnostic.town = resolved.town;
-  diagnostic.category = "music (gig and performance subcategories; unrelated music trivia/bingo filtered)";
   diagnostic.cached = true;
   diagnostic.cacheWindow = "6 hours shared across Gigmate visitors";
   diagnostic.terms = "Free feed permits display in paid or free apps; cite Suumer and preserve each event's Suumer and original-source links.";
-  diagnostic.limits = "US towns only; 62-day maximum per request; default 60-mile radius; 50 events per page; results checked against original public pages.";
+  diagnostic.limits = "US towns only; 62-day maximum per request; default 60-mile radius; 50 events per category/window; actual performance categories only.";
+  if (errors.length) diagnostic.partialErrors = errors;
   return unique;
 }
 
