@@ -26,7 +26,7 @@ async function probeXml(label: string, url: string): Promise<void> {
   console.log(label + ": HTTP " + response.status +
     " · bytes=" + body.length +
     " · tags=" + JSON.stringify(Object.entries(counts).sort((a,b)=>b[1]-a[1]).slice(0,12)) +
-    " · sample=" + body.slice(0, 2600));
+    " · sample=" + body.slice(0, 4200));
   if (!response.ok) throw new Error(label + " HTTP " + response.status);
 }
 
@@ -42,7 +42,7 @@ try {
 
 try {
   await probeXml("Hong Kong LCSD cultural programme events.xml", "https://www.lcsd.gov.hk/datagovhk/event/events.xml");
-  await probeXml("Hong Kong LCSD programme dates.xml", "https://www.lcsd.gov.hk/datagovhk/event/dates.xml");
+  await probeXml("Hong Kong LCSD programme dates.xml", "https://www.lcsd.gov.hk/datagovhk/event/eventDates.xml");
   await probeXml("Hong Kong LCSD programme venues.xml", "https://www.lcsd.gov.hk/datagovhk/event/venues.xml");
 } catch (error) {
   console.log("Hong Kong cultural programme probe unavailable: " + String(error).slice(0, 600));
@@ -105,4 +105,24 @@ try {
   await probeXml("Hong Kong LCSD programme venues.xml", "https://www.lcsd.gov.hk/datagovhk/event/venues.xml");
 } catch (error) {
   console.log("Hong Kong venue data unavailable: " + String(error).slice(0, 600));
+}
+
+try {
+  const response = await fetch("https://www.lcsd.gov.hk/datagovhk/event/events.xml", {
+    headers: { ...headers, "Accept": "application/xml,text/xml,*/*" },
+    signal: AbortSignal.timeout(15000)
+  });
+  const body = await response.text();
+  const categories = [...body.matchAll(/<cat2><!\[CDATA\[([^\]]+)\]\]><\/cat2>/g)].map(m => m[1]);
+  const counts: Record<string, number> = {};
+  categories.forEach(value => counts[value] = (counts[value] || 0) + 1);
+  const examples = [...body.matchAll(/<event id="([^"]+)"[\s\S]*?<\/event>/g)]
+    .filter(m => /INC4SC1|INC4SC2|INC4SC9|INC4SC10/.test(m[0]))
+    .slice(0, 4).map(m => m[0].slice(0, 2600));
+  console.log("Hong Kong LCSD category counts: HTTP " + response.status +
+    " · events=" + (body.match(/<event id=/g) || []).length +
+    " · category2=" + JSON.stringify(counts) +
+    " · music examples=" + JSON.stringify(examples).slice(0, 8000));
+} catch (error) {
+  console.log("Hong Kong category details unavailable: " + String(error).slice(0, 700));
 }
