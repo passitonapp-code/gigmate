@@ -854,7 +854,7 @@
     return error?.message || String(error || "Unknown search error.");
   }
 
-  function renderSearchEmptyState({ query, location, genre, start, end, partial, searchError, providerErrors, communityError }) {
+  function renderSearchEmptyState({ query, location, genre, start, end, partial, searchError, providerErrors, communityError, setupRequired }) {
     const root = $("results");
     root.innerHTML = "";
 
@@ -904,6 +904,12 @@
       note.textContent = "Unavailable sources: " + providerErrors.slice(0, 3).join(", ") +
         (providerErrors.length > 3 ? " and others" : "") + ".";
       card.append(note);
+    }
+    if (Array.isArray(setupRequired) && setupRequired.includes("OPENAGENDA_PUBLIC_API_KEY")) {
+      const setupNote = document.createElement("p");
+      setupNote.className = "event-detail";
+      setupNote.textContent = "OpenAgenda is not activated yet. Add a free public read-only key (oa_pk_) as the Supabase Edge Function secret OPENAGENDA_PUBLIC_API_KEY to expand international listings.";
+      card.append(setupNote);
     }
 
     root.append(card);
@@ -989,7 +995,8 @@
       pagination.quotaLimited ||
       pagination.scanTruncated
     );
-    const hasPartialFailures = scanIncomplete || providerErrors.length > 0 || Boolean(communityError);
+    const sourceSetupRequired = diagnostics.filter(item => item && item.setupRequired).map(item => item.setupRequired);
+    const hasPartialFailures = scanIncomplete || providerErrors.length > 0 || Boolean(communityError) || sourceSetupRequired.length > 0;
     const searchError = openResult.error ? await invokeErrorMessage(openResult.error) : "";
     activeSearchPage = Number(pagination.page || page);
     activeSearchHasMore = Boolean(pagination.hasMore);
@@ -1011,7 +1018,9 @@
       let msg = all.length + " results shown";
       if (pagination.total != null) msg += " · " + String(pagination.total) + " matching gigs";
       if (activeSearchHasMore) msg += " · Load more for additional listings";
-      if (hasPartialFailures) msg += " · Some sources were unavailable; results may be incomplete";
+      if (hasPartialFailures) msg += sourceSetupRequired.length
+        ? " · Some sources are not configured; results may be incomplete"
+        : " · Some sources were unavailable; results may be incomplete";
       const summary = $("result-summary");
       summary.textContent = msg;
       summary.hidden = false;
@@ -1033,7 +1042,8 @@
         partial: hasPartialFailures,
         searchError,
         providerErrors,
-        communityError
+        communityError,
+        setupRequired: sourceSetupRequired
       });
     }
   }
@@ -1048,10 +1058,17 @@
         const link = safeUrl(ev.url);
         const image = safeUrl(ev.image);
         const originalSourceLink = safeUrl(ev.sourceUrl);
+        const attributionName = String(ev.attributionName || ev.sourceName || "").trim();
+        const attributionLink = safeUrl(ev.attributionUrl);
+        const licenceName = String(ev.licenceName || ev.licenseName || "").trim();
+        const licenceLink = safeUrl(ev.licenceUrl || ev.sourceInfoUrl);
+        const updatedDate = ev.updatedAt && !Number.isNaN(Date.parse(ev.updatedAt))
+          ? new Date(ev.updatedAt).toLocaleDateString(undefined, { day:"numeric", month:"short", year:"numeric" })
+          : "";
         card.innerHTML = (image
           ? '<div class="event-cover"><img src="' + escapeHtml(image) + '" alt="" loading="lazy" referrerpolicy="no-referrer"><span class="event-cover-date">' + escapeHtml(dateText) + '</span></div>'
           : '<div class="event-card-top"></div>') +
-          '<div class="event-card-body"><div class="event-meta">' + (image ? '' : '<span>' + escapeHtml(dateText + (ev.time ? " · " + ev.time : "")) + '</span>') + '</div><h3>' + escapeHtml(ev.title || "Untitled event") + '</h3>' + (ev.artist ? '<p class="event-artist">' + escapeHtml(ev.artist) + '</p>' : '') + (ev.organizer ? '<p class="event-detail">ORGANISER · ' + escapeHtml(ev.organizer) + '</p>' : '') + (ev.genre ? '<p class="event-detail event-genre">GENRE · ' + escapeHtml(ev.genre) + '</p>' : '') + '<p class="event-detail event-location">' + escapeHtml(location || "Location not supplied") + (ev.time ? ' · ' + escapeHtml(ev.time) : '') + '</p>' + (ev.price ? '<p class="event-price">' + escapeHtml(ev.price) + '</p>' : '') + (ev.description ? '<p class="event-detail event-description">' + escapeHtml(String(ev.description).slice(0, 150)) + '</p>' : '') + '<div class="event-card-bottom">' + (link ? '<a href="' + escapeHtml(link) + '" target="_blank" rel="noopener noreferrer">EVENT INFO ↗</a>' : '<span class="event-detail">No external link</span>') + (originalSourceLink && originalSourceLink !== link ? '<a class="event-source-link" href="' + escapeHtml(originalSourceLink) + '" target="_blank" rel="noopener noreferrer">ORIGINAL SOURCE ↗</a>' : '') + '</div></div>';
+          '<div class="event-card-body"><div class="event-meta">' + (image ? '' : '<span>' + escapeHtml(dateText + (ev.time ? " · " + ev.time : "")) + '</span>') + '</div><h3>' + escapeHtml(ev.title || "Untitled event") + '</h3>' + (ev.artist ? '<p class="event-artist">' + escapeHtml(ev.artist) + '</p>' : '') + (ev.organizer ? '<p class="event-detail">ORGANISER · ' + escapeHtml(ev.organizer) + '</p>' : '') + (attributionName ? '<p class="event-detail event-attribution">SOURCE · ' + (attributionLink ? '<a href="' + escapeHtml(attributionLink) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(attributionName) + ' ↗</a>' : escapeHtml(attributionName)) + '</p>' : '') + (licenceName ? '<p class="event-detail event-licence">LICENCE · ' + (licenceLink ? '<a href="' + escapeHtml(licenceLink) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(licenceName) + ' ↗</a>' : escapeHtml(licenceName)) + '</p>' : '') + (updatedDate ? '<p class="event-detail">SOURCE UPDATED · ' + escapeHtml(updatedDate) + '</p>' : '') + (ev.genre ? '<p class="event-detail event-genre">GENRE · ' + escapeHtml(ev.genre) + '</p>' : '') + '<p class="event-detail event-location">' + escapeHtml(location || "Location not supplied") + (ev.time ? ' · ' + escapeHtml(ev.time) : '') + '</p>' + (ev.price ? '<p class="event-price">' + escapeHtml(ev.price) + '</p>' : '') + (ev.description ? '<p class="event-detail event-description">' + escapeHtml(String(ev.description).slice(0, 150)) + '</p>' : '') + '<div class="event-card-bottom">' + (link ? '<a href="' + escapeHtml(link) + '" target="_blank" rel="noopener noreferrer">EVENT INFO ↗</a>' : '<span class="event-detail">No external link</span>') + (originalSourceLink && originalSourceLink !== link ? '<a class="event-source-link" href="' + escapeHtml(originalSourceLink) + '" target="_blank" rel="noopener noreferrer">ORIGINAL SOURCE ↗</a>' : '') + '</div></div>';
         root.append(card);
     });
 
