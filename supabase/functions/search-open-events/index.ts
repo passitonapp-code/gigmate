@@ -1054,12 +1054,19 @@ async function searchSuumer(
   diagnostic: Record<string, unknown>
 ): Promise<GigmateEvent[]> {
   diagnostic.name = "Suumer US local music events";
+  const locationParts = String(location || "").split(",").map(part => part.trim()).filter(Boolean);
+  const statePart = locationParts.length >= 2 ? locationParts[locationParts.length - 1] : "";
   const resolved = resolveSuumerTown(location);
+  diagnostic.inputLocation = location;
+  diagnostic.locationParts = locationParts;
+  diagnostic.stateLookup = statePart ? (SUUMER_STATE_CODES[normalText(statePart)] || null) : null;
+  diagnostic.cityLookup = locationParts[0] ? (SUUMER_CITY_STATES[normalText(locationParts[0])] || null) : null;
   if (!resolved) {
     diagnostic.matchedCount = 0;
     diagnostic.skipped = "Suumer covers US towns; location did not resolve to a US town and state.";
     return [];
   }
+  diagnostic.resolvedTown = resolved.town;
   const matchingEvents: GigmateEvent[] = [];
   const windows: Array<{ from: string; to: string }> = [];
   for (let cursorDate = startDate; cursorDate <= endDate; cursorDate = addDays(cursorDate, 62)) {
