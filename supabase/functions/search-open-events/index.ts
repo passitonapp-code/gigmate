@@ -1067,6 +1067,11 @@ async function searchSuumer(
     windows.push({ from: cursorDate, to: windowEnd });
   }
   let rawCount = 0;
+  let normalisedCount = 0;
+  let dateFilteredCount = 0;
+  let queryFilteredCount = 0;
+  const categoryCounts: Record<string, number> = {};
+  const sampleRaw: any[] = [];
   let pagesFetched = 0;
   let hasMore = false;
   for (const window of windows) {
@@ -1101,9 +1106,17 @@ async function searchSuumer(
       rawCount += rows.length;
       pagesFetched++;
       for (const item of rows) {
+        const categoryKey = String(item?.category?.key || "");
+        categoryCounts[categoryKey || "(missing)"] = (categoryCounts[categoryKey || "(missing)"] || 0) + 1;
+        if (sampleRaw.length < 4) sampleRaw.push({
+          id:item?.id, title:item?.title, status:item?.status, date:item?.start?.date,
+          category:item?.category, city:item?.venue?.address?.city, region:item?.venue?.address?.region
+        });
         const event = normaliseSuumerEvent(item);
-        if (!event || event.date < window.from || event.date > window.to) continue;
-        if (query && !normalText([event.title, event.venue || ""].join(" ")).includes(normalText(query).trim())) continue;
+        if (!event) continue;
+        normalisedCount++;
+        if (event.date < window.from || event.date > window.to) { dateFilteredCount++; continue; }
+        if (query && !normalText([event.title, event.venue || ""].join(" ")).includes(normalText(query).trim())) { queryFilteredCount++; continue; }
         if (genre && !matchesGenre(event, genre)) continue;
         matchingEvents.push(event);
       }
@@ -1116,6 +1129,11 @@ async function searchSuumer(
   }
   const unique = dedupeGigmateEvents(matchingEvents);
   diagnostic.rawCount = rawCount;
+  diagnostic.normalisedCount = normalisedCount;
+  diagnostic.dateFilteredCount = dateFilteredCount;
+  diagnostic.queryFilteredCount = queryFilteredCount;
+  diagnostic.categoryCounts = categoryCounts;
+  diagnostic.sampleRaw = sampleRaw;
   diagnostic.matchedCount = unique.length;
   diagnostic.dateWindows = windows.length;
   diagnostic.pagesFetched = pagesFetched;
