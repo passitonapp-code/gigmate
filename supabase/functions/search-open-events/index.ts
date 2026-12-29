@@ -3650,7 +3650,7 @@ async function syncMusickAustraliaCatalogue(startDate: string, endDate: string):
 
   const apiKey = Deno.env.get("MUSICK_RAPIDAPI_KEY")?.trim() || "";
   const apiHost = (Deno.env.get("MUSICK_RAPIDAPI_HOST")?.trim() || "")
-    .replace(/^https?:\\/\\//i, "").replace(/\\/+$/, "");
+    .replace(/^https?:\/\//i, "").replace(/\/+$/, "");
   const missingSetup = [
     !apiKey ? "MUSICK_RAPIDAPI_KEY" : "",
     !apiHost ? "MUSICK_RAPIDAPI_HOST" : ""
