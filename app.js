@@ -875,6 +875,7 @@
     $("result-summary").hidden = true;
     $("result-summary").textContent = "";
     $("source-note").hidden = true;
+    $("results").hidden = true;
     if (!append) $("results").innerHTML = "";
 
     const openPromise = supabase.functions.invoke("search-open-events", {
@@ -922,6 +923,7 @@
     activeSearchPage = Number(pagination.page || page);
     activeSearchHasMore = Boolean(pagination.hasMore);
     if (all.length) {
+      $("results").hidden = false;
       renderResults(all, {
         query, location: locationName, start, end,
         page: activeSearchPage,
@@ -955,6 +957,7 @@
   function renderResults(events, context = {}) {
     const root = $("results"); root.innerHTML = "";
     if (!events.length) {
+      return;
       if (context.partialScan) {
         const checked = Number(context.pagination?.catalogueScanned || 0);
         root.innerHTML = '<div class="empty-state"><span class="empty-icon">◷</span><h3>Search reached its current page limit.</h3><p>Gigmate checked ' +
