@@ -6,7 +6,7 @@ const corsHeaders = {
 
 type GigmateEvent = {
   id: string;
-  source: "ticketsdev" | "allevents" | "ticketfairy" | "livemusiclocator";
+  source: "ticketsdev" | "allevents" | "ticketfairy" | "livemusiclocator" | "ticketsea";
   title: string;
   artist?: string;
   genre?: string;
@@ -815,6 +815,127 @@ async function searchLiveMusicLocator(
   return results;
 }
 
+const TICKET_SEA_COUNTRIES: Record<string, string> = {
+  australia: "AU", au: "AU", "new zealand": "NZ", nz: "NZ",
+  "united states": "US", usa: "US", us: "US",
+  "united kingdom": "GB", "great britain": "GB", uk: "GB", gb: "GB",
+  canada: "CA", ca: "CA", germany: "DE", de: "DE", france: "FR", fr: "FR",
+  netherlands: "NL", nl: "NL", spain: "ES", es: "ES", italy: "IT", it: "IT",
+  ireland: "IE", ie: "IE", singapore: "SG", sg: "SG", japan: "JP", jp: "JP",
+  brazil: "BR", br: "BR", mexico: "MX", mx: "MX", sweden: "SE", se: "SE",
+  norway: "NO", no: "NO", denmark: "DK", dk: "DK", switzerland: "CH", ch: "CH",
+  austria: "AT", at: "AT", belgium: "BE", be: "BE", portugal: "PT", pt: "PT",
+  "south africa": "ZA", za: "ZA", india: "IN", in: "IN", "south korea": "KR", kr: "KR"
+};
+
+function normaliseTicketSeaEvent(item: any): GigmateEvent | null {
+  const date = dateOnly(item?.date || item?.dateTime);
+  const title = String(item?.name || item?.title || "").trim();
+  if (!date || !title) return null;
+  if (item?.stale === true || /cancelled|canceled|postponed/i.test(String(item?.status || ""))) return null;
+  const countryCode = String(item?.country || "").toUpperCase();
+  const eventSlug = String(item?.slug || item?.id || [title, date, item?.city, item?.venue].join("-"));
+  const ticketUrl = typeof item?.tickets?.url === "string" ? item.tickets.url : "";
+  const eventUrl = typeof item?.url === "string" ? item.url : "";
+  const price = String(item?.pricing?.label || "");
+  const artists = Array.isArray(item?.artists) ? item.artists :
+    Array.isArray(item?.performers) ? item.performers : [];
+  const artist = artists.map((value: any) => typeof value === "string" ? value : value?.name || "")
+    .filter(Boolean).join(", ");
+  const genre = String(item?.genre || item?.category || (Array.isArray(item?.genres) ? item.genres.join(", ") : ""));
+  const description = String(item?.description || item?.summary || "");
+  return {
+    id: "ticketsea-" + eventSlug,
+    source: "ticketsea",
+    title,
+    artist: artist || undefined,
+    genre: genre || undefined,
+    venue: String(item?.venue || item?.venueName || "") || undefined,
+    city: String(item?.city || "") || undefined,
+    region: String(item?.region || "") || undefined,
+    country: countryCode || undefined,
+    date,
+    time: String(item?.localTime || "") || undefined,
+    price: price || undefined,
+    url: eventUrl || ticketUrl || undefined,
+    description: description || undefined,
+    image: String(item?.imageURL || item?.image || "") || undefined
+  };
+}
+
+async function searchTicketSea(
+  query: string,
+  genre: string,
+  startDate: string,
+  endDate: string,
+  location: string,
+  page: number,
+  diagnostic: Record<string, unknown>
+): Promise<GigmateEvent[]> {
+  const parts = location.split(",").map(value => normalText(value).trim()).filter(Boolean);
+  const countryCode = parts.map(part => TICKET_SEA_COUNTRIES[part]).find(Boolean) || "";
+  const city = location.toLowerCase() === "anywhere"
+    ? ""
+    : parts.find(part => !TICKET_SEA_COUNTRIES[part]) || "";
+  const searchTerm = query || genre || "";
+  const pageSize = 50;
+  const offset = Math.min(1000, Math.max(0, (page - 1) * pageSize));
+  const cacheKey = [
+    "ticketsea-v1", searchTerm || "*", city, countryCode,
+    startDate, endDate, offset
+  ].join(":").toLowerCase();
+
+  const payload = await fetchSharedPayload(cacheKey, async () => {
+    const url = new URL("https://ticketsea.com/api/v1/events");
+    if (searchTerm) url.searchParams.set("query", searchTerm);
+    if (city) url.searchParams.set("city", city);
+    if (countryCode) url.searchParams.set("country", countryCode);
+    url.searchParams.set("kind", "music");
+    url.searchParams.set("from", startDate);
+    url.searchParams.set("to", endDate);
+    url.searchParams.set("limit", String(pageSize));
+    url.searchParams.set("offset", String(offset));
+    const response = await fetch(url, {
+      headers: {
+        "Accept": "application/json",
+        "User-Agent": "Gigmate/1.0 (https://passitonapp-code.github.io/gigmate/)"
+      },
+      signal: AbortSignal.timeout(20000)
+    });
+    if (!response.ok) {
+      const detail = await response.text();
+      throw new Error("TicketSea HTTP " + response.status + ": " + detail.slice(0, 250));
+    }
+    return await response.json();
+  }, "TicketSea public music listings", 6 * 60 * 60 * 1000);
+
+  const rows = Array.isArray(payload?.events) ? payload.events : [];
+  const normalized = rows.map(normaliseTicketSeaEvent)
+    .filter((event: GigmateEvent | null): event is GigmateEvent => !!event);
+  const results = normalized.filter((event: GigmateEvent) =>
+    event.date >= startDate &&
+    event.date <= endDate &&
+    matchesLocation(event, location) &&
+    (!genre || matchesGenre(event, genre))
+  );
+  const totalAvailable = Number(payload?.total ?? payload?.meta?.total ?? 0);
+  const nextOffset = Number(payload?.nextOffset ?? offset + rows.length);
+  diagnostic.name = "TicketSea worldwide music event API";
+  diagnostic.rawCount = rows.length;
+  diagnostic.matchedCount = results.length;
+  diagnostic.totalAvailable = totalAvailable;
+  diagnostic.offset = offset;
+  diagnostic.nextOffset = nextOffset;
+  diagnostic.hasMore = Boolean(payload?.hasMore || (nextOffset > offset && rows.length >= pageSize));
+  diagnostic.scanLimited = Boolean(payload?.scanLimited);
+  diagnostic.coverage = payload?.coverage || null;
+  diagnostic.sources = payload?.sources || [];
+  diagnostic.cached = true;
+  diagnostic.cacheWindow = "6 hours shared across Gigmate visitors";
+  diagnostic.limits = "Public cached event snapshots up to 48 hours old; offset 0-1000; not live ticket inventory.";
+  return results;
+}
+
 function dedupeGigmateEvents(events: GigmateEvent[]): GigmateEvent[] {
   const unique = new Map<string, GigmateEvent>();
   for (const event of events) {
@@ -839,15 +960,17 @@ async function searchSupplementalEventSources(
 ): Promise<{ events: GigmateEvent[]; diagnostics: Record<string, unknown>[] }> {
   const ticketFairyDiagnostic: Record<string, unknown> = {};
   const lmlDiagnostic: Record<string, unknown> = {};
+  const ticketSeaDiagnostic: Record<string, unknown> = {};
   const results = await Promise.allSettled([
     searchTicketFairy(query, genre, startDate, endDate, location, page, ticketFairyDiagnostic),
-    searchLiveMusicLocator(query, genre, startDate, endDate, location, lmlDiagnostic)
+    searchLiveMusicLocator(query, genre, startDate, endDate, location, lmlDiagnostic),
+    searchTicketSea(query, genre, startDate, endDate, location, page, ticketSeaDiagnostic)
   ]);
   const events: GigmateEvent[] = [];
   const diagnostics: Record<string, unknown>[] = [];
-  const labels = ["Ticket Fairy public event API", "Live Music Locator Australian gig API"];
+  const labels = ["Ticket Fairy public event API", "Live Music Locator Australian gig API", "TicketSea worldwide music event API"];
   results.forEach((result, index) => {
-    const diagnostic = index === 0 ? ticketFairyDiagnostic : lmlDiagnostic;
+    const diagnostic = index === 0 ? ticketFairyDiagnostic : index === 1 ? lmlDiagnostic : ticketSeaDiagnostic;
     if (result.status === "fulfilled") {
       events.push(...result.value);
       if (!diagnostic.name) diagnostic.name = labels[index];
