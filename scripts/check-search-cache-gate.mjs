@@ -35,8 +35,13 @@ const durable = edge.slice(durableStart, durableEnd);
 
 assert.ok(fanout.includes("searchCommusicEvents(") && fanout.includes("searchNextktEvents("),
   "live searches must include Commusic Center and Nextkt");
-assert.ok(fanout.includes("nextkt:artists:directory:page:") && fanout.includes("nextkt:artist-events:"),
-  "Nextkt artist searches must resolve bands through the public artist directory");
+const nextktStart = edge.indexOf("function normaliseNextktEvent");
+const nextktEnd = edge.indexOf("async function searchSupplementalEventSources", nextktStart);
+const nextkt = edge.slice(nextktStart, nextktEnd);
+assert.ok(nextktStart >= 0 && nextktEnd > nextktStart &&
+  nextkt.includes("nextkt:artists:directory:page:") &&
+  nextkt.includes("nextkt:artist-events:"),
+  "Nextkt artist searches must resolve bands through the public artist directory and its event endpoint");
 assert.ok(durable.includes("searchCommusicEvents(") &&
   durable.includes('const ticketFairy: Record<string, unknown> = {};') &&
   durable.includes('const ticketSea: Record<string, unknown> = {};'),
