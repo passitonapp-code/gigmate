@@ -6,7 +6,7 @@ const corsHeaders = {
 
 type GigmateEvent = {
   id: string;
-  source: "ticketsdev" | "allevents" | "ticketfairy" | "livemusiclocator" | "ticketsea" | "suumer" | "malro" | "brisbanemusic" | "helsinkievents";
+  source: "ticketsdev" | "allevents" | "ticketfairy" | "livemusiclocator" | "ticketsea" | "suumer" | "malro" | "brisbanemusic" | "helsinkievents" | "hongkonglcsd";
   title: string;
   artist?: string;
   genre?: string;
@@ -289,7 +289,8 @@ async function persistGigmateCatalogueEvents(events: GigmateEvent[]): Promise<nu
     livemusiclocator: "lml-",
     suumer: "suumer-",
     brisbanemusic: "brisbanemusic-",
-    helsinkievents: "helsinkievents-"
+    helsinkievents: "helsinkievents-",
+    hongkonglcsd: "hongkonglcsd-"
   };
   const now = new Date().toISOString();
   const uniqueEvents = new Map<string, GigmateEvent>();
@@ -1451,6 +1452,138 @@ async function searchHelsinkiLinkedEvents(
   return results;
 }
 
+
+function xmlTextValue(block: string, name: string): string {
+  const match = block.match(new RegExp("<" + name + "\\b[^>]*>([\\s\\S]*?)</" + name + ">", "i"));
+  return String(match?.[1] || "")
+    .replace(/<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>/g, "$1")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+    .replace(/\\s+/g, " ").trim();
+}
+
+function xmlAttributeValue(attributes: string, name: string): string {
+  return attributes.match(new RegExp("\\b" + name + "=[\\\"']([^\\\"']+)[\\\"']", "i"))?.[1] || "";
+}
+
+function parseCompactHongKongDate(value: string): string {
+  return /^\\d{8}$/.test(value)
+    ? value.slice(0,4) + "-" + value.slice(4,6) + "-" + value.slice(6,8)
+    : "";
+}
+
+async function searchHongKongLcsd(
+  query: string, genre: string, startDate: string, endDate: string,
+  location: string, diagnostic: Record<string, unknown>
+): Promise<GigmateEvent[]> {
+  diagnostic.name = "Hong Kong LCSD official cultural music programmes";
+  const locationKey = normalText(location);
+  if (locationKey !== "anywhere" && !/\\b(hong kong|hongkong|hk|kowloon|new territories)\\b/.test(locationKey)) {
+    diagnostic.skipped = "Hong Kong LCSD feed only covers Hong Kong.";
+    diagnostic.matchedCount = 0;
+    return [];
+  }
+
+  const ttl = 12 * 60 * 60 * 1000;
+  const [eventsXml, datesXml, venuesXml] = await Promise.all([
+    fetchSharedPayload("hongkong-lcsd-events-v1", async () => {
+      const response = await fetch("https://www.lcsd.gov.hk/datagovhk/event/events.xml", {
+        headers: { "Accept": "application/xml,text/xml,*/*", "User-Agent": "Gigmate/1.0 (DATA.GOV.HK open-data event discovery)" },
+        signal: AbortSignal.timeout(20000)
+      });
+      if (!response.ok) throw new Error("Hong Kong LCSD events.xml HTTP " + response.status);
+      return await response.text();
+    }, "Hong Kong LCSD cultural programmes", ttl),
+    fetchSharedPayload("hongkong-lcsd-dates-v1", async () => {
+      const response = await fetch("https://www.lcsd.gov.hk/datagovhk/event/eventDates.xml", {
+        headers: { "Accept": "application/xml,text/xml,*/*", "User-Agent": "Gigmate/1.0 (DATA.GOV.HK open-data event discovery)" },
+        signal: AbortSignal.timeout(20000)
+      });
+      if (!response.ok) throw new Error("Hong Kong LCSD eventDates.xml HTTP " + response.status);
+      return await response.text();
+    }, "Hong Kong LCSD programme dates", ttl),
+    fetchSharedPayload("hongkong-lcsd-venues-v1", async () => {
+      const response = await fetch("https://www.lcsd.gov.hk/datagovhk/event/venues.xml", {
+        headers: { "Accept": "application/xml,text/xml,*/*", "User-Agent": "Gigmate/1.0 (DATA.GOV.HK open-data event discovery)" },
+        signal: AbortSignal.timeout(15000)
+      });
+      if (!response.ok) throw new Error("Hong Kong LCSD venues.xml HTTP " + response.status);
+      return await response.text();
+    }, "Hong Kong LCSD programme venues", ttl)
+  ]);
+
+  const dateRows = [...String(datesXml).matchAll(/<event\\b([^>]*)>([\\s\\S]*?)<\\/event>/gi)];
+  const dateMap = new Map<string, string[]>();
+  for (const row of dateRows) {
+    const id = xmlAttributeValue(row[1], "id");
+    if (!id) continue;
+    const dates = [...row[2].matchAll(/<indate>\\s*<!\\[CDATA\\[(\\d{8})\\]\\]>\\s*<\\/indate>/gi)]
+      .map(match => parseCompactHongKongDate(match[1]))
+      .filter(Boolean);
+    dateMap.set(id, dates);
+  }
+
+  const venueMap = new Map<string, string>();
+  for (const row of String(venuesXml).matchAll(/<venue\\b([^>]*)>([\\s\\S]*?)<\\/venue>/gi)) {
+    const id = xmlAttributeValue(row[1], "id");
+    if (id) venueMap.set(id, xmlTextValue(row[2], "venuee") || xmlTextValue(row[2], "venuec"));
+  }
+
+  const rows = [...String(eventsXml).matchAll(/<event\\b([^>]*)>([\\s\\S]*?)<\\/event>/gi)];
+  const events: GigmateEvent[] = [];
+  let musicProgrammes = 0;
+  for (const row of rows) {
+    const rawId = xmlAttributeValue(row[1], "id");
+    const block = row[2];
+    const categoryCode = xmlTextValue(block, "cat2").toLowerCase();
+    if (!rawId || !["inc4sc1", "inc4sc9"].includes(categoryCode)) continue;
+    musicProgrammes++;
+    const title = xmlTextValue(block, "titlee") || xmlTextValue(block, "titlec");
+    if (!title) continue;
+    const venueId = xmlTextValue(block, "venueid");
+    const venue = venueMap.get(venueId) || "";
+    const timeText = xmlTextValue(block, "progtimee") || xmlTextValue(block, "progtimec");
+    const programmeDates = (dateMap.get(rawId) || [])
+      .filter(date => date >= startDate && date <= endDate)
+      .slice(0, 30);
+    for (const date of programmeDates) {
+      const event: GigmateEvent = {
+        id: "hongkonglcsd-" + rawId + "-" + date,
+        source: "hongkonglcsd",
+        title,
+        genre: categoryCode === "inc4sc9" ? "Pop concerts" : "Music",
+        venue: venue || undefined,
+        city: "Hong Kong",
+        region: "Hong Kong",
+        country: "Hong Kong",
+        date,
+        time: timeText || undefined,
+        url: "https://www.lcsd.gov.hk/en/cultural/programmes/index.html",
+        sourceUrl: "https://www.lcsd.gov.hk/datagovhk/event/events.xml",
+        image: undefined
+      };
+      const haystack = normalText([event.title,event.venue || ""].join(" "));
+      if (query && !haystack.includes(normalText(query))) continue;
+      if (genre && !matchesGenre(event, genre)) continue;
+      events.push(event);
+    }
+  }
+
+  const result = dedupeGigmateEvents(events);
+  diagnostic.rawCount = rows.length;
+  diagnostic.musicProgrammes = musicProgrammes;
+  diagnostic.dateRecords = dateRows.length;
+  diagnostic.matchedCount = result.length;
+  diagnostic.totalAvailable = result.length;
+  diagnostic.cached = true;
+  diagnostic.cacheWindow = "12 hours shared across Gigmate visitors; DATA.GOV.HK source is updated daily";
+  diagnostic.licence = "DATA.GOV.HK open-data reuse, excluding resale of the source data";
+  diagnostic.attribution = "Leisure and Cultural Services Department, Hong Kong SAR Government / DATA.GOV.HK";
+  diagnostic.categories = ["Music (INC4SC1)", "Pop Concerts (INC4SC9)"];
+  return result;
+}
+
 async function searchMalro(
   query: string, genre: string, startDate: string, endDate: string,
   location: string, diagnostic: Record<string, unknown>
@@ -1521,6 +1654,7 @@ async function searchSupplementalEventSources(
   const malroDiagnostic: Record<string, unknown> = {};
   const brisbaneDiagnostic: Record<string, unknown> = {};
   const helsinkiDiagnostic: Record<string, unknown> = {};
+  const hongkongDiagnostic: Record<string, unknown> = {};
   const results = await Promise.allSettled([
     searchTicketFairy(query, genre, startDate, endDate, location, page, ticketFairyDiagnostic),
     searchLiveMusicLocator(query, genre, startDate, endDate, location, lmlDiagnostic),
@@ -1528,7 +1662,8 @@ async function searchSupplementalEventSources(
     searchSuumer(query, genre, startDate, endDate, location, suumerDiagnostic),
     searchMalro(query, genre, startDate, endDate, location, malroDiagnostic),
     searchBrisbaneCouncilMusic(query, genre, startDate, endDate, location, page, brisbaneDiagnostic),
-    searchHelsinkiLinkedEvents(query, genre, startDate, endDate, location, page, helsinkiDiagnostic)
+    searchHelsinkiLinkedEvents(query, genre, startDate, endDate, location, page, helsinkiDiagnostic),
+    searchHongKongLcsd(query, genre, startDate, endDate, location, hongkongDiagnostic)
   ]);
   const events: GigmateEvent[] = [];
   const diagnostics: Record<string, unknown>[] = [];
@@ -1539,12 +1674,13 @@ async function searchSupplementalEventSources(
     "Suumer US local music events",
     "MALRO open cultural event database",
     "Brisbane City Council open music events",
-    "Helsinki Linked Events open music API"
+    "Helsinki Linked Events open music API",
+    "Hong Kong LCSD official music programmes"
   ];
   results.forEach((result, index) => {
     const diagnostic = [
       ticketFairyDiagnostic, lmlDiagnostic, ticketSeaDiagnostic, suumerDiagnostic,
-      malroDiagnostic, brisbaneDiagnostic, helsinkiDiagnostic
+      malroDiagnostic, brisbaneDiagnostic, helsinkiDiagnostic, hongkongDiagnostic
     ][index];
     if (result.status === "fulfilled") {
       events.push(...result.value);
@@ -1604,7 +1740,7 @@ async function searchCentralEventCatalogue(
     if (events.length === 0 || !catalogueFresh) return null;
     const supplemental = await searchSupplementalEventSources(query, genre, startDate, endDate, location, page);
     const mergedEvents = dedupeGigmateEvents([...events, ...supplemental.events]).slice(0, 100);
-    const savedSupplemental = await persistGigmateCatalogueEvents(supplemental.events.filter((event: GigmateEvent) => event.source === "livemusiclocator" || event.source === "suumer" || event.source === "brisbanemusic" || event.source === "helsinkievents"));
+    const savedSupplemental = await persistGigmateCatalogueEvents(supplemental.events.filter((event: GigmateEvent) => event.source === "livemusiclocator" || event.source === "suumer" || event.source === "brisbanemusic" || event.source === "helsinkievents" || event.source === "hongkonglcsd"));
     const supplementalTotal = supplemental.diagnostics.reduce((maximum: number, item: any) =>
       Math.max(maximum, Number(item.totalAvailable || 0)), 0);
     const combinedTotal = Math.max(total, supplementalTotal, mergedEvents.length);
@@ -1832,7 +1968,7 @@ Deno.serve(async (request: Request) => {
           supplemental.diagnostics.some((diagnostic: any) => Boolean(diagnostic.hasMore))
       };
 
-      const catalogueSaved = await persistGigmateCatalogueEvents([...ticketsEventsToPersist, ...supplemental.events.filter((event: GigmateEvent) => event.source === "livemusiclocator" || event.source === "suumer" || event.source === "brisbanemusic" || event.source === "helsinkievents")]);
+      const catalogueSaved = await persistGigmateCatalogueEvents([...ticketsEventsToPersist, ...supplemental.events.filter((event: GigmateEvent) => event.source === "livemusiclocator" || event.source === "suumer" || event.source === "brisbanemusic" || event.source === "helsinkievents" || event.source === "hongkonglcsd")]);
       if (catalogueSaved) {
         diagnostics.push({
           name: "Gigmate central event catalogue",
