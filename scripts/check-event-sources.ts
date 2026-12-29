@@ -427,14 +427,22 @@ assert(edgeCode.includes('url.searchParams.set("section_type", "none")') &&
   edgeCode.includes('"ticketfairy-v2"') && edgeCode.includes('const searchTerm = query || cityTerm || genre || ""'),
   "Ticket Fairy must use the valid date-filter mode and search all events when no query is given");
 assert(edgeCode.includes("https://api.lml.live/gigs/query"), "Live Music Locator public API is missing");
+assert(edgeCode.includes("https://suumer.com/api/v1/events") &&
+  edgeCode.includes("async function searchSuumer") &&
+  edgeCode.includes('url.searchParams.set("category", "music")') &&
+  edgeCode.includes("addDays(cursorDate, 62)") &&
+  edgeCode.includes("sourceUrl: originalSourceUrl"),
+  "Suumer US local music feed is not fully integrated");
 assert(edgeCode.includes("searchSupplementalEventSources"), "Supplemental sources are not part of the search flow");
 assert(edgeCode.includes("if (!usedAllEvents && apiKey)") && edgeCode.includes("catch (primaryError)"),
   "Supplemental feeds must still be searched if Tickets.dev is unconfigured or rate-limited");
 assert(edgeCode.includes("persistGigmateCatalogueEvents") &&
   edgeCode.includes('livemusiclocator: "lml-"') &&
+  edgeCode.includes('suumer: "suumer-"') &&
   !edgeCode.includes('ticketfairy: "ticketfairy-"') &&
-  edgeCode.includes('event.source === "livemusiclocator"'),
-  "Only approved durable feeds should enter the permanent event catalogue; Ticket Fairy remains in the shared query cache");
+  edgeCode.includes('event.source === "livemusiclocator"') &&
+  edgeCode.includes('event.source === "suumer"'),
+  "Only approved durable feeds (Tickets.dev, Live Music Locator and Suumer) should enter the permanent event catalogue; Ticket Fairy and TicketSea remain in short-lived query cache");
 assert(edgeCode.includes("addDays(startDate, 6)"), "Live Music Locator seven-day window is not implemented");
 assert(edgeCode.includes('url.searchParams.set("section_type", "none")') &&
   edgeCode.includes('"ticketfairy-v2"'),
@@ -443,6 +451,9 @@ assert(edgeCode.includes("gigmate_public_feed_cache") &&
   edgeCode.includes('"ticketsea-v1"') &&
   !edgeCode.includes('ticketsea: "ticketsea-"'),
   "TicketSea must use the shared query cache and must not be bulk-copied into the permanent catalogue");
+assert(app.includes("originalSourceLink") && app.includes("ORIGINAL SOURCE ↗") &&
+  html.includes('href="https://suumer.com"'),
+  "Suumer attribution and original publisher links are missing from event cards");
 assert(edgeCode.includes("api.tickets.dev/v1/events") && edgeCode.includes("TICKETS_DEV_API_KEY"),
   "Primary Tickets.dev catalogue integration is missing");
 assert(!app.includes("Tickets.dev event catalogue") && !app.includes("escapeHtml(sourceName)") && !app.includes("sourceTag"),
@@ -467,7 +478,7 @@ assert(html.slice(specialsStart, messagesStart).includes("Food & drink specials"
 assert(html.includes('href="#specials"'), "Specials navigation links are missing");
 assert(html.includes("lml.live"), "Required Live Music Locator credit is missing from Discover");
 assert(css.includes("grid-template-columns:repeat(6,minmax(0,1fr))"), "Mobile navigation is not sized for six tabs");
-assert(worker.includes("gigmate-shell-v17"), "Service worker cache was not bumped for this release");
+assert(worker.includes("gigmate-shell-v18"), "Service worker cache was not bumped for this release");
 assert(app.includes('functions.invoke("search-nearby-specials"'), "Food and drink specials search is not wired");
 assert(specialsCode.includes("https://happyhouralmanac.com/api"), "Specials data source integration is missing");
 assert(!specialsCode.includes("google.com/search?q="), "Specials still generate non-source search links");
