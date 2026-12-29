@@ -756,6 +756,7 @@ async function searchLiveMusicLocator(
   const firstLocation = locationKey.split(",")[0];
   const isBroadLocation = ["anywhere", "australia", "au", "victoria", "vic"].includes(firstLocation);
   const loc = isBroadLocation ? "anywhere" : (LML_LOCATIONS[firstLocation] || "");
+  const isLmlArea = Boolean(LML_LOCATIONS[firstLocation]);
   diagnostic.name = "Live Music Locator Australian gig API";
   if (!loc) {
     diagnostic.matchedCount = 0;
@@ -810,7 +811,7 @@ async function searchLiveMusicLocator(
       return event.date >= startDate && event.date <= lmlEndDate &&
         (!query || text.includes(query.toLowerCase())) &&
         (!genre || matchesGenre(event, genre)) &&
-        (isBroadLocation || matchesLocation(event, location));
+        (isBroadLocation || isLmlArea || matchesLocation(event, location));
     });
   diagnostic.rawCount = rows.length;
   diagnostic.matchedCount = results.length;
