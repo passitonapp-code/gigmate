@@ -691,9 +691,11 @@ async function searchTicketFairy(
   diagnostic.rawCount = rows.length;
   diagnostic.matchedCount = results.length;
   diagnostic.totalAvailable = Number(pageInfo.totalCount || pageInfo.total || rows.length);
-  diagnostic.page = Number(pageInfo.page || page);
-  diagnostic.numberOfPages = Number(pageInfo.totalPages || pageInfo.numberOfPages || 1);
-  diagnostic.hasMore = Boolean(pageInfo.nextCursor || diagnostic.page < diagnostic.numberOfPages);
+  const diagnosticPage = Number(pageInfo.page || page);
+  const diagnosticPages = Number(pageInfo.totalPages || pageInfo.numberOfPages || 1);
+  diagnostic.page = diagnosticPage;
+  diagnostic.numberOfPages = diagnosticPages;
+  diagnostic.hasMore = Boolean(pageInfo.nextCursor || diagnosticPage < diagnosticPages);
   diagnostic.cached = true;
   diagnostic.cacheWindow = "6 hours shared across Gigmate visitors";
   diagnostic.limits = "120 public listing requests per minute per caller address; no account or API key";
