@@ -936,6 +936,12 @@
       setupNote.textContent = "OpenAgenda is not activated yet. Add a free public read-only key (oa_pk_) as the Supabase Edge Function secret OPENAGENDA_PUBLIC_API_KEY to expand international listings.";
       card.append(setupNote);
     }
+    if (Array.isArray(setupRequired) && setupRequired.includes("AE_API_KEY")) {
+      const setupNote = document.createElement("p");
+      setupNote.className = "event-detail";
+      setupNote.textContent = "AllEvents city search is not activated yet. Create an API key at developer.allevents.in/keys, then add it in Supabase as the Edge Function secret AE_API_KEY. Gigmate uses shared cached city searches only; the free trial has 100 credits and is not used for bulk imports.";
+      card.append(setupNote);
+    }
 
     root.append(card);
     root.hidden = false;
@@ -1055,6 +1061,7 @@
       if (hasPartialFailures) msg += sourceSetupRequired.length
         ? " · Some sources are not configured; results may be incomplete"
         : " · Some sources were unavailable; results may be incomplete";
+      if (sourceSetupRequired.includes("AE_API_KEY")) msg += " · Add AE_API_KEY to activate AllEvents";
       const summary = $("result-summary");
       summary.textContent = msg;
       summary.hidden = false;
