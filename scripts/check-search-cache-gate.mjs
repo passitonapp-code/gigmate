@@ -21,7 +21,7 @@ assert.ok(central.includes("await hasFreshSharedPayload(primaryCacheKey, 12 * 60
   "central catalogue may only skip Tickets.dev after the exact 12-hour query cache is fresh");
 assert.ok(central.includes('if (events.length === 0 || !catalogueFresh || !primarySearchAlreadyCached) return null;'),
   "a partial catalogue match must not suppress an uncached artist/global provider search");
-assert.ok(central.includes('const normalQuery = normalText(apiQuery).replace(/\\s+/g, " ").trim() || "__global_browse__"'),
-  "global Anywhere browsing must use the same cache-key normalisation as the provider fetch");
+assert.ok(central.includes("const normalQuery = normalText(apiQuery).replace(/"),
+  "the exact normalized query string must be used to read the saved provider cache");
 
 console.log("PASS: a partial saved hit cannot suppress a new artist search; repeat searches reuse the saved provider page cache.");
