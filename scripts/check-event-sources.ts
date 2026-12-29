@@ -410,7 +410,7 @@ const worker = await Deno.readTextFile("service-worker.js");
 assert(edgeCode.includes("https://suumer.com/api/v1/events") &&
   edgeCode.includes("async function searchSuumer") &&
   edgeCode.includes('suumer: "suumer-"') &&
-  edgeCode.includes('url.searchParams.set("category", "music")') &&
+  edgeCode.includes('url.searchParams.set("category", category)') && edgeCode.includes('"live_music", "local_band", "dj_set"') &&
   edgeCode.includes("addDays(cursorDate, 62)") &&
   edgeCode.includes('item?.links?.source') &&
   edgeCode.includes('item?.links?.suumer'),
@@ -427,7 +427,7 @@ assert(edgeCode.includes('url.searchParams.set("section_type", "none")') &&
 assert(edgeCode.includes("https://api.lml.live/gigs/query"), "Live Music Locator public API is missing");
 assert(edgeCode.includes("https://suumer.com/api/v1/events") &&
   edgeCode.includes("async function searchSuumer") &&
-  edgeCode.includes('url.searchParams.set("category", "music")') &&
+  edgeCode.includes('url.searchParams.set("category", category)') && edgeCode.includes('"live_music", "local_band", "dj_set"') &&
   edgeCode.includes("addDays(cursorDate, 62)") &&
   edgeCode.includes("sourceUrl: originalSourceUrl"),
   "Suumer US local music feed is not fully integrated");
