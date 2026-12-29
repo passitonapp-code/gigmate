@@ -536,7 +536,9 @@ async function searchAllEventsCity(
   diagnostic: Record<string, unknown>
 ): Promise<{ events: GigmateEvent[]; pagination: Record<string, unknown> }> {
   const city = await allEventsCitySuggestion(location, apiKey);
-  const pageWindowSize = 20;
+  // The free AllEvents trial has 100 credits. Limit a filtered city search
+  // to at most two uncached 10-event pages; all users share the 8-hour cache.
+  const pageWindowSize = 2;
   const maxScanPages = (query || genre) ? pageWindowSize : 1;
   const collected: GigmateEvent[] = [];
   const seen = new Set<string>();
@@ -625,7 +627,9 @@ async function searchAllEventsCity(
   diagnostic.catalogueScanned = catalogueScanned;
   diagnostic.matchedCount = matchedTotal;
   diagnostic.cached = true;
-  diagnostic.cacheWindow = "8 hours shared across Gigmate visitors";
+  diagnostic.cacheWindow = "8 hours shared across all Gigmate users";
+  diagnostic.planLimit = "Free-trial-safe query mode: maximum two uncached 10-event pages per filtered city search.";
+  diagnostic.permanentImport = false;
   return {
     events: pageEvents,
     pagination: {
@@ -3019,7 +3023,7 @@ async function searchSupplementalEventSources(
 function makeSearchResultCacheKey(query: string, location: string, genre: string, startDate: string, endDate: string, page: number): string {
   const parts = [query, location || "anywhere", genre, startDate, endDate, String(page)]
     .map(value => normalText(value).replace(/\\s+/g, " ").trim());
-  return "gigmate-search-v10:" + parts.map(value => encodeURIComponent(value)).join("|");
+  return "gigmate-search-v11:" + parts.map(value => encodeURIComponent(value)).join("|");
 }
 
 async function readSearchResultCache(searchKey: string): Promise<any | null> {
@@ -3394,9 +3398,9 @@ Deno.serve(async (request: Request) => {
     }
 
     const apiKey = Deno.env.get("TICKETS_DEV_API_KEY")?.trim() || "";
-    // Gigmate currently uses only the free Tickets.dev event catalogue.
-    // AllEvents' global search endpoints are not part of the free trial.
-    const allEventsApiKey = "";
+    // AllEvents is a city-search supplement, not a permanent catalogue feed.
+    // Its Enterprise batch-sync endpoint is not used by this query integration.
+    const allEventsApiKey = Deno.env.get("AE_API_KEY")?.trim() || "";
     const scopedLocation = location.toLowerCase() !== "anywhere" ? location : "";
     // Search an artist by name and filter the resolved city separately.
     // Combining the artist and city in a single Tickets.dev keyword can
@@ -3409,39 +3413,41 @@ Deno.serve(async (request: Request) => {
     let pagination: Record<string, unknown> = {};
     let events: GigmateEvent[] = [];
     const ticketsEventsToPersist: GigmateEvent[] = [];
+    const allEventsEvents: GigmateEvent[] = [];
+    let allEventsTotal = 0;
     let catalogueTotal = 0;
     let catalogueScanned = 0;
     let scanTruncated = false;
     try {
       try {
-      let usedAllEvents = false;
-
-      if (allEventsApiKey && scopedLocation) {
-        const allEventsDiagnostic: Record<string, unknown> = {};
-        try {
-          const result = await searchAllEventsCity(
-            userQuery, location, genre, startDate, endDate, requestedPage,
-            allEventsApiKey, allEventsDiagnostic
-          );
-          if (Number(allEventsDiagnostic.catalogueScanned || 0) > 0) {
-            events = result.events;
-            pagination = result.pagination;
-            diagnostics.push(allEventsDiagnostic);
-            catalogueScanned = Number(allEventsDiagnostic.catalogueScanned || 0);
-            catalogueTotal = catalogueScanned;
-            scanTruncated = Boolean(result.pagination.scanTruncated);
-            usedAllEvents = true;
+      if (scopedLocation) {
+        const allEventsDiagnostic: Record<string, unknown> = {
+          name: "AllEvents 200M+ event discovery catalogue",
+          mode: "query-time city search only; no permanent event copying"
+        };
+        if (allEventsApiKey) {
+          try {
+            const result = await searchAllEventsCity(
+              userQuery, location, genre, startDate, endDate, requestedPage,
+              allEventsApiKey, allEventsDiagnostic
+            );
+            allEventsEvents.push(...result.events);
+            allEventsTotal = Number(result.pagination.total || result.events.length);
+            allEventsDiagnostic.hasMore = Boolean(result.pagination.hasMore);
+            allEventsDiagnostic.eventsReturned = result.events.length;
+          } catch (error) {
+            const message = String((error as Error)?.message || error);
+            console.warn("Gigmate AllEvents provider unavailable for this search: " + message);
+            allEventsDiagnostic.error = message;
           }
-        } catch (error) {
-          const message = String((error as Error)?.message || error);
-          console.warn("Gigmate AllEvents provider unavailable for this search: " + message);
-          allEventsDiagnostic.name = "AllEvents city event catalogue";
-          allEventsDiagnostic.error = message;
-          diagnostics.push(allEventsDiagnostic);
+        } else {
+          allEventsDiagnostic.skipped = "Add the free-trial API key as the Supabase Edge Function secret AE_API_KEY to enable AllEvents city search.";
+          allEventsDiagnostic.setupRequired = "AE_API_KEY";
         }
+        diagnostics.push(allEventsDiagnostic);
       }
 
-      if (!usedAllEvents && apiKey) {
+      if (apiKey) {
         // Tickets.dev has no structured genre field. For a band+city query,
         // search by the band name only and then filter the venue city locally.
         // Never combine the artist and city into one provider keyword: that
@@ -3549,7 +3555,7 @@ Deno.serve(async (request: Request) => {
         userQuery, genre, startDate, endDate, location, requestedPage
       );
       diagnostics.push(...supplemental.diagnostics);
-      const mergedEvents = dedupeGigmateEvents([...events, ...supplemental.events]);
+      const mergedEvents = dedupeGigmateEvents([...events, ...allEventsEvents, ...supplemental.events]);
       const mergedTotal = mergedEvents.length;
       const supplementalTotal = supplemental.diagnostics.reduce((maximum: number, item: any) =>
         Math.max(maximum, Number(item.totalAvailable || 0)), 0);
@@ -3558,9 +3564,9 @@ Deno.serve(async (request: Request) => {
         ...pagination,
         page: requestedPage,
         pageSize: 100,
-        total: Math.max(Number(pagination.total || 0), supplementalTotal, mergedTotal),
-        numberOfPages: Math.max(1, Math.ceil(Math.max(Number(pagination.total || 0), supplementalTotal, mergedTotal) / 100)),
-        hasMore: Boolean(pagination.hasMore) || mergedTotal > 100 ||
+        total: Math.max(Number(pagination.total || 0), allEventsTotal, supplementalTotal, mergedTotal),
+        numberOfPages: Math.max(1, Math.ceil(Math.max(Number(pagination.total || 0), allEventsTotal, supplementalTotal, mergedTotal) / 100)),
+        hasMore: Boolean(pagination.hasMore) || Boolean(diagnostics.find(item => item?.name === "AllEvents 200M+ event discovery catalogue" && item.hasMore)) || mergedTotal > 100 ||
           supplemental.diagnostics.some((diagnostic: any) => Boolean(diagnostic.hasMore))
       };
 
@@ -3585,7 +3591,7 @@ Deno.serve(async (request: Request) => {
         rateLimited: Boolean(pagination?.quotaLimited),
         allEventsSetupRequired: false,
         setupRequired: [],
-        coverageNote: "Gigmate searches its shared worldwide catalogue plus Tickets.dev, TicketSea, Ticket Fairy, Headliner.guide city venue feeds, OpenAgenda public cultural agendas (when configured), Goabase psytrance/Goa parties and Jazz Live CC BY 4.0 regional calendars in the US, Canada, UK and France. Regional public feeds add Suumer (US), Live Music Locator (Australia), Brisbane City Council, Helsinki Linked Events and Hong Kong LCSD. Coverage varies by source and location; independent gigs may still be missing.",
+        coverageNote: "Gigmate searches its shared worldwide catalogue plus Tickets.dev, AllEvents city music listings (when AE_API_KEY is configured; query-time only), TicketSea and Ticket Fairy query-time results, Headliner.guide venue feeds, OpenAgenda public cultural agendas (when configured), Goabase psytrance/Goa parties and Jazz Live CC BY 4.0 regional calendars in the US, Canada, UK and France. Regional public feeds add Suumer (US), Live Music Locator (Australia), Brisbane City Council, Helsinki Linked Events, Hong Kong LCSD and MALRO. Coverage varies by source and location; independent gigs may still be missing.",
         source: { id: "gigmate-multi-source", name: "Gigmate event sources" }
       };
       await writeSearchResultCache(searchCacheKey, userQuery, location, genre, startDate, endDate, searchPayload);
