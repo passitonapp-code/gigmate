@@ -1991,7 +1991,13 @@ async function searchDurableGigSources(
   const results = await Promise.allSettled([
     searchLiveMusicLocator(query, genre, startDate, endDate, location, lml),
     searchSuumer(query, genre, startDate, endDate, location, suumer),
-    searchMalro(query, genre, startDate, endDate, location, malro),
+    // Keep the background worker aligned with interactive search: MALRO
+    // remains paused until its public SQL endpoint passes a live read probe.
+    Promise.resolve([] as GigmateEvent[]).then(events => {
+      malro.name = "MALRO";
+      malro.skipped = "Temporarily disabled: public SQL read probe returns HTTP 400.";
+      return events;
+    }),
     searchBrisbaneCouncilMusic(query, genre, startDate, endDate, location, 1, brisbane),
     searchHelsinkiLinkedEvents(query, genre, startDate, endDate, location, 1, helsinki),
     searchHongKongLcsd(query, genre, startDate, endDate, location, hongkong)
