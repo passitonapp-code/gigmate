@@ -102,3 +102,10 @@ Members can publish public, private or invite-only events. Invite-only events re
 ## Sources deliberately not used
 
 Gigmate does not use JamBase, a paid AllEvents enterprise feed, Ticketmaster, or paid ticket-capture APIs. No provider emails or paid data agreements are part of the current implementation.
+
+
+### MALRO (open cultural event data)
+- Public no-auth read-only SQLite API: https://malro.org/sql/query?query=...&format=json
+- Query upcoming published music-related events only; use a short shared query cache and retain organiser/booking links.
+- MALRO site content is CC BY 4.0 except where a record states otherwise. Gigmate credits MALRO and does not bulk mirror its database.
+- Source: https://malro.org and https://github.com/charnould/malro
