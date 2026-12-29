@@ -1701,7 +1701,7 @@ async function searchMalro(
     // MALRO documents its query parameter as encodeURI(SQL), not
     // URLSearchParams/encodeURIComponent. Its SQLite endpoint decodes this
     // specific form and otherwise returns HTTP 400 "query".
-    const url = "https://malro.org/sql/query?query=" + encodeURI(sql) + "&format=json";
+    const url = "https://malro.org/sql/" + encodeURIComponent(sql) + "?format=json";
     const response = await fetch(url, {
       headers: { "Accept": "application/json", "User-Agent": "Gigmate/1.0 (open cultural event discovery)" },
       signal: AbortSignal.timeout(12000)
