@@ -3513,7 +3513,7 @@ Deno.serve(async (request: Request) => {
         rateLimited: Boolean(pagination?.quotaLimited),
         allEventsSetupRequired: false,
         setupRequired: [],
-        coverageNote: "Gigmate searches its shared worldwide catalogue plus Tickets.dev, TicketSea, Ticket Fairy, Headliner.guide city venue feeds, OpenAgenda public cultural agendas (when configured) and Goabase psytrance/Goa parties. Regional public feeds add Suumer (US), Live Music Locator (Australia), Brisbane City Council, Helsinki Linked Events and Hong Kong LCSD. Coverage varies by source and location; independent gigs may still be missing.",
+        coverageNote: "Gigmate searches its shared worldwide catalogue plus Tickets.dev, TicketSea, Ticket Fairy, Headliner.guide city venue feeds, OpenAgenda public cultural agendas (when configured), Goabase psytrance/Goa parties and Jazz Live CC BY 4.0 regional calendars in the US, Canada, UK and France. Regional public feeds add Suumer (US), Live Music Locator (Australia), Brisbane City Council, Helsinki Linked Events and Hong Kong LCSD. Coverage varies by source and location; independent gigs may still be missing.",
         source: { id: "gigmate-multi-source", name: "Gigmate event sources" }
       };
       await writeSearchResultCache(searchCacheKey, userQuery, location, genre, startDate, endDate, searchPayload);
