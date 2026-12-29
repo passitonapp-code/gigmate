@@ -178,14 +178,13 @@ async function queryMalro(sql: string): Promise<any> {
 }
 try {
   const malroUpcoming = await queryMalro(
-    "SELECT events.*, MIN(json_extract(calendar_occurrence.value, '$.start')) AS next_start " +
-    "FROM events, json_each(events.calendar) AS calendar_occurrence " +
-    "WHERE events.status='published' " +
-    "AND json_extract(calendar_occurrence.value, '$.start') >= strftime('%Y-%m-%dT%H:%M','now') " +
-    "AND (lower(coalesce(events.type,'')) LIKE '%concert%' OR lower(coalesce(events.type,'')) LIKE '%music%' " +
-    "OR lower(coalesce(events.type,'')) LIKE '%opera%' OR lower(coalesce(events.type,'')) LIKE '%orchestra%' " +
-    "OR lower(coalesce(events.type,'')) LIKE '%festival%') " +
-    "GROUP BY events.id ORDER BY next_start LIMIT 50"
+    "SELECT * FROM events WHERE status='published' " +
+    "AND (calendar LIKE '%' || strftime('%Y','now') || '-%' " +
+    "OR calendar LIKE '%' || CAST(CAST(strftime('%Y','now') AS INTEGER) + 1 AS TEXT) || '-%') " +
+    "AND (lower(coalesce(type,'')) LIKE '%concert%' OR lower(coalesce(type,'')) LIKE '%music%' " +
+    "OR lower(coalesce(type,'')) LIKE '%opera%' OR lower(coalesce(type,'')) LIKE '%orchestra%' " +
+    "OR lower(coalesce(type,'')) LIKE '%festival%') " +
+    "LIMIT 50"
   );
   console.log("MALRO upcoming published events: " + JSON.stringify(malroUpcoming).slice(0, 5000));
 } catch (error) {
