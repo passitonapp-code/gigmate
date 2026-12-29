@@ -14,12 +14,16 @@ assert.ok(cacheHelper.includes("gigmate_public_feed_cache"),
   "provider query-page freshness must use Supabase's persistent cache");
 assert.ok(cacheHelper.includes("fetched_at") && cacheHelper.includes("ttlMs"),
   "provider cache freshness must honour stored timestamps and TTLs");
-assert.ok(central.includes("ticketsdev:global-query:"),
-  "central search must check the exact Tickets.dev provider-page cache key");
-assert.ok(central.includes("await hasFreshSharedPayload(primaryCacheKey, 12 * 60 * 60 * 1000)"),
-  "Tickets.dev global pages must use the shared 12-hour cache");
-assert.ok(central.includes("|| Boolean(query)) return null;"),
-  "an incomplete catalogue hit must not suppress a named artist search");
+assert.ok(central.includes("if (events.length === 0) return null;"),
+  "saved catalogue matches must be served even when upstream provider cache is cold or rate-limited");
+assert.ok(central.includes("durable search database"),
+  "the shared catalogue must be the durable search source, not gated by upstream cache freshness");
+assert.ok(!central.includes("primarySearchAlreadyCached"),
+  "a cold upstream cache must not suppress already indexed gigs");
+assert.ok(edge.includes("const ttlMs = eventCount === 0"),
+  "empty/partial result caches must use shorter TTLs than successful results");
+assert.ok(edge.includes("countUnfilteredCatalogueMatches"),
+  "genre-only zero results must report broader catalogue matches");
 assert.ok(edge.includes("gigmate-search-v8:"),
   "changed provider semantics must invalidate older search-result cache entries");
 
@@ -36,7 +40,7 @@ const durable = edge.slice(durableStart, durableEnd);
 for (const providerCall of [
   "searchNextktEvents(", "searchTicketFairy(", "searchTicketSea(",
   "searchHeadlinerEvents(", "searchOpenAgendaEvents(", "searchGoabaseEvents(",
-  "searchKdjEvents("
+  "searchKdjEvents(", "searchJazzLiveEvents("
 ]) {
   assert.ok(fanout.includes(providerCall), "interactive search must include " + providerCall);
 }
