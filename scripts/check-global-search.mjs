@@ -6,7 +6,7 @@ const apiQueryLine = source.match(/const apiQuery = [^;]+;/)?.[0] || "";
 
 assert.equal(
   apiQueryLine,
-  "const apiQuery = query || scopedLocation || genre;",
+  "const apiQuery = userQuery || scopedLocation || genre;",
   "An unfiltered Anywhere search must not inject a restrictive keyword such as concert."
 );
 assert.match(
