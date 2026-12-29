@@ -40,4 +40,9 @@ assert.ok(durable.includes("Temporarily disabled: public SQL read probe returns 
   durable.indexOf("searchMalro(query, genre, startDate, endDate, location, malro)") === -1,
   "MALRO must remain outside scheduled ingestion until its public SQL query passes");
 
+assert.ok(edge.includes("diagnostic.totalAvailable = (query || genre) ? undefined : Number(payload?.meta?.count || rows.length);"),
+  "Helsinki's raw regional music total must not be presented as a specific artist/genre match count");
+assert.ok(edge.includes("diagnostic.totalAvailable = (query || genre) ? undefined : totalAvailable;"),
+  "Brisbane's raw regional music total must not be presented as a specific artist/genre match count");
+
 console.log("PASS: a partial saved hit cannot suppress a new artist search; repeat searches reuse the saved provider page cache.");
