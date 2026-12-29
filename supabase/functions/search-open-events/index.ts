@@ -3649,15 +3649,13 @@ async function syncMusickAustraliaCatalogue(startDate: string, endDate: string):
   }
 
   const apiKey = Deno.env.get("MUSICK_RAPIDAPI_KEY")?.trim() || "";
-  const apiHost = (Deno.env.get("MUSICK_RAPIDAPI_HOST")?.trim() || "")
+  // RapidAPI derives the host from the TSN API slug shown in Musick's own
+  // RapidAPI listing. Keep an override for accounts that expose a custom host.
+  const apiHost = (Deno.env.get("MUSICK_RAPIDAPI_HOST")?.trim() || "tsn.p.rapidapi.com")
     .replace(/^https?:\/\//i, "").replace(/\/+$/, "");
-  const missingSetup = [
-    !apiKey ? "MUSICK_RAPIDAPI_KEY" : "",
-    !apiHost ? "MUSICK_RAPIDAPI_HOST" : ""
-  ].filter(Boolean);
-  if (missingSetup.length) {
+  if (!apiKey) {
     await updateMusickSyncState({
-      last_error: "Missing Edge Function secrets: " + missingSetup.join(", "),
+      last_error: "Missing Edge Function secret MUSICK_RAPIDAPI_KEY.",
       sync_lock_until: null,
       retry_after_at: new Date(Date.now() + 23 * 60 * 60 * 1000).toISOString()
     });
@@ -3665,8 +3663,8 @@ async function syncMusickAustraliaCatalogue(startDate: string, endDate: string):
       ok: true,
       skipped: true,
       provider: "Musick",
-      setupRequired: missingSetup,
-      message: "Add the Musick RapidAPI key and host as Supabase Edge Function secrets; no provider request was made."
+      setupRequired: "MUSICK_RAPIDAPI_KEY",
+      message: "Add the Musick RapidAPI key as a Supabase Edge Function secret; no provider request was made."
     };
   }
 
