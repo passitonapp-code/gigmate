@@ -6,7 +6,7 @@ const corsHeaders = {
 
 type GigmateEvent = {
   id: string;
-  source: "ticketsdev" | "allevents" | "ticketfairy" | "livemusiclocator" | "ticketsea" | "suumer" | "gigora" | "osmcal";
+  source: "ticketsdev" | "allevents" | "ticketfairy" | "livemusiclocator" | "ticketsea" | "suumer";
   title: string;
   artist?: string;
   genre?: string;
@@ -1188,175 +1188,111 @@ function dedupeGigmateEvents(events: GigmateEvent[]): GigmateEvent[] {
 }
 
 
-// Gigora provides a public, read-only worldwide concert search endpoint.
-// Query it on demand with a short shared cache; do not copy its listings into
-// Gigmate's permanent catalogue (the provider prohibits scraping/rebuilding).
-function normaliseGigoraEvent(item: any): GigmateEvent | null {
-  const startValue = item?.local_start || item?.localStart || item?.start_time ||
-    item?.starts_at || item?.start || item?.dateTime || item?.datetime || item?.date;
-  const startText = typeof startValue === "object"
-    ? String(startValue?.local || startValue?.datetime || startValue?.dateTime || startValue?.start || startValue?.date || "")
-    : String(startValue || "");
-  const date = dateOnly(startText);
-  const title = String(item?.title || item?.name || item?.event_name || "").trim();
-  if (!date || !title) return null;
-  const venueValue = item?.venue;
-  const venue = typeof venueValue === "object" ? venueValue?.name || venueValue?.title : venueValue;
-  const location = item?.location && typeof item.location === "object" ? item.location : {};
-  const headliner = item?.headliner;
-  const artists = Array.isArray(item?.artists) ? item.artists :
-    Array.isArray(item?.performers) ? item.performers : [];
-  const artist = typeof headliner === "string" ? headliner :
-    headliner?.name || item?.artist?.name || item?.artist ||
-    artists.map((value: any) => typeof value === "string" ? value : value?.name || "").filter(Boolean).join(", ");
-  const city = item?.city || venueValue?.city || location?.city || location?.town || "";
-  const country = item?.country || venueValue?.country || location?.country || "";
-  const url = item?.ticket_url || item?.ticketUrl || item?.tickets_url ||
-    item?.event_url || item?.source_url || item?.url || "";
-  const priceValue = item?.price || item?.price_range || item?.indicative_price;
+
+// MALRO is an open, no-auth cultural-event database. Its public SQLite API
+// explicitly permits free reuse; event records are CC BY 4.0 unless otherwise
+// noted. Query only upcoming music-related records, use a shared 30-minute
+// cache, attribute MALRO, and retain the organiser/booking link where supplied.
+function parseMalroJson(value: unknown): any {
+  if (Array.isArray(value) || (value && typeof value === "object")) return value;
+  if (typeof value !== "string" || !value) return [];
+  try { return JSON.parse(value); } catch (_) { return []; }
+}
+
+function normaliseMalroEvent(item: any): GigmateEvent | null {
+  const descriptionRows = parseMalroJson(item?.description);
+  const desc = Array.isArray(descriptionRows) ? (descriptionRows.find((x: any) => x?.lang === "en") || descriptionRows[0] || {}) : {};
+  const title = String(desc?.title || item?.title || item?.name || "").trim();
+  const start = String(item?.next_start || item?.start || item?.calendar?.[0]?.start || "");
+  const date = dateOnly(start);
+  if (!title || !date) return null;
+  const typeRows = parseMalroJson(item?.type);
+  const typeText = Array.isArray(typeRows) ? typeRows.join(", ") : String(typeRows || "");
+  const featuring = parseMalroJson(item?.featuring);
+  const artist = Array.isArray(featuring)
+    ? featuring.map((person: any) => [person?.firstname, person?.lastname].filter(Boolean).join(" ") || person?.name || "").filter(Boolean).join(", ")
+    : "";
+  const booking = parseMalroJson(item?.booking_medium);
+  const bookingUrl = Array.isArray(booking)
+    ? booking.find((entry: any) => entry?.type === "url" && /^https?:\\/\\//i.test(String(entry?.data || "")))?.data
+    : "";
+  const organiserUrl = String(desc?.url || "");
+  const url = String(bookingUrl || organiserUrl || "");
   return {
-    id: "gigora-" + String(item?.id || item?.event_id || [title, date, city, venue].join("-")),
-    source: "gigora",
+    id: "malro-" + String(item?.id || [title, date, item?.city].join("-")),
+    source: "malro",
     title,
-    artist: artist ? String(artist) : undefined,
-    genre: item?.genre || (Array.isArray(item?.genres) ? item.genres.join(", ") : undefined),
-    venue: venue ? String(venue) : undefined,
-    city: city ? String(city) : undefined,
-    region: item?.region || item?.state || venueValue?.region || "",
-    country: country ? String(country) : undefined,
+    artist: artist || undefined,
+    genre: typeText || undefined,
+    venue: String(item?.street || "") || undefined,
+    city: String(item?.city || "") || undefined,
+    country: String(item?.country || "") || undefined,
     date,
-    time: startText.includes("T") ? startText.slice(11, 16) : String(item?.local_time || item?.time || ""),
-    price: typeof priceValue === "object" ? String(priceValue?.label || priceValue?.min || "") : String(priceValue || ""),
-    url: String(url || ""),
-    description: String(item?.description || item?.summary || ""),
-    image: String(item?.image_url || item?.image || "")
+    time: start.includes("T") ? start.slice(11, 16) : undefined,
+    price: item?.currency ? String(item.currency) : undefined,
+    url: url || undefined,
+    description: String(desc?.content || desc?.detail || "")
   };
 }
 
-async function searchGigora(
+async function searchMalro(
   query: string, genre: string, startDate: string, endDate: string,
   location: string, diagnostic: Record<string, unknown>
 ): Promise<GigmateEvent[]> {
-  diagnostic.name = "Gigora worldwide concert API";
-  const parts = String(location || "").split(",").map(value => value.trim()).filter(Boolean);
-  const locationNormal = normalText(location).trim();
-  const knownCountries = new Set(["au","us","gb","uk","nz","ca","de","fr","it","es","nl","se","no","dk","fi","ie","br","mx","jp","kr","sg","za","tr","pt","ch","at","be","pl","gr","cz","ar","cl","co","id","in","th","my","ph","hk"]);
-  const explicitCountry = [...parts].reverse().map(part => normalText(part)).find(part => knownCountries.has(part)) || "";
-  const city = !locationNormal || locationNormal === "anywhere" ? "" :
-    (knownCountries.has(normalText(parts[0])) && parts.length === 1 ? "" : parts[0]);
-  const cacheKey = ["gigora-v1", normalText(query), normalText(genre), normalText(city), explicitCountry, startDate, endDate].join(":");
+  diagnostic.name = "MALRO open cultural event database";
+  const pieces = String(location || "").split(",").map(value => value.trim()).filter(Boolean);
+  const first = pieces[0] || "";
+  const country = pieces.length > 1 ? pieces[pieces.length - 1] : "";
+  const escapeSql = (value: string) => value.replace(/'/g, "''").replace(/[%_]/g, "");
+  const cityFilter = first && normalText(location) !== "anywhere"
+    ? " AND lower(coalesce(events.city,'')) LIKE '%" + escapeSql(normalText(first)) + "%'"
+    : "";
+  const countryFilter = country
+    ? " AND lower(coalesce(events.country,'')) LIKE '%" + escapeSql(normalText(country)) + "%'"
+    : "";
+  const artistFilter = query
+    ? " AND (lower(coalesce(events.description,'')) LIKE '%" + escapeSql(normalText(query)) +
+      "%' OR lower(coalesce(events.featuring,'')) LIKE '%" + escapeSql(normalText(query)) + "%')"
+    : "";
+  const cacheKey = ["malro-v1", normalText(first), normalText(country), normalText(query), normalText(genre), startDate, endDate].join(":");
   const payload = await fetchSharedPayload(cacheKey, async () => {
-    const url = new URL("https://gigora.live/api/ai/events");
-    if (city) url.searchParams.set("city", city);
-    if (explicitCountry) url.searchParams.set("country", explicitCountry.toUpperCase() === "UK" ? "GB" : explicitCountry.toUpperCase());
-    if (query) url.searchParams.set("artist", query);
-    if (genre) url.searchParams.set("genre", genre);
-    url.searchParams.set("from", startDate);
-    url.searchParams.set("to", endDate);
-    url.searchParams.set("limit", "100");
+    const sql = "SELECT events.*, MIN(calendar.start) AS next_start FROM calendar " +
+      "INNER JOIN events USING (id) " +
+      "WHERE events.status='published' AND calendar.start >= '" + startDate + "' " +
+      "AND calendar.start <= '" + endDate + "' " +
+      "AND (lower(coalesce(events.type,'')) LIKE '%concert%' OR " +
+      "lower(coalesce(events.type,'')) LIKE '%music%' OR lower(coalesce(events.type,'')) LIKE '%opera%' OR " +
+      "lower(coalesce(events.type,'')) LIKE '%orchestra%' OR lower(coalesce(events.type,'')) LIKE '%festival%')" +
+      cityFilter + countryFilter + artistFilter +
+      " GROUP BY events.id ORDER BY next_start LIMIT 75";
+    const url = new URL("https://malro.org/sql/query");
+    url.searchParams.set("query", sql);
+    url.searchParams.set("format", "json");
     const response = await fetch(url, {
-      headers: { "Accept": "application/json", "User-Agent": "Gigmate/1.0 (worldwide concert discovery)" },
+      headers: { "Accept": "application/json", "User-Agent": "Gigmate/1.0 (open cultural event discovery)" },
       signal: AbortSignal.timeout(12000)
     });
     if (!response.ok) {
       const detail = await response.text();
-      throw new Error("Gigora HTTP " + response.status + ": " + detail.slice(0, 250));
+      throw new Error("MALRO HTTP " + response.status + ": " + detail.slice(0, 250));
     }
     return await response.json();
-  }, "Gigora public worldwide concert search", 15 * 60 * 1000);
-  const rows = Array.isArray(payload?.events) ? payload.events :
-    Array.isArray(payload?.data?.events) ? payload.data.events :
-    Array.isArray(payload?.results) ? payload.results :
-    Array.isArray(payload?.data) ? payload.data : [];
-  const normalized = rows.map(normaliseGigoraEvent)
+  }, "MALRO open cultural events", 30 * 60 * 1000);
+  const rows = Array.isArray(payload) ? payload : Array.isArray(payload?.data) ? payload.data : [];
+  const normalized: GigmateEvent[] = rows.map(normaliseMalroEvent)
     .filter((event: GigmateEvent | null): event is GigmateEvent => !!event);
-  const cityTerm = city ? normalText(city) : "";
   const results = normalized.filter((event: GigmateEvent) =>
     event.date >= startDate && event.date <= endDate &&
-    (!cityTerm || normalText([event.city,event.region,event.country].join(" ")).includes(cityTerm)) &&
-    (!query || normalText([event.title,event.artist,event.venue].join(" ")).includes(normalText(query))) &&
-    (!genre || matchesGenre(event, genre))
+    (!query || normalText([event.title,event.artist,event.description].join(" ")).includes(normalText(query))) &&
+    (!genre || matchesGenre(event, genre)) &&
+    matchesLocation(event, location)
   );
   diagnostic.rawCount = rows.length;
   diagnostic.matchedCount = results.length;
-  diagnostic.totalAvailable = Number(payload?.total || payload?.meta?.total || payload?.pagination?.total || rows.length);
   diagnostic.cached = true;
-  diagnostic.cacheWindow = "15 minutes shared query cache; not permanently indexed";
-  diagnostic.limits = "Read-only rate-limited public search endpoint; not copied into Gigmate's permanent catalogue.";
-  return results;
-}
-
-// OSM Calendar is a community-published global events feed. Only clearly
-// music-related listings are displayed; the feed is never bulk-copied.
-function normaliseOsmcalEvent(item: any): GigmateEvent | null {
-  const title = String(item?.name || item?.title || "").trim();
-  const dateValue = item?.date?.start || item?.start || item?.date;
-  const date = dateOnly(dateValue);
-  if (!title || !date || item?.cancelled === true) return null;
-  const loc = item?.location && typeof item.location === "object" ? item.location : {};
-  const shortLocation = String(loc?.short || "");
-  const detailedLocation = String(loc?.detailed || "");
-  const parts = shortLocation.split(",").map((value: string) => value.trim()).filter(Boolean);
-  const city = item?.city || parts[0] || "";
-  const country = item?.country || parts[parts.length - 1] || "";
-  const description = String(item?.description || item?.summary || "");
-  const venue = String(loc?.venue || item?.venue?.name || item?.venue || "");
-  const url = String(item?.url || "");
-  return {
-    id: "osmcal-" + String(item?.id || [title, date, city, venue].join("-")),
-    source: "osmcal", title,
-    artist: String(item?.artist || "").trim() || undefined,
-    genre: String(item?.genre || item?.category || "").trim() || undefined,
-    venue: venue || undefined, city: String(city || ""), country: String(country || ""),
-    date, time: String(dateValue || "").includes("T") ? String(dateValue).slice(11,16) : "",
-    url, description: [description, detailedLocation].filter(Boolean).join(" · ")
-  };
-}
-
-async function searchOsmcal(
-  query: string, genre: string, startDate: string, endDate: string,
-  location: string, diagnostic: Record<string, unknown>
-): Promise<GigmateEvent[]> {
-  diagnostic.name = "OpenStreetMap Calendar community events";
-  const parts = String(location || "").split(",").map(value => value.trim()).filter(Boolean);
-  const knownCountries = new Set(["au","us","gb","uk","nz","ca","de","fr","it","es","nl","se","no","dk","fi","ie","br","mx","jp","kr","sg","za","tr","pt","ch","at","be","pl","gr","cz","ar","cl","co","id","in","th","my","ph","hk"]);
-  const countryCode = [...parts].reverse().map(part => normalText(part)).find(part => knownCountries.has(part)) || "";
-  const city = !location || normalText(location).trim() === "anywhere" ? "" :
-    (knownCountries.has(normalText(parts[0])) && parts.length === 1 ? "" : parts[0]);
-  const cacheKey = ["osmcal-v1", countryCode || "global"].join(":");
-  const payload = await fetchSharedPayload(cacheKey, async () => {
-    const url = new URL("https://osmcal.org/api/v2/events/");
-    if (countryCode) url.searchParams.set("in", countryCode.toUpperCase() === "UK" ? "GB" : countryCode.toUpperCase());
-    const response = await fetch(url, {
-      headers: { "Accept": "application/json", "Client-App": "Gigmate/1.0 (https://passitonapp-code.github.io/gigmate/)" },
-      signal: AbortSignal.timeout(10000)
-    });
-    if (!response.ok) {
-      const detail = await response.text();
-      throw new Error("OSMCAL HTTP " + response.status + ": " + detail.slice(0, 250));
-    }
-    return await response.json();
-  }, "OSM Calendar community events", 30 * 60 * 1000);
-  const rows = Array.isArray(payload) ? payload : Array.isArray(payload?.events) ? payload.events : [];
-  const musicPattern = /\b(concert|live music|gig|band|dj set|dj night|music festival|music night|jazz|blues|rock|metal|punk|orchestra|symphony|opera|choir|open mic|singer.songwriter|electronic music)\b/i;
-  const nonMusicPattern = /\b(mapping party|mapathon|community meeting|workshop|conference|lecture|exhibition|market|clean.?up|volunteer event)\b/i;
-  const normalized = rows.map(normaliseOsmcalEvent)
-    .filter((event: GigmateEvent | null): event is GigmateEvent => !!event);
-  const cityTerm = city ? normalText(city) : "";
-  const results = normalized.filter((event: GigmateEvent) => {
-    const haystack = normalText([event.title,event.description,event.genre,event.artist].join(" "));
-    return event.date >= startDate && event.date <= endDate &&
-      musicPattern.test(haystack) && !nonMusicPattern.test(haystack) &&
-      (!cityTerm || normalText([event.city,event.venue,event.description].join(" ")).includes(cityTerm)) &&
-      (!query || normalText([event.title,event.artist,event.venue].join(" ")).includes(normalText(query))) &&
-      (!genre || matchesGenre(event, genre));
-  });
-  diagnostic.rawCount = rows.length;
-  diagnostic.matchedCount = results.length;
-  diagnostic.country = countryCode || "global";
-  diagnostic.cached = true;
-  diagnostic.cacheWindow = "30 minutes shared query cache; not permanently indexed";
-  diagnostic.limits = "Community-submitted events only; coverage is incomplete.";
+  diagnostic.cacheWindow = "30 minutes shared query cache";
+  diagnostic.licence = "CC BY 4.0 except where an individual event says otherwise";
+  diagnostic.attribution = "MALRO";
   return results;
 }
 
@@ -1368,21 +1304,19 @@ async function searchSupplementalEventSources(
   const lmlDiagnostic: Record<string, unknown> = {};
   const ticketSeaDiagnostic: Record<string, unknown> = {};
   const suumerDiagnostic: Record<string, unknown> = {};
-  const gigoraDiagnostic: Record<string, unknown> = {};
-  const osmcalDiagnostic: Record<string, unknown> = {};
+  const malroDiagnostic: Record<string, unknown> = {};
   const results = await Promise.allSettled([
     searchTicketFairy(query, genre, startDate, endDate, location, page, ticketFairyDiagnostic),
     searchLiveMusicLocator(query, genre, startDate, endDate, location, lmlDiagnostic),
     searchTicketSea(query, genre, startDate, endDate, location, page, ticketSeaDiagnostic),
     searchSuumer(query, genre, startDate, endDate, location, suumerDiagnostic),
-    searchGigora(query, genre, startDate, endDate, location, gigoraDiagnostic),
-    searchOsmcal(query, genre, startDate, endDate, location, osmcalDiagnostic)
+    searchMalro(query, genre, startDate, endDate, location, malroDiagnostic)
   ]);
   const events: GigmateEvent[] = [];
   const diagnostics: Record<string, unknown>[] = [];
-  const labels = ["Ticket Fairy public event API", "Live Music Locator Australian gig API", "TicketSea worldwide music event API", "Suumer US local music events", "Gigora worldwide concert API", "OpenStreetMap Calendar community events"];
+  const labels = ["Ticket Fairy public event API", "Live Music Locator Australian gig API", "TicketSea worldwide music event API", "Suumer US local music events", "MALRO open cultural event database"];
   results.forEach((result, index) => {
-    const diagnostic = [ticketFairyDiagnostic, lmlDiagnostic, ticketSeaDiagnostic, suumerDiagnostic, gigoraDiagnostic, osmcalDiagnostic][index];
+    const diagnostic = [ticketFairyDiagnostic, lmlDiagnostic, ticketSeaDiagnostic, suumerDiagnostic, malroDiagnostic][index];
     if (result.status === "fulfilled") {
       events.push(...result.value);
       if (!diagnostic.name) diagnostic.name = labels[index];
