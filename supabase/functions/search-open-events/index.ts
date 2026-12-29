@@ -1479,7 +1479,7 @@ async function searchHongKongLcsd(
 ): Promise<GigmateEvent[]> {
   diagnostic.name = "Hong Kong LCSD official cultural music programmes";
   const locationKey = normalText(location);
-  if (locationKey !== "anywhere" && !/\\b(hong kong|hongkong|hk|kowloon|new territories)\\b/.test(locationKey)) {
+  if (locationKey !== "anywhere" && !/\b(hong kong|hongkong|hk|kowloon|new territories)\b/.test(locationKey)) {
     diagnostic.skipped = "Hong Kong LCSD feed only covers Hong Kong.";
     diagnostic.matchedCount = 0;
     return [];
