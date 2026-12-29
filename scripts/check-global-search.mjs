@@ -2,22 +2,21 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 
 const source = readFileSync("supabase/functions/search-open-events/index.ts", "utf8");
-const apiQueryLine = source.match(/const apiQuery = [^;]+;/)?.[0] || "";
+const handlerStart = source.indexOf("Deno.serve(async (request: Request) =>");
+assert.ok(handlerStart >= 0, "Search request handler must exist.");
+const handler = source.slice(handlerStart);
 
-assert.equal(
-  apiQueryLine,
-  "const apiQuery = userQuery || scopedLocation || genre;",
-  "An unfiltered Anywhere search must not inject a restrictive keyword such as concert."
-);
-assert.match(
-  source,
-  /if \(query\) url\.searchParams\.set\("query", query\);/,
-  "The provider request must omit its query parameter when browsing the global catalogue."
-);
-assert.match(
-  source,
-  /ticketsdev:global-query:" \+ normalQuery/,
-  "Global browse requests must use the shared provider cache."
-);
+assert.ok(handler.includes("searchCentralEventCatalogue("),
+  "An Anywhere browse must search the shared Gigmate database.");
+assert.ok(handler.includes("writeSearchResultCache("),
+  "Global searches must be cached across visitors.");
+assert.ok(!handler.includes("searchGlobalCatalogue("),
+  "Visitor searches must not call Tickets.dev directly.");
+assert.ok(!handler.includes("searchAllEventsCity("),
+  "Visitor searches must not call AllEvents directly.");
+assert.ok(source.includes('const normalQuery = normalText(query).replace(/\\s+/g, " ").trim() || "__global_browse__";'),
+  "The dormant Tickets.dev helper must retain a safe no-keyword global-browse mode.");
+assert.ok(source.includes('if (query) url.searchParams.set("query", query);'),
+  "The dormant provider helper must omit a restrictive query parameter for global browse.");
 
-console.log("PASS: Anywhere + blank artist + blank genre browses the unfiltered global Tickets.dev catalogue.");
+console.log("PASS: Anywhere searches use the shared catalogue and cache; visitor searches do not create provider requests.");
