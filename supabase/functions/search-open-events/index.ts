@@ -3676,6 +3676,7 @@ async function syncMusickAustraliaCatalogue(startDate: string, endDate: string, 
   url.searchParams.set("to", endDate);
   url.searchParams.set("limit", String(requestedLimit));
   url.searchParams.set("page", String(requestedPage));
+  url.searchParams.set("offset", String((requestedPage - 1) * requestedLimit));
 
   const response = await fetch(url, {
     headers: {
