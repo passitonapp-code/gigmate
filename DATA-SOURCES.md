@@ -60,6 +60,20 @@ The Ticket Fairy and Live Music Locator public read endpoints do not require pro
 
 This architecture is designed to avoid one upstream API call per visitor. It is not a guarantee that one million simultaneous users can be handled by the current Supabase plan. Database compute, query throughput, edge concurrency, cache hit rates and real-world provider limits still need load testing.
 
+### 4. TicketSea — worldwide public music-event listings
+
+- Developer documentation: https://ticketsea.com/developers/
+- API endpoint: `GET https://ticketsea.com/api/v1/events`
+- No API key or account is required for public GET requests.
+- Supports artist/event/venue text, city, country, music category, date range and offset pagination.
+- Results are cached snapshots; original event retrieval timestamps and freshness are returned. Events older than 48 hours are excluded.
+- API pages support up to 50 records and offsets up to 1,000. Use the returned next offset and respect scan limits.
+- Gigmate uses a six-hour shared query cache and does not bulk-crawl the provider.
+- Gigmate links to each TicketSea event page, which carries the event's current seller handoff.
+- TicketSea records can include broader nightlife and music-related events, not only concerts by touring bands; Gigmate applies the selected filters and keeps the TicketSea event link.
+- Gigmate does not permanently copy TicketSea data into its central event catalogue. Its public guidance recommends brief reuse of recent snapshots, and the underlying listing/artist/venue material remains subject to original provider rights.
+- TicketSea does not guarantee complete worldwide coverage or live ticket inventory. Country coverage and listing freshness vary.
+
 ## Food and drink specials
 
 Food and drink specials are a separate Gigmate section, not part of Community. The source-verified specials search uses Happy Hour Almanac:
