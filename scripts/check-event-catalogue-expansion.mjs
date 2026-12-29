@@ -27,11 +27,12 @@ assert.match(source, /const agendaLimit = ingestMode \? 2/, "OpenAgenda ingestio
 assert.match(source, /url\.searchParams\.append\("if\[\]", field\)/, "OpenAgenda must request a reduced event-field set.");
 assert.match(source, /openAgendaReusableRights\(item\)/, "OpenAgenda events must pass the reusable-licence gate.");
 assert.match(source, /gigmate-search-v13:/, "The updated source integration must invalidate old full-search cache entries.");
-assert.match(source, /Deno\.env\.get\("AE_API_KEY"\)/, "AllEvents must use a server-side Supabase Edge Function secret.");
-assert.match(source, /const pageWindowSize = 2;/, "AllEvents free-trial searches must be capped to two 10-event pages.");
-assert.match(source, /AllEvents 200M\+ event discovery catalogue/, "AllEvents must be visible in provider diagnostics.");
-assert.match(source, /searchAllEventsCity\(/, "AllEvents city search must be invoked when configured.");
+
+
+
+
 assert.doesNotMatch(durable, /searchAllEventsCity\(/, "AllEvents free-trial city results must not be bulk-imported into the permanent catalogue.");
+assert.equal((source.match(/searchAllEventsCity\(/g) || []).length, 1, "AllEvents free-trial calls must stay dormant until a deliberate quota budget is configured.");
 
 const persistAllowLists = source.match(/\[[^\]]+\]\.includes\(event\.source\)/g) || [];
 assert.ok(persistAllowLists.length >= 3, "Expected explicit permanent catalogue source allowlists.");
