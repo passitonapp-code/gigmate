@@ -6,7 +6,7 @@ const corsHeaders = {
 
 type GigmateEvent = {
   id: string;
-  source: "ticketsdev" | "allevents" | "ticketfairy" | "livemusiclocator" | "ticketsea" | "suumer" | "malro" | "brisbanemusic" | "helsinkievents" | "hongkonglcsd" | "commusicenter" | "nextkt";
+  source: "ticketsdev" | "allevents" | "ticketfairy" | "livemusiclocator" | "ticketsea" | "suumer" | "malro" | "brisbanemusic" | "helsinkievents" | "hongkonglcsd" | "commusicenter" | "nextkt" | "headliner" | "openagenda" | "goabase";
   title: string;
   artist?: string;
   genre?: string;
@@ -19,6 +19,15 @@ type GigmateEvent = {
   price?: string;
   url?: string;
   sourceUrl?: string;
+  sourceName?: string;
+  sourceInfoUrl?: string;
+  attributionName?: string;
+  attributionUrl?: string;
+  licenceName?: string;
+  licenceUrl?: string;
+  updatedAt?: string;
+  organizer?: string;
+  organizerUrl?: string;
   description?: string;
   image?: string;
 };
@@ -83,7 +92,22 @@ function countryAliases(value: string): string[] {
     "new zealand": ["new zealand", "nz"], nz: ["new zealand", "nz"],
     germany: ["germany", "de"], france: ["france", "fr"],
     canada: ["canada", "ca"], japan: ["japan", "jp"],
-    singapore: ["singapore", "sg"], brazil: ["brazil", "br"]
+    singapore: ["singapore", "sg"], brazil: ["brazil", "br"],
+    ireland: ["ireland", "ie"], finland: ["finland", "fi"],
+    "hong kong": ["hong kong", "hk"], spain: ["spain", "es"],
+    italy: ["italy", "it"], netherlands: ["netherlands", "nl"],
+    sweden: ["sweden", "se"], norway: ["norway", "no"],
+    denmark: ["denmark", "dk"], switzerland: ["switzerland", "ch"],
+    austria: ["austria", "at"], belgium: ["belgium", "be"],
+    portugal: ["portugal", "pt"], mexico: ["mexico", "mx"],
+    "south africa": ["south africa", "za"],
+    victoria: ["victoria", "vic"], vic: ["victoria", "vic"],
+    "new south wales": ["new south wales", "nsw"], nsw: ["new south wales", "nsw"],
+    queensland: ["queensland", "qld"], qld: ["queensland", "qld"],
+    "western australia": ["western australia", "wa"], wa: ["western australia", "wa"],
+    "south australia": ["south australia", "sa"], sa: ["south australia", "sa"],
+    tasmania: ["tasmania", "tas"], tas: ["tasmania", "tas"],
+    "northern territory": ["northern territory", "nt"], nt: ["northern territory", "nt"]
   };
   return aliases[key] || [key];
 }
@@ -92,7 +116,9 @@ function matchesLocation(event: GigmateEvent, requested: string): boolean {
   const value = normalText(requested).trim();
   if (!value || value === "anywhere") return true;
   const haystack = normalText([event.venue, event.city, event.region, event.country].join(" "));
-  return value.split(/[,\s]+/).filter(Boolean).every(term =>
+  // Keep multi-word countries and cities intact. Splitting only on commas
+  // lets "United Kingdom" match a provider's GB country code via aliases.
+  return value.split(",").map(term => term.trim()).filter(Boolean).every(term =>
     countryAliases(term).some(alias => haystack.includes(alias))
   );
 }
@@ -130,9 +156,10 @@ function matchesGenre(event: GigmateEvent, requested: string): boolean {
     indie: ["indie", "indie rock", "indie pop", "alternative"],
     alternative: ["alternative", "alternative rock", "alt rock", "indie"],
     pop: ["pop music", "synth pop", "synthpop", "k pop", "j pop", "dance pop", "pop punk"],
-    electronicdance: ["electronic", "techno", "house", "trance", "drum and bass", "dnb", "edm", "electro", "breakbeat", "garage", "ambient", "electronica", "dance music"],
+    electronicdance: ["electronic", "techno", "house", "trance", "psytrance", "goa trance", "psychedelic trance", "drum and bass", "dnb", "edm", "electro", "breakbeat", "garage", "ambient", "electronica", "dance music"],
     electronic: ["electronic", "techno", "house", "trance", "drum and bass", "dnb", "edm", "electro", "breakbeat", "ambient"],
-    edm: ["electronic", "techno", "house", "trance", "drum and bass", "dnb", "edm", "electro"],
+    edm: ["electronic", "techno", "house", "trance", "psytrance", "goa trance", "drum and bass", "dnb", "edm", "electro"],
+    psytrance: ["psytrance", "psychedelic trance", "goa trance", "goa"],
     hiphoprap: ["hip hop", "hip hop", "rap", "trap", "grime"],
     hiphop: ["hip hop", "rap", "trap", "grime"],
     rap: ["hip hop", "rap", "trap", "grime"],
@@ -293,7 +320,10 @@ async function persistGigmateCatalogueEvents(events: GigmateEvent[]): Promise<nu
     brisbanemusic: "brisbanemusic-",
     helsinkievents: "helsinkievents-",
     hongkonglcsd: "hongkonglcsd-",
-    commusicenter: "commusicenter-"
+    commusicenter: "commusicenter-",
+    headliner: "headliner-",
+    openagenda: "openagenda-",
+    goabase: "goabase-"
   };
   const now = new Date().toISOString();
   const uniqueEvents = new Map<string, GigmateEvent>();
@@ -322,7 +352,15 @@ async function persistGigmateCatalogueEvents(events: GigmateEvent[]): Promise<nu
       event_url: event.source === "suumer" ? (event.sourceUrl || event.url || null) : (event.url || null),
       ticket_url: event.url || null,
       description: event.description ? clean(event.description, 2000) : null,
-      image_url: event.image || null, is_music: true, status: "active", last_seen_at: now
+      image_url: event.image || null,
+      organizer_name: event.organizer ? clean(event.organizer, 250) : (event.source === "headliner" ? "Headliner.guide" : null),
+      organizer_url: event.organizerUrl || (event.source === "headliner" ? "https://headliner.guide/feeds" : null),
+      attribution_name: event.attributionName || null,
+      attribution_url: event.attributionUrl || null,
+      licence_name: event.licenceName || null,
+      licence_url: event.licenceUrl || null,
+      provider_updated_at: event.updatedAt || null,
+      is_music: true, status: "active", last_seen_at: now
     };
   });
   if (!records.length) return 0;
@@ -1974,11 +2012,547 @@ async function searchNextktEvents(
   return results;
 }
 
+const HEADLINER_FEED_SLUGS = new Set((
+  "aberdeen adelaide albany albuquerque ames ann-arbor asheville athens-ga atlanta atlantic-city auckland augusta austin baltimore baton-rouge belfast bend birmingham birmingham-uk bloomington-il bloomington-in boise boston boulder branson brighton brisbane bristol buffalo calgary cardiff charleston charlotte charlottesville chattanooga chicago christchurch cincinnati cleveland coachella-valley colorado-springs columbia-mo columbia-sc columbus columbus-ga cork dallas-fort-worth dayton daytona-beach dc denver des-moines detroit dublin duluth edinburgh edmonton el-paso eugene evansville fairfield-county fort-collins fort-myers fort-wayne fresno gainesville galway glasgow grand-rapids grand-valley great-lakes-bay green-bay greensboro greenville-sc gulf-coast-ms halifax hamilton-on hampton-roads harrisburg hartford hattiesburg hobart honolulu houston hudson-valley hull huntington-wv huntsville indianapolis inland-empire jackson-ms jacksonville jonesboro kansas-city knoxville lancaster las-vegas leeds lehigh-valley leicester lexington limerick lincoln little-rock liverpool london-on london-uk los-angeles louisville madison manchester-nh manchester-uk melbourne memphis miami milwaukee minneapolis-st-paul missoula mobile moncton montreal myrtle-beach napa nashville new-haven new-orleans new-york newcastle niagara northwest-arkansas norwich nottingham oklahoma-city omaha orlando ottawa oxford pensacola perth philadelphia phoenix pioneer-valley pittsburgh portland portland-me providence quad-cities quebec-city raleigh-durham reading reno richmond rio-grande-valley rochester rockford sacramento salt-lake-city san-antonio san-diego san-francisco san-jose san-luis-obispo santa-cruz santa-fe savannah scranton seattle sheffield sioux-city south-bend southampton southeastern-ct spokane springfield-mo st-george st-louis sydney syracuse tampa-bay topeka toronto trenton tri-cities-tn tucson tulsa vancouver ventura-county wellington wichita wilmington-nc winnipeg worcester york youngstown"
+).split(/\s+/));
+
+const HEADLINER_ALIASES: Record<string, string> = {
+  "dallas": "dallas-fort-worth",
+  "dallas fort worth": "dallas-fort-worth",
+  "minneapolis": "minneapolis-st-paul",
+  "st paul": "minneapolis-st-paul",
+  "raleigh": "raleigh-durham",
+  "durham": "raleigh-durham",
+  "tampa": "tampa-bay",
+  "washington": "dc",
+  "washington dc": "dc",
+  "district of columbia": "dc",
+  "london uk": "london-uk",
+  "london united kingdom": "london-uk",
+  "london on": "london-on",
+  "london ontario": "london-on",
+  "birmingham uk": "birmingham-uk",
+  "birmingham united kingdom": "birmingham-uk",
+  "manchester uk": "manchester-uk",
+  "manchester united kingdom": "manchester-uk",
+  "manchester nh": "manchester-nh",
+  "portland me": "portland-me",
+  "portland maine": "portland-me",
+  "portland or": "portland",
+  "columbia sc": "columbia-sc",
+  "columbia mo": "columbia-mo",
+  "columbus ga": "columbus-ga",
+  "columbus oh": "columbus",
+  "bloomington il": "bloomington-il",
+  "bloomington in": "bloomington-in",
+  "jackson": "jackson-ms",
+  "springfield": "springfield-mo"
+};
+
+const HEADLINER_COUNTRY_SLUGS: Record<string, string[]> = {
+  Australia: ["adelaide", "brisbane", "hobart", "melbourne", "perth", "sydney"],
+  "New Zealand": ["auckland", "christchurch", "wellington"],
+  Ireland: ["cork", "dublin", "galway", "limerick"],
+  "United Kingdom": [
+    "aberdeen", "belfast", "birmingham-uk", "brighton", "bristol", "cardiff",
+    "edinburgh", "glasgow", "hull", "leeds", "leicester", "liverpool",
+    "london-uk", "manchester-uk", "newcastle", "norwich", "nottingham",
+    "oxford", "sheffield", "southampton", "york"
+  ],
+  Canada: [
+    "calgary", "edmonton", "halifax", "hamilton-on", "london-on", "moncton",
+    "montreal", "niagara", "ottawa", "quebec-city", "toronto", "vancouver", "winnipeg"
+  ]
+};
+
+function resolveHeadlinerFeedSlug(location: string): string | null {
+  const normalized = normalText(location).replace(/[,]+/g, " ").replace(/\s+/g, " ").trim();
+  const aliases = HEADLINER_ALIASES[normalized];
+  if (aliases && HEADLINER_FEED_SLUGS.has(aliases)) return aliases;
+  const parts = normalized.split(" ");
+  const stateQualified = HEADLINER_ALIASES[parts.slice(0, 3).join(" ")] ||
+    HEADLINER_ALIASES[parts.slice(0, 2).join(" ")];
+  if (stateQualified && HEADLINER_FEED_SLUGS.has(stateQualified)) return stateQualified;
+  const cityCandidates = [
+    parts[0],
+    parts.slice(0, 2).join(" "),
+    parts.slice(0, 3).join(" ")
+  ];
+  for (const candidate of cityCandidates) {
+    const alias = HEADLINER_ALIASES[candidate];
+    if (alias && HEADLINER_FEED_SLUGS.has(alias)) return alias;
+    const slug = candidate.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    if (HEADLINER_FEED_SLUGS.has(slug)) return slug;
+  }
+  return null;
+}
+
+function headlinerCountry(slug: string): string {
+  for (const [country, slugs] of Object.entries(HEADLINER_COUNTRY_SLUGS)) {
+    if (slugs.includes(slug)) return country;
+  }
+  return "United States";
+}
+
+function normaliseHeadlinerEvent(item: any, slug: string, metroCity: string): GigmateEvent | null {
+  const rawStart = String(item?.starts_on || item?.start || "");
+  const date = dateOnly(rawStart);
+  const title = clean(item?.title || item?.headline || "", 250);
+  if (!date || !title || /cancelled|canceled|postponed/i.test(String(item?.status || ""))) return null;
+  const venue = item?.venue && typeof item.venue === "object" ? item.venue : {};
+  const performers = Array.isArray(item?.performers)
+    ? item.performers.map((person: any) => typeof person === "string" ? person : person?.name || "").filter(Boolean)
+    : [];
+  const artist = performers.filter((name: string) => normalText(name) !== normalText(title)).join(", ");
+  const eventUrl = typeof item?.url === "string" ? item.url : "";
+  if (!eventUrl.startsWith("https://headliner.guide/")) return null;
+  const suburb = String(venue?.city || "").trim();
+  const state = String(venue?.state || "").trim();
+  const description = String(item?.description || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  return {
+    id: "headliner-" + String(item?.id || item?.slug || [title, date, venue?.id].join("-")),
+    source: "headliner",
+    sourceName: "Headliner.guide",
+    sourceInfoUrl: "https://headliner.guide/feeds",
+    title,
+    artist: artist || undefined,
+    genre: String(item?.genre || (Array.isArray(item?.types) ? item.types.join(", ") : "") || "") || undefined,
+    venue: String(venue?.name || "") || undefined,
+    city: metroCity,
+    region: [suburb && normalText(suburb) !== normalText(metroCity) ? suburb : "", state].filter(Boolean).join(", ") || undefined,
+    country: headlinerCountry(slug),
+    date,
+    time: String(item?.start_time || (rawStart.includes("T") ? rawStart.slice(11, 16) : "")) || undefined,
+    price: String(item?.price_text || "") || undefined,
+    url: eventUrl,
+    description: description || undefined,
+    // Feed terms require image-owner credit; omit images until that credit is displayed per item.
+    image: undefined
+  };
+}
+
+async function searchHeadlinerEvents(
+  query: string, genre: string, startDate: string, endDate: string,
+  location: string, diagnostic: Record<string, unknown>
+): Promise<GigmateEvent[]> {
+  const slug = resolveHeadlinerFeedSlug(location);
+  diagnostic.name = "Headliner.guide venue music feeds";
+  diagnostic.attribution = "Events provided by Headliner.guide";
+  diagnostic.attributionUrl = "https://headliner.guide/feeds";
+  diagnostic.credentials = "Public city JSON feeds; no API key";
+  if (!slug) {
+    diagnostic.matchedCount = 0;
+    diagnostic.skipped = "This location does not resolve to a Headliner metro feed; anywhere searches use the shared catalogue.";
+    return [];
+  }
+  const metroCity = clean(location.split(",")[0] || slug.replace(/-/g, " "), 100);
+  // One rolling-year snapshot per city is shared across every user's date filter.
+  const apiStart = new Date().toISOString().slice(0, 10);
+  const apiEnd = addDays(apiStart, 366);
+  const events: GigmateEvent[] = [];
+  let totalAvailable = 0;
+  let pagesFetched = 0;
+  for (let page = 1; page <= 5; page++) {
+    const cacheKey = ["headliner-v1", slug, apiStart, apiEnd, page].join(":");
+    const payload = await fetchSharedPayload(cacheKey, async () => {
+      const url = new URL("https://headliner.guide/api/feeds/v1/headliner-" + slug + "/events.json");
+      url.searchParams.set("type", "Music");
+      url.searchParams.set("from", apiStart);
+      url.searchParams.set("to", apiEnd);
+      url.searchParams.set("limit", "100");
+      url.searchParams.set("page", String(page));
+      const response = await fetch(url, {
+        headers: { "Accept": "application/json", "User-Agent": "Gigmate/1.0 (global live music discovery)" },
+        signal: AbortSignal.timeout(20000)
+      });
+      if (!response.ok) throw new Error("Headliner.guide " + slug + " HTTP " + response.status);
+      return await response.json();
+    }, "Headliner.guide " + slug + " music feed", 24 * 60 * 60 * 1000);
+    const rows = Array.isArray(payload?.events) ? payload.events : [];
+    totalAvailable = Math.max(totalAvailable, Number(payload?.total || 0));
+    pagesFetched++;
+    for (const item of rows) {
+      const event = normaliseHeadlinerEvent(item, slug, metroCity);
+      if (!event || event.date < startDate || event.date > endDate) continue;
+      const haystack = normalText([event.title, event.artist, event.venue, event.description, event.genre].join(" "));
+      if (query && !haystack.includes(normalText(query).trim())) continue;
+      if (genre && !matchesGenre(event, genre)) continue;
+      events.push(event);
+    }
+    if (!payload?.next || rows.length < 100) break;
+  }
+  diagnostic.rawCount = totalAvailable;
+  diagnostic.matchedCount = dedupeGigmateEvents(events).length;
+  diagnostic.totalAvailable = totalAvailable;
+  diagnostic.pagesFetched = pagesFetched;
+  diagnostic.cacheWindow = "24 hours shared across Gigmate visitors";
+  diagnostic.attribution = "Events provided by Headliner.guide";
+  diagnostic.attributionUrl = "https://headliner.guide/feeds";
+  diagnostic.feedSlug = slug;
+  diagnostic.hasMore = totalAvailable > pagesFetched * 100;
+  return dedupeGigmateEvents(events);
+}
+
+function normaliseGoabaseParty(item: any): GigmateEvent | null {
+  if (!item || !item.id) return null;
+  if (/cancelled|canceled|postponed/i.test(String(item.nameStatus || ""))) return null;
+  if (item.nameStatus && !/scheduled|new|updated/i.test(String(item.nameStatus))) return null;
+  const title = clean(item.nameParty || "", 250);
+  const rawStart = String(item.dateStart || "");
+  const date = dateOnly(rawStart);
+  if (!title || !date) return null;
+  const timeMatch = rawStart.match(/T(\d{2}:\d{2})/);
+  return {
+    id: "goabase-" + String(item.id),
+    source: "goabase",
+    title,
+    genre: "Psytrance / Goa / Psychedelic electronic",
+    city: String(item.nameTown || "") || undefined,
+    country: String(item.nameCountry || item.isoCountry || "") || undefined,
+    date,
+    time: timeMatch ? timeMatch[1] : undefined,
+    url: String(item.urlPartyHtml || ""),
+    sourceName: "Goabase",
+    sourceInfoUrl: "https://www.goabase.net/en/api/party/",
+    attributionName: "Goabase",
+    attributionUrl: "https://www.goabase.net/en/api/party/",
+    updatedAt: String(item.dateModified || "") || undefined,
+    organizer: String(item.nameOrganizer || "") || undefined,
+    description: [item.nameType, item.info].filter(Boolean).join(" · ") || undefined,
+    image: undefined
+  };
+}
+
+async function searchGoabaseEvents(
+  query: string, genre: string, startDate: string, endDate: string,
+  location: string, diagnostic: Record<string, unknown>
+): Promise<GigmateEvent[]> {
+  diagnostic.name = "Goabase worldwide psytrance and Goa parties";
+  diagnostic.cacheWindow = "12 hours shared across all Gigmate users";
+  diagnostic.credentials = "Public JSON API; no key or account required";
+  diagnostic.attribution = "Goabase — event page backlink retained on every result";
+  const genreKey = normalText(genre).replace(/[^a-z0-9]/g, "");
+  if (genre && !["electronicdance","electronic","edm","psytrance","trance","dance"].includes(genreKey)) {
+    diagnostic.skipped = "Goabase is a specialist psytrance/Goa party source and does not supply the selected genre.";
+    diagnostic.matchedCount = 0;
+    return [];
+  }
+  const city = location && location.toLowerCase() !== "anywhere"
+    ? clean(location.split(",")[0], 80) : "";
+  const specs: Array<{ name: string; params: Record<string,string> }> = [
+    { name: "global", params: { limit: "500" } }
+  ];
+  if (city) specs.push({ name: "nearby:" + normalText(city), params: { geoloc: city, radius: "250", limit: "500" } });
+  if (query) specs.push({ name: "query:" + normalText(query), params: { search: query, limit: "500" } });
+  const uniqueSpecs = [...new Map(specs.map(spec => [spec.name, spec])).values()];
+  const responses = await Promise.allSettled(uniqueSpecs.map(async spec => {
+    return await fetchSharedPayload(
+      "goabase:v1:parties:" + spec.name,
+      async () => {
+        const url = new URL("https://www.goabase.net/api/party/json/");
+        for (const [key,value] of Object.entries(spec.params)) url.searchParams.set(key,value);
+        const response = await fetch(url, {
+          headers: { "Accept": "application/json", "User-Agent": "Gigmate/1.0 (global live music discovery)" },
+          signal: AbortSignal.timeout(20000)
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error("Goabase API HTTP " + response.status);
+        if (!Array.isArray(payload?.partylist)) throw new Error("Goabase API returned no partylist array");
+        return payload;
+      },
+      "Goabase public party API",
+      12 * 60 * 60 * 1000
+    );
+  }));
+  const parties = new Map<string, any>();
+  let errors = 0;
+  responses.forEach(response => {
+    if (response.status !== "fulfilled") { errors++; return; }
+    for (const item of response.value.partylist || []) parties.set(String(item.id), item);
+  });
+  const events: GigmateEvent[] = [];
+  for (const item of parties.values()) {
+    const event = normaliseGoabaseParty(item);
+    if (!event) continue;
+    const eventEnd = dateOnly(item.dateEnd) || event.date;
+    if (eventEnd < startDate || event.date > endDate) continue;
+    if (!matchesLocation(event, location)) continue;
+    if (query && !normalText([event.title, event.organizer, event.city, event.country].join(" ")).includes(normalText(query))) continue;
+    if (genre && !matchesGenre(event, genre)) continue;
+    events.push(event);
+  }
+  const deduped = dedupeGigmateEvents(events);
+  diagnostic.feedsChecked = uniqueSpecs.length;
+  diagnostic.rawEvents = parties.size;
+  diagnostic.matchedCount = deduped.length;
+  diagnostic.feedErrors = errors;
+  diagnostic.hasMore = parties.size >= 500;
+  if (errors) diagnostic.error = "One or more Goabase feed requests failed (" + errors + ").";
+  return deduped;
+}
+
+function openAgendaText(value: any): string {
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) return value.map(openAgendaText).filter(Boolean).join(", ");
+  if (value && typeof value === "object") {
+    const preferred = value.en || value.english || value.fr || value.de || value.es;
+    if (preferred) return openAgendaText(preferred);
+    return Object.values(value).map(openAgendaText).filter(Boolean).join(" ");
+  }
+  return "";
+}
+
+function openAgendaTerms(item: any): string {
+  const values: string[] = [];
+  const add = (value: any) => {
+    const text = openAgendaText(value);
+    if (text) values.push(text);
+  };
+  add(item?.keywords);
+  add(item?.categories);
+  add(item?.category);
+  add(item?.eventType);
+  add(item?.type);
+  if (Array.isArray(item?.tagGroups)) {
+    for (const group of item.tagGroups) {
+      add(Array.isArray(group?.tags) ? group.tags.map((tag: any) => tag?.label || tag?.name || tag?.slug || "") : "");
+    }
+  }
+  return values.join(", ");
+}
+
+function openAgendaReusableRights(item: any): boolean {
+  const license = item?.rights?.license || {};
+  const id = normalText(license.id || "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const name = normalText(license.name || "");
+  return [
+    "etalab-2-0", "cc-by-4-0", "cc-by-3-0", "cc0-1-0",
+    "cc-by-sa-4-0", "odc-by-1-0", "ogl-3-0"
+  ].includes(id) || /licence ouverte|open licence|creative commons attribution 4\.0|cc0 1\.0/.test(name);
+}
+
+function normaliseOpenAgendaEvent(item: any, agenda: any): GigmateEvent[] {
+  if (!item || Number(item.state ?? 2) !== 2) return [];
+  if (Number(item.status || 1) === 6 || /cancelled|canceled|postponed/i.test(String(item.statusLabel || ""))) return [];
+  if (!openAgendaReusableRights(item)) return [];
+
+  const title = clean(openAgendaText(item.title), 250);
+  if (!title) return [];
+  const description = clean(openAgendaText(item.description || item.longDescription || ""), 1800);
+  const keywords = openAgendaTerms(item);
+  const artists = openAgendaText(item.performers || item.artists || item.featuring || "");
+  const musicText = normalText([title, description, keywords, artists].join(" "));
+  if (!/\b(music|musical|concert|gig|live|band|orchestra|opera|dj|festival|rock|metal|punk|jazz|blues|folk|rap|hip.?hop|r&b|reggae|electronic|dance|singer.?songwriter|open mic)\b/.test(musicText)) return [];
+
+  const origin = item.origin && typeof item.origin === "object" ? item.origin : agenda;
+  const rights = item.rights || {};
+  const license = rights.license || {};
+  const licensor = rights.licensor || rights.publisher || {};
+  const timings = Array.isArray(item.timings) && item.timings.length
+    ? item.timings : [item.nextTiming || item.firstTiming || {}];
+  const events: GigmateEvent[] = [];
+  for (const timing of timings) {
+    const rawBegin = String(timing?.begin || timing?.start || timing?.date || "");
+    const date = dateOnly(rawBegin);
+    if (!date) continue;
+    const location = timing?.location && typeof timing.location === "object"
+      ? timing.location
+      : (item.location && typeof item.location === "object" ? item.location : {});
+    const countryRaw = String(location?.countryCode || location?.country?.code || "").toUpperCase();
+    const countryNames: Record<string, string> = {
+      FR: "France", GB: "United Kingdom", UK: "United Kingdom", DE: "Germany",
+      ES: "Spain", IT: "Italy", NL: "Netherlands", BE: "Belgium", CH: "Switzerland",
+      AT: "Austria", PT: "Portugal", IE: "Ireland", FI: "Finland", SE: "Sweden",
+      NO: "Norway", DK: "Denmark", US: "United States", CA: "Canada",
+      AU: "Australia", NZ: "New Zealand", JP: "Japan", HK: "Hong Kong",
+      SG: "Singapore", BR: "Brazil", MX: "Mexico", ZA: "South Africa"
+    };
+    const agendaUrl = String(origin.url || (origin.slug ? "https://openagenda.com/" + origin.slug : "https://openagenda.com"));
+    const eventPageUrl = origin.slug && item.uid
+      ? "https://openagenda.com/" + origin.slug + "/events/" + item.uid + (item.slug ? "_" + item.slug : "")
+      : agendaUrl;
+    const canonicalUrl = String(item.canonicalUrl || item.url || eventPageUrl);
+    const timeMatch = rawBegin.match(/T(\d{2}:\d{2})/);
+    const time = timeMatch ? timeMatch[1] : "";
+    const city = String(location?.city || location?.name || "").trim();
+    const region = String(location?.region || location?.department || location?.county || "").trim();
+    const venue = String(location?.name || location?.venue || "").trim();
+    const updatedAt = String(item.updatedAt || item.updated_at || "");
+    const uniqueId = String(item.uid || item.id || [title, date, city].join("-"));
+    events.push({
+      id: "openagenda-" + uniqueId + "-" + date + (time ? "-" + time.replace(":", "") : ""),
+      source: "openagenda",
+      title,
+      artist: artists || undefined,
+      genre: keywords || undefined,
+      venue: venue || undefined,
+      city: city || undefined,
+      region: region || undefined,
+      country: countryNames[countryRaw] || countryRaw || openAgendaText(item.country) || undefined,
+      date,
+      time: time || undefined,
+      price: openAgendaText(item.conditions || item.registration?.conditions) || undefined,
+      url: canonicalUrl.startsWith("http") ? canonicalUrl : eventPageUrl,
+      sourceUrl: agendaUrl,
+      sourceName: "OpenAgenda",
+      sourceInfoUrl: String(license.url || "https://developers.openagenda.com/licence/"),
+      attributionName: String(licensor.name || origin.title || "OpenAgenda publisher"),
+      attributionUrl: String(licensor.url || agendaUrl),
+      licenceName: String(license.name || ""),
+      licenceUrl: String(license.url || ""),
+      updatedAt: updatedAt || undefined,
+      organizer: openAgendaText(origin.title || item.organizer || ""),
+      organizerUrl: agendaUrl,
+      description: description || undefined
+    });
+  }
+  return events;
+}
+
+async function searchOpenAgendaEvents(
+  query: string, genre: string, startDate: string, endDate: string,
+  location: string, diagnostic: Record<string, unknown>
+): Promise<GigmateEvent[]> {
+  const apiKey = Deno.env.get("OPENAGENDA_PUBLIC_API_KEY")?.trim() || "";
+  diagnostic.name = "OpenAgenda worldwide public cultural agendas";
+  diagnostic.apiKeyRequired = true;
+  diagnostic.apiKeyConfigured = Boolean(apiKey);
+  diagnostic.cacheWindow = "Agenda discovery: 24 hours; event pages: 12 hours, shared across all Gigmate users";
+  diagnostic.dataPolicy = "Only events with a recognised reusable open licence are accepted; every saved event retains licensor, licence and update details.";
+  if (!apiKey) {
+    diagnostic.skipped = "Awaiting a free OpenAgenda public read-only key (oa_pk_) in Supabase secret OPENAGENDA_PUBLIC_API_KEY.";
+    diagnostic.setupRequired = "OPENAGENDA_PUBLIC_API_KEY";
+    diagnostic.matchedCount = 0;
+    return [];
+  }
+  if (apiKey.startsWith("oa_sk_") || !apiKey.startsWith("oa_pk_")) {
+    diagnostic.error = "OPENAGENDA_PUBLIC_API_KEY must be a public read-only oa_pk_ key; secret keys are not accepted.";
+    diagnostic.matchedCount = 0;
+    return [];
+  }
+
+  const locationTerm = location && location.toLowerCase() !== "anywhere" ? location : "";
+  const terms = [
+    [query, genre, locationTerm].filter(Boolean).join(" "),
+    [genre, locationTerm].filter(Boolean).join(" "),
+    locationTerm ? "live music " + locationTerm : "live music",
+    "concert"
+  ].map(value => clean(value, 100).trim()).filter(Boolean);
+  const uniqueTerms = [...new Set(terms.map(value => normalText(value)))];
+  const agendaResults = await Promise.allSettled(uniqueTerms.slice(0, 4).map(async term => {
+    return await fetchSharedPayload(
+      "openagenda:v2:agendas:" + encodeURIComponent(term),
+      async () => {
+        const url = new URL("https://api.openagenda.com/v2/agendas");
+        url.searchParams.set("search", term);
+        url.searchParams.set("size", "100");
+        url.searchParams.set("sort", "recentlyAddedEvents.desc");
+        const response = await fetch(url, {
+          headers: { "key": apiKey, "Accept": "application/json" },
+          signal: AbortSignal.timeout(20000)
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error("OpenAgenda agenda search HTTP " + response.status + ": " + String(payload?.message || "").slice(0, 200));
+        return payload;
+      },
+      "OpenAgenda agenda discovery",
+      24 * 60 * 60 * 1000
+    );
+  }));
+
+  const agendas = new Map<string, any>();
+  let agendaSearchErrors = 0;
+  agendaResults.forEach(result => {
+    if (result.status !== "fulfilled") {
+      agendaSearchErrors++;
+      return;
+    }
+    const rows = Array.isArray(result.value?.agendas) ? result.value.agendas : [];
+    for (const agenda of rows) {
+      if (agenda?.uid != null) agendas.set(String(agenda.uid), agenda);
+    }
+  });
+  const cityKey = normalText(locationTerm.split(",")[0] || "");
+  const agendaCandidates = [...agendas.values()].sort((a, b) => {
+    const aText = normalText([a.title, a.slug, a.description].join(" "));
+    const bText = normalText([b.title, b.slug, b.description].join(" "));
+    const aLocal = cityKey && aText.includes(cityKey) ? 1 : 0;
+    const bLocal = cityKey && bText.includes(cityKey) ? 1 : 0;
+    return bLocal - aLocal || Number(Boolean(b.official)) - Number(Boolean(a.official));
+  });
+  const selectedAgendas = agendaCandidates.slice(0, locationTerm ? 12 : 16);
+  const pageResults = await Promise.allSettled(selectedAgendas.map(async agenda => {
+    return await fetchSharedPayload(
+      "openagenda:v2:events:" + String(agenda.uid) + ":" + startDate + ":" + endDate,
+      async () => {
+        const url = new URL("https://api.openagenda.com/v2/agendas/" + encodeURIComponent(String(agenda.uid)) + "/events");
+        url.searchParams.set("timings[gte]", startDate + "T00:00:00.000Z");
+        url.searchParams.set("timings[lte]", endDate + "T23:59:59.999Z");
+        url.searchParams.append("relative[]", "ongoing");
+        url.searchParams.append("relative[]", "upcoming");
+        url.searchParams.set("size", "100");
+        url.searchParams.set("from", "0");
+        url.searchParams.set("detailed", "1");
+        const response = await fetch(url, {
+          headers: { "key": apiKey, "Accept": "application/json" },
+          signal: AbortSignal.timeout(20000)
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error("OpenAgenda events " + agenda.uid + " HTTP " + response.status + ": " + String(payload?.message || "").slice(0, 200));
+        return { ...payload, _agenda: agenda };
+      },
+      "OpenAgenda event feed " + String(agenda.title || agenda.uid),
+      12 * 60 * 60 * 1000
+    );
+  }));
+
+  const events: GigmateEvent[] = [];
+  let rawEvents = 0;
+  let openLicenceEvents = 0;
+  let eventErrors = 0;
+  let sourceHasMore = false;
+  pageResults.forEach(result => {
+    if (result.status !== "fulfilled") {
+      eventErrors++;
+      return;
+    }
+    const payload = result.value;
+    const rows = Array.isArray(payload?.events) ? payload.events : [];
+    rawEvents += rows.length;
+    if (Number(payload?.total || 0) > rows.length) sourceHasMore = true;
+    for (const item of rows) {
+      if (!openAgendaReusableRights(item)) continue;
+      openLicenceEvents++;
+      for (const event of normaliseOpenAgendaEvent(item, payload?._agenda || {})) {
+        if (event.date < startDate || event.date > endDate) continue;
+        if (!matchesLocation(event, location)) continue;
+        if (genre && !matchesGenre(event, genre)) continue;
+        if (query && !normalText([event.title, event.artist, event.description, event.genre].join(" ")).includes(normalText(query))) continue;
+        events.push(event);
+      }
+    }
+  });
+
+  const deduped = dedupeGigmateEvents(events);
+  diagnostic.agendasFound = agendas.size;
+  diagnostic.agendasChecked = selectedAgendas.length;
+  diagnostic.rawEvents = rawEvents;
+  diagnostic.openLicenceEvents = openLicenceEvents;
+  diagnostic.matchedCount = deduped.length;
+  diagnostic.agendaSearchErrors = agendaSearchErrors;
+  diagnostic.eventFeedErrors = eventErrors;
+  diagnostic.hasMore = sourceHasMore || agendas.size > selectedAgendas.length;
+  diagnostic.licenceFilter = "Licence Ouverte, CC BY, CC BY-SA, CC0 and recognised open-data licences only";
+  if (agendaSearchErrors || eventErrors) {
+    diagnostic.error = "Some OpenAgenda agenda or event feeds could not be read (" + agendaSearchErrors + " agenda searches, " + eventErrors + " agenda feeds).";
+  }
+  return deduped;
+}
+
 async function searchSupplementalEventSources(
   query: string, genre: string, startDate: string, endDate: string,
   location: string, page: number
 ): Promise<{ events: GigmateEvent[]; diagnostics: Record<string, unknown>[] }> {
-  const commusic: Record<string, unknown> = {};
   const nextkt: Record<string, unknown> = {};
   const ticketFairy: Record<string, unknown> = {};
   const lml: Record<string, unknown> = {};
@@ -1988,34 +2562,41 @@ async function searchSupplementalEventSources(
   const brisbane: Record<string, unknown> = {};
   const helsinki: Record<string, unknown> = {};
   const hongkong: Record<string, unknown> = {};
+  const headliner: Record<string, unknown> = {};
+  const openagenda: Record<string, unknown> = {};
+  const goabase: Record<string, unknown> = {};
   const results = await Promise.allSettled([
-    searchCommusicEvents(query, genre, startDate, endDate, location, commusic),
     searchNextktEvents(query, genre, startDate, endDate, location, page, nextkt),
     searchTicketFairy(query, genre, startDate, endDate, location, page, ticketFairy),
     searchLiveMusicLocator(query, genre, startDate, endDate, location, lml),
     searchTicketSea(query, genre, startDate, endDate, location, page, ticketSea),
     searchSuumer(query, genre, startDate, endDate, location, suumer),
     Promise.resolve([] as GigmateEvent[]).then(events => {
-      malro.name = "MALRO open cultural event database";
-      malro.skipped = "Temporarily disabled: public SQL read probe returns HTTP 400; not counted as coverage.";
+      malro.name = "MALRO";
+      malro.skipped = "Disabled: the public database currently contains no upcoming event records.";
       return events;
     }),
     searchBrisbaneCouncilMusic(query, genre, startDate, endDate, location, page, brisbane),
     searchHelsinkiLinkedEvents(query, genre, startDate, endDate, location, page, helsinki),
-    searchHongKongLcsd(query, genre, startDate, endDate, location, hongkong)
+    searchHongKongLcsd(query, genre, startDate, endDate, location, hongkong),
+    searchHeadlinerEvents(query, genre, startDate, endDate, location, headliner),
+    searchOpenAgendaEvents(query, genre, startDate, endDate, location, openagenda),
+    searchGoabaseEvents(query, genre, startDate, endDate, location, goabase)
   ]);
-  const records = [commusic, nextkt, ticketFairy, lml, ticketSea, suumer, malro, brisbane, helsinki, hongkong];
+  const records = [nextkt, ticketFairy, lml, ticketSea, suumer, malro, brisbane, helsinki, hongkong, headliner, openagenda, goabase];
   const labels = [
-    "Commusic Center global music dataset",
     "Nextkt marketplace and artist directory",
     "Ticket Fairy public event API",
-    "Live Music Locator Australian gig API",
+    "Live Music Locator regional Australian gig API",
     "TicketSea worldwide music event API",
     "Suumer US local music events",
     "MALRO open cultural event database",
     "Brisbane City Council open music events",
     "Helsinki Linked Events open music API",
-    "Hong Kong LCSD official music programmes"
+    "Hong Kong LCSD official music programmes",
+    "Headliner.guide city venue music feeds",
+    "OpenAgenda worldwide public cultural agendas",
+    "Goabase worldwide psytrance and Goa parties"
   ];
   const events: GigmateEvent[] = [];
   const diagnostics: Record<string, unknown>[] = [];
@@ -2036,7 +2617,7 @@ async function searchSupplementalEventSources(
 function makeSearchResultCacheKey(query: string, location: string, genre: string, startDate: string, endDate: string, page: number): string {
   const parts = [query, location || "anywhere", genre, startDate, endDate, String(page)]
     .map(value => normalText(value).replace(/\\s+/g, " ").trim());
-  return "gigmate-search-v2:" + parts.map(value => encodeURIComponent(value)).join("|");
+  return "gigmate-search-v4:" + parts.map(value => encodeURIComponent(value)).join("|");
 }
 
 async function readSearchResultCache(searchKey: string): Promise<any | null> {
@@ -2180,7 +2761,7 @@ async function searchCentralEventCatalogue(
 
     const supplemental = await searchSupplementalEventSources(query, genre, startDate, endDate, location, page);
     const mergedEvents = dedupeGigmateEvents([...events, ...supplemental.events]).slice(0, 100);
-    const savedSupplemental = await persistGigmateCatalogueEvents(supplemental.events.filter((event: GigmateEvent) => ["commusicenter", "ticketfairy", "ticketsea", "livemusiclocator", "suumer", "brisbanemusic", "helsinkievents", "hongkonglcsd"].includes(event.source)));
+    const savedSupplemental = await persistGigmateCatalogueEvents(supplemental.events.filter((event: GigmateEvent) => ["ticketfairy", "ticketsea", "livemusiclocator", "suumer", "brisbanemusic", "helsinkievents", "hongkonglcsd", "headliner", "openagenda", "goabase"].includes(event.source)));
     const supplementalTotal = supplemental.diagnostics.reduce((maximum: number, item: any) =>
       Math.max(maximum, Number(item.totalAvailable || 0)), 0);
     const combinedTotal = Math.max(total, supplementalTotal, mergedEvents.length);
@@ -2207,7 +2788,7 @@ async function searchCentralEventCatalogue(
       rateLimited: false,
       allEventsSetupRequired: false,
       setupRequired: [],
-      coverageNote: "Searches Gigmate's saved catalogue plus TicketSea worldwide snapshots, Ticket Fairy public listings, Suumer US local music, Live Music Locator Victorian gigs, Brisbane City Council music listings and Helsinki Linked Events. Coverage depends on provider indexing and still does not include every independent venue or gig.",
+      coverageNote: "Searches Gigmate's shared worldwide catalogue plus Tickets.dev, TicketSea, Ticket Fairy, Headliner.guide city venue feeds, OpenAgenda public cultural agendas (when configured), and Goabase psytrance/Goa parties, with regional public feeds from Suumer, Live Music Locator, Brisbane City Council, Helsinki Linked Events and Hong Kong LCSD. Provider coverage varies; no source guarantees every independent gig.",
       source: { id: "gigmate-multi-source", name: "Gigmate event sources" }
     });
   } catch (error) {
@@ -2277,7 +2858,6 @@ async function updateGigmateIngestLocation(
 async function searchDurableGigSources(
   query: string, genre: string, startDate: string, endDate: string, location: string
 ): Promise<{ events: GigmateEvent[]; diagnostics: Record<string, unknown>[] }> {
-  const commusic: Record<string, unknown> = {};
   const ticketFairy: Record<string, unknown> = {};
   const ticketSea: Record<string, unknown> = {};
   const lml: Record<string, unknown> = {};
@@ -2286,35 +2866,40 @@ async function searchDurableGigSources(
   const brisbane: Record<string, unknown> = {};
   const helsinki: Record<string, unknown> = {};
   const hongkong: Record<string, unknown> = {};
+  const headliner: Record<string, unknown> = {};
+  const openagenda: Record<string, unknown> = {};
+  const goabase: Record<string, unknown> = {};
   const results = await Promise.allSettled([
-    searchCommusicEvents(query, genre, startDate, endDate, location, commusic),
     searchTicketFairy(query, genre, startDate, endDate, location, 1, ticketFairy),
     searchTicketSea(query, genre, startDate, endDate, location, 1, ticketSea),
     searchLiveMusicLocator(query, genre, startDate, endDate, location, lml),
     searchSuumer(query, genre, startDate, endDate, location, suumer),
     Promise.resolve([] as GigmateEvent[]).then(events => {
       malro.name = "MALRO";
-      malro.skipped = "Temporarily disabled: public SQL read probe returns HTTP 400.";
+      malro.skipped = "Disabled: the public database currently contains no upcoming event records.";
       return events;
     }),
     searchBrisbaneCouncilMusic(query, genre, startDate, endDate, location, 1, brisbane),
     searchHelsinkiLinkedEvents(query, genre, startDate, endDate, location, 1, helsinki),
-    searchHongKongLcsd(query, genre, startDate, endDate, location, hongkong)
+    searchHongKongLcsd(query, genre, startDate, endDate, location, hongkong),
+    searchHeadlinerEvents(query, genre, startDate, endDate, location, headliner),
+    searchOpenAgendaEvents(query, genre, startDate, endDate, location, openagenda),
+    searchGoabaseEvents(query, genre, startDate, endDate, location, goabase)
   ]);
   const names = [
-    "Commusic Center", "Ticket Fairy", "TicketSea", "Live Music Locator",
-    "Suumer", "MALRO", "Brisbane City Council", "Helsinki Linked Events", "Hong Kong LCSD"
+    "Ticket Fairy", "TicketSea", "Live Music Locator", "Suumer", "MALRO",
+    "Brisbane City Council", "Helsinki Linked Events", "Hong Kong LCSD",
+    "Headliner.guide", "OpenAgenda", "Goabase"
   ];
-  const records = [commusic, ticketFairy, ticketSea, lml, suumer, malro, brisbane, helsinki, hongkong];
+  const records = [ticketFairy, ticketSea, lml, suumer, malro, brisbane, helsinki, hongkong, headliner, openagenda, goabase];
   const events: GigmateEvent[] = [];
   const diagnostics: Record<string, unknown>[] = [];
   results.forEach((result, index) => {
-    const diagnostic = records[index];
     if (result.status === "fulfilled") {
       events.push(...result.value);
-      if (!diagnostic.name) diagnostic.name = names[index];
-      if (diagnostic.matchedCount == null) diagnostic.matchedCount = result.value.length;
-      diagnostics.push(diagnostic);
+      if (!records[index].name) records[index].name = names[index];
+      if (records[index].matchedCount == null) records[index].matchedCount = result.value.length;
+      diagnostics.push(records[index]);
     } else {
       diagnostics.push({ name: names[index], error: String(result.reason || "Source unavailable") });
     }
@@ -2350,7 +2935,7 @@ Deno.serve(async (request: Request) => {
     if (ingestMode) {
       const durable = await searchDurableGigSources(userQuery, genre, startDate, endDate, location);
       const persistable = durable.events.filter(event =>
-        ["commusicenter", "ticketfairy", "ticketsea", "livemusiclocator", "suumer", "brisbanemusic", "helsinkievents", "hongkonglcsd"].includes(event.source)
+        ["ticketfairy", "ticketsea", "livemusiclocator", "suumer", "brisbanemusic", "helsinkievents", "hongkonglcsd", "headliner", "openagenda", "goabase"].includes(event.source)
       );
       const saved = await persistGigmateCatalogueEvents(persistable);
       const sourceErrors = durable.diagnostics
@@ -2553,7 +3138,7 @@ Deno.serve(async (request: Request) => {
           supplemental.diagnostics.some((diagnostic: any) => Boolean(diagnostic.hasMore))
       };
 
-      const catalogueSaved = await persistGigmateCatalogueEvents([...ticketsEventsToPersist, ...supplemental.events.filter((event: GigmateEvent) => ["commusicenter", "ticketfairy", "ticketsea", "livemusiclocator", "suumer", "brisbanemusic", "helsinkievents", "hongkonglcsd"].includes(event.source))]);
+      const catalogueSaved = await persistGigmateCatalogueEvents([...ticketsEventsToPersist, ...supplemental.events.filter((event: GigmateEvent) => ["ticketfairy", "ticketsea", "livemusiclocator", "suumer", "brisbanemusic", "helsinkievents", "hongkonglcsd", "headliner", "openagenda", "goabase"].includes(event.source))]);
       if (catalogueSaved) {
         diagnostics.push({
           name: "Gigmate central event catalogue",
@@ -2570,7 +3155,7 @@ Deno.serve(async (request: Request) => {
         rateLimited: Boolean(pagination?.quotaLimited),
         allEventsSetupRequired: false,
         setupRequired: [],
-        coverageNote: "Gigmate searches its saved catalogue plus Tickets.dev, TicketSea worldwide music snapshots, Ticket Fairy, Live Music Locator, Suumer, Brisbane City Council and Helsinki Linked Events. Coverage varies by source and location; independent gigs may still be missing.",
+        coverageNote: "Gigmate searches its shared worldwide catalogue plus Tickets.dev, TicketSea, Ticket Fairy, Headliner.guide city venue feeds, OpenAgenda public cultural agendas (when configured) and Goabase psytrance/Goa parties. Regional public feeds add Suumer (US), Live Music Locator (Australia), Brisbane City Council, Helsinki Linked Events and Hong Kong LCSD. Coverage varies by source and location; independent gigs may still be missing.",
         source: { id: "gigmate-multi-source", name: "Gigmate event sources" }
       };
       await writeSearchResultCache(searchCacheKey, userQuery, location, genre, startDate, endDate, searchPayload);

@@ -10,7 +10,7 @@ This architecture reduces duplicate upstream API calls, but it does not create a
 
 ## Scheduled catalogue ingestion
 
-Supabase Cron runs `public.gigmate_dispatch_catalogue_ingest()` every five minutes. Each run handles one location from `public.gigmate_catalogue_ingest_locations`. There are currently 118 active targets, including 102 US towns and 14 Australian locations/regions, as well as the Helsinki and Hong Kong targets. The rotation uses free/public or licensed regional feeds; it does not call Tickets.dev or paid ticket-capture endpoints. At one target every five minutes, a complete 118-target rotation takes about 9 hours 50 minutes.
+Supabase Cron runs `public.gigmate_dispatch_catalogue_ingest()` every minute. Each run handles one location from `public.gigmate_catalogue_ingest_locations`. The current worldwide queue contains 237 city/metro targets; the latest check showed 50 attempted and 48 successful. At one target per minute, a complete 237-target pass takes about 3 hours 57 minutes, although failed targets can be retried. The rotation uses free/public or licensed feeds; it does not call paid ticket-capture endpoints.
 
 Eligible records are saved in `public.gigmate_event_catalogue`. The location table records each target's last attempt, last success, saved row count and source errors.
 
@@ -83,7 +83,7 @@ This architecture is designed to avoid one upstream API call per visitor. It is 
 - Gigmate uses a six-hour shared query cache and does not bulk-crawl the provider.
 - Gigmate links to each TicketSea event page, which carries the event's current seller handoff.
 - TicketSea records can include broader nightlife and music-related events, not only concerts by touring bands; Gigmate applies the selected filters and keeps the TicketSea event link.
-- Gigmate does not permanently copy TicketSea data into its central event catalogue. Its public guidance recommends brief reuse of recent snapshots, and the underlying listing/artist/venue material remains subject to original provider rights.
+- Gigmate uses TicketSea's shared short-lived query cache for repeat searches. Any catalogue persistence is subject to TicketSea's current reuse terms; Gigmate retains the TicketSea event page link and does not use TicketSea as a sole source of truth.
 - TicketSea does not guarantee complete worldwide coverage or live ticket inventory. Country coverage and listing freshness vary.
 
 ### 5. Suumer — licensed US local-music and live-event feed
@@ -155,15 +155,10 @@ Gigmate does not use JamBase, a paid AllEvents enterprise feed, Ticketmaster, or
 - Feed cache: 12 hours; public catalogue records are persisted for search.
 
 
-### 9. Commusic Center — global live music events
+### 9. Commusic Center — disabled after live API access was blocked
 - Public API documentation: https://commusicenter.com/developers
-- Endpoint: `GET https://commusicenter.com/api/v1/events`
-- No API key or account required. The API returns upcoming live-music events with venue, city and lineup.
-- Pagination: `limit` up to 50 and `offset`; Gigmate scans up to 20 pages (1,000 source records) per refresh.
-- Gigmate caches each global offset page in `gigmate_public_feed_cache` for 24 hours, independent of the user's artist or city query. The same global pages are reused across all users.
-- Matching event records are saved to `gigmate_event_catalogue` with Commusic provider IDs for deduplication and repeat database search.
-- Commusic's terms permit free use with a **visible link to https://commusicenter.com/data**. Gigmate now shows that attribution in Discover. The API is the permitted automated access route; Gigmate does not scrape the website.
-- The source refreshes nightly and does not contain every independent event worldwide.
+- The previous public endpoint returned HTTP 429 security blocks during live tests. It has been removed from interactive search and scheduled ingestion.
+- It is not counted as an active Gigmate inventory source. Re-enable only after the provider restores an accessible documented endpoint and confirms reuse terms.
 
 ### 10. Nextkt — public concert marketplace and artist directory
 - Developer documentation: https://developers.nextkt.com/reference/storefront/browse/
@@ -178,3 +173,22 @@ Gigmate does not use JamBase, a paid AllEvents enterprise feed, Ticketmaster, or
 - Named-artist searches now scan up to 20 Tickets.dev pages (up to 2,000 results when the provider reports that many), including Anywhere searches. Daily provider quota can still stop a scan early.
 - TicketSea and Ticket Fairy artist-query cache keys no longer vary by city/country when Gigmate can filter those dimensions locally.
 - Exact Gigmate search responses are saved in `gigmate_search_result_cache` for six hours. The provider result pages are saved in `gigmate_public_feed_cache` with source-specific TTLs. This means repeat visitors reuse the saved search response, and searches for the same band in other cities reuse global artist pages where supported.
+
+
+### OpenAgenda — worldwide public cultural agendas (new, key required)
+- Documentation: https://developers.openagenda.com/en/
+- API v2: `GET https://api.openagenda.com/v2/agendas` and `GET /v2/agendas/{uid}/events`.
+- A free public read-only API key is required. Store it only in Supabase as `OPENAGENDA_PUBLIC_API_KEY`, using the public `oa_pk_` key. Gigmate rejects secret `oa_sk_` keys.
+- Agenda discovery pages are shared-cached for 24 hours; event feeds are shared-cached for 12 hours.
+- Gigmate accepts only event records with a recognised reusable open licence (for example Etalab/Open Licence, CC BY, CC BY-SA, CC0 or ODC-BY). Unknown or more restrictive event licences are excluded.
+- Each accepted event stores the licensor name and URL, licence name and URL, and the provider update timestamp. The result card displays this attribution/licence information.
+- The API documents public reads and published-event visibility, with up to 1,000 read requests per minute and 500 MB/day. Gigmate uses shared cache keys so visitors do not each call the upstream API.
+- Source coverage varies by agenda and country; it is not assumed to include every venue or independent gig.
+
+### Goabase — worldwide psytrance and Goa parties (new, no key)
+- API docs: https://www.goabase.net/en/api/party/
+- Endpoint: `GET https://www.goabase.net/api/party/json/?limit=500`.
+- Public read requires no account or API key. Goabase allows use and publishing of its event data provided the backlink to Goabase is retained.
+- Gigmate keeps each event's original Goabase event page link and displays Goabase attribution.
+- Global feed plus optional city-radius and artist/text searches are cached for 12 hours and shared across all visitors.
+- This is a specialist psytrance/Goa/psychedelic electronic-party source. It contributes to electronic/dance and Psytrance searches, not rock or metal results.

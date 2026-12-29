@@ -854,6 +854,68 @@
     return error?.message || String(error || "Unknown search error.");
   }
 
+  function renderSearchEmptyState({ query, location, genre, start, end, partial, searchError, providerErrors, communityError, setupRequired }) {
+    const root = $("results");
+    root.innerHTML = "";
+
+    const card = document.createElement("div");
+    card.className = "empty-state";
+    const icon = document.createElement("div");
+    icon.className = "empty-icon";
+    icon.textContent = partial || searchError || communityError ? "⚠" : "🎸";
+
+    const heading = document.createElement("h3");
+    heading.textContent = searchError
+      ? "Gigmate couldn't complete this search"
+      : partial || communityError
+        ? "No gigs found — search may be incomplete"
+        : "No gigs found for these filters";
+
+    const filters = [];
+    if (query) filters.push("“" + query + "”");
+    if (genre) filters.push(genre);
+    if (location && location.toLowerCase() !== "anywhere") filters.push("in " + location);
+    if (start && end) filters.push(start + " to " + end);
+    const detail = document.createElement("p");
+    detail.textContent = searchError
+      ? "The event search service did not respond. Please try again. " + searchError
+      : "We searched " + (filters.join(" · ") || "the selected date range") +
+        ", but no matching gigs were returned. " +
+        (partial || communityError
+          ? "Some event sources could not be checked, so this result may be incomplete. Try again or broaden your search."
+          : "Try widening the dates or removing the genre or artist filter.");
+    card.append(icon, heading, detail);
+
+    if (genre) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "button button-quiet";
+      button.textContent = "Search without the genre filter";
+      button.addEventListener("click", () => {
+        $("search-genre").value = "";
+        runSearch(1, false).catch(error => notify(error?.message || "Could not retry the search."));
+      });
+      card.append(button);
+    }
+
+    if (Array.isArray(providerErrors) && providerErrors.length) {
+      const note = document.createElement("p");
+      note.className = "event-detail";
+      note.textContent = "Unavailable sources: " + providerErrors.slice(0, 3).join(", ") +
+        (providerErrors.length > 3 ? " and others" : "") + ".";
+      card.append(note);
+    }
+    if (Array.isArray(setupRequired) && setupRequired.includes("OPENAGENDA_PUBLIC_API_KEY")) {
+      const setupNote = document.createElement("p");
+      setupNote.className = "event-detail";
+      setupNote.textContent = "OpenAgenda is not activated yet. Add a free public read-only key (oa_pk_) as the Supabase Edge Function secret OPENAGENDA_PUBLIC_API_KEY to expand international listings.";
+      card.append(setupNote);
+    }
+
+    root.append(card);
+    root.hidden = false;
+  }
+
   async function runSearch(page = 1, append = false) {
     if (!supabase) return;
     const { start, end } = currentSearchDates();
@@ -881,19 +943,20 @@
 
     const openPromise = supabase.functions.invoke("search-open-events", {
       body: { query, location: locationName, genre: genreName, startDate: start, endDate: end, page }
-    });
+    }).catch(error => ({ data: null, error }));
     const dbPromise = append
       ? Promise.resolve({ data: [], error: null })
       : supabase.from("gigmate_events")
         .select("id,title,artist,genre,event_type,venue,city,region,country,event_date,start_time,price_text,ticket_url,description,visibility")
         .eq("status", "published").eq("visibility", "public")
         .gte("event_date", start).lte("event_date", end)
-        .order("event_date", { ascending: true }).limit(200);
+        .order("event_date", { ascending: true }).limit(200)
+        .catch(error => ({ data: [], error }));
     const [openResult, dbResult] = await Promise.all([openPromise, dbPromise]);
 
     let community = [];
     let communityError = null;
-    if (dbResult.error) communityError = dbResult.error.message;
+    if (dbResult.error) communityError = dbResult.error.message || String(dbResult.error);
     else community = dbResult.data || [];
     const q = query.toLowerCase();
     community = community.filter(ev =>
@@ -921,8 +984,23 @@
     activeSearchEvents = all;
 
     const pagination = openResult.data?.pagination || {};
+    const diagnostics = Array.isArray(openResult.data?.providerDiagnostics)
+      ? openResult.data.providerDiagnostics : [];
+    const providerErrors = diagnostics
+      .filter(item => item && item.error)
+      .map(item => item.name || "Event provider");
+    const scanIncomplete = Boolean(
+      openResult.data?.rateLimited ||
+      openResult.data?.partial ||
+      pagination.quotaLimited ||
+      pagination.scanTruncated
+    );
+    const sourceSetupRequired = diagnostics.filter(item => item && item.setupRequired).map(item => item.setupRequired);
+    const hasPartialFailures = scanIncomplete || providerErrors.length > 0 || Boolean(communityError) || sourceSetupRequired.length > 0;
+    const searchError = openResult.error ? await invokeErrorMessage(openResult.error) : "";
     activeSearchPage = Number(pagination.page || page);
     activeSearchHasMore = Boolean(pagination.hasMore);
+
     if (all.length) {
       $("results").hidden = false;
       $("results-toolbar").hidden = false;
@@ -931,33 +1009,42 @@
         page: activeSearchPage,
         hasMore: activeSearchHasMore,
         pagination,
-        partialScan: Boolean(pagination.quotaLimited || pagination.scanTruncated),
+        partialScan: scanIncomplete,
         rateLimited: Boolean(openResult.data?.rateLimited),
         allEventsSetupRequired: Boolean(openResult.data?.allEventsSetupRequired),
         needsKey: (openResult.data?.setupRequired || []).includes("TICKETS_DEV_API_KEY")
       });
-    } else {
-      $("results").innerHTML = "";
-      $("results").hidden = true;
-      $("results-toolbar").hidden = true;
-    }
-
-    if (all.length) {
       $("source-note").hidden = false;
-      const diagnostics = openResult.data?.providerDiagnostics || [];
       let msg = all.length + " results shown";
       if (pagination.total != null) msg += " · " + String(pagination.total) + " matching gigs";
       if (activeSearchHasMore) msg += " · Load more for additional listings";
+      if (hasPartialFailures) msg += sourceSetupRequired.length
+        ? " · Some sources are not configured; results may be incomplete"
+        : " · Some sources were unavailable; results may be incomplete";
       const summary = $("result-summary");
       summary.textContent = msg;
       summary.hidden = false;
     } else {
-      $("result-summary").textContent = "";
-      $("result-summary").hidden = true;
+      $("results-toolbar").hidden = false;
+      $("result-summary").textContent = searchError
+        ? "Search could not be completed"
+        : hasPartialFailures
+          ? "No gigs returned — search may be incomplete"
+          : "No matching gigs found";
+      $("result-summary").hidden = false;
       $("source-note").hidden = true;
-      $("results").innerHTML = "";
-      $("results").hidden = true;
-      $("results-toolbar").hidden = true;
+      renderSearchEmptyState({
+        query,
+        location: locationName,
+        genre: genreName,
+        start,
+        end,
+        partial: hasPartialFailures,
+        searchError,
+        providerErrors,
+        communityError,
+        setupRequired: sourceSetupRequired
+      });
     }
   }
   function renderResults(events, context = {}) {
@@ -971,10 +1058,17 @@
         const link = safeUrl(ev.url);
         const image = safeUrl(ev.image);
         const originalSourceLink = safeUrl(ev.sourceUrl);
+        const attributionName = String(ev.attributionName || ev.sourceName || "").trim();
+        const attributionLink = safeUrl(ev.attributionUrl);
+        const licenceName = String(ev.licenceName || ev.licenseName || "").trim();
+        const licenceLink = safeUrl(ev.licenceUrl || ev.sourceInfoUrl);
+        const updatedDate = ev.updatedAt && !Number.isNaN(Date.parse(ev.updatedAt))
+          ? new Date(ev.updatedAt).toLocaleDateString(undefined, { day:"numeric", month:"short", year:"numeric" })
+          : "";
         card.innerHTML = (image
           ? '<div class="event-cover"><img src="' + escapeHtml(image) + '" alt="" loading="lazy" referrerpolicy="no-referrer"><span class="event-cover-date">' + escapeHtml(dateText) + '</span></div>'
           : '<div class="event-card-top"></div>') +
-          '<div class="event-card-body"><div class="event-meta">' + (image ? '' : '<span>' + escapeHtml(dateText + (ev.time ? " · " + ev.time : "")) + '</span>') + '</div><h3>' + escapeHtml(ev.title || "Untitled event") + '</h3>' + (ev.artist ? '<p class="event-artist">' + escapeHtml(ev.artist) + '</p>' : '') + (ev.organizer ? '<p class="event-detail">ORGANISER · ' + escapeHtml(ev.organizer) + '</p>' : '') + (ev.genre ? '<p class="event-detail event-genre">GENRE · ' + escapeHtml(ev.genre) + '</p>' : '') + '<p class="event-detail event-location">' + escapeHtml(location || "Location not supplied") + (ev.time ? ' · ' + escapeHtml(ev.time) : '') + '</p>' + (ev.price ? '<p class="event-price">' + escapeHtml(ev.price) + '</p>' : '') + (ev.description ? '<p class="event-detail event-description">' + escapeHtml(String(ev.description).slice(0, 150)) + '</p>' : '') + '<div class="event-card-bottom">' + (link ? '<a href="' + escapeHtml(link) + '" target="_blank" rel="noopener noreferrer">EVENT INFO ↗</a>' : '<span class="event-detail">No external link</span>') + (originalSourceLink && originalSourceLink !== link ? '<a class="event-source-link" href="' + escapeHtml(originalSourceLink) + '" target="_blank" rel="noopener noreferrer">ORIGINAL SOURCE ↗</a>' : '') + '</div></div>';
+          '<div class="event-card-body"><div class="event-meta">' + (image ? '' : '<span>' + escapeHtml(dateText + (ev.time ? " · " + ev.time : "")) + '</span>') + '</div><h3>' + escapeHtml(ev.title || "Untitled event") + '</h3>' + (ev.artist ? '<p class="event-artist">' + escapeHtml(ev.artist) + '</p>' : '') + (ev.organizer ? '<p class="event-detail">ORGANISER · ' + escapeHtml(ev.organizer) + '</p>' : '') + (attributionName ? '<p class="event-detail event-attribution">SOURCE · ' + (attributionLink ? '<a href="' + escapeHtml(attributionLink) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(attributionName) + ' ↗</a>' : escapeHtml(attributionName)) + '</p>' : '') + (licenceName ? '<p class="event-detail event-licence">LICENCE · ' + (licenceLink ? '<a href="' + escapeHtml(licenceLink) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(licenceName) + ' ↗</a>' : escapeHtml(licenceName)) + '</p>' : '') + (updatedDate ? '<p class="event-detail">SOURCE UPDATED · ' + escapeHtml(updatedDate) + '</p>' : '') + (ev.genre ? '<p class="event-detail event-genre">GENRE · ' + escapeHtml(ev.genre) + '</p>' : '') + '<p class="event-detail event-location">' + escapeHtml(location || "Location not supplied") + (ev.time ? ' · ' + escapeHtml(ev.time) : '') + '</p>' + (ev.price ? '<p class="event-price">' + escapeHtml(ev.price) + '</p>' : '') + (ev.description ? '<p class="event-detail event-description">' + escapeHtml(String(ev.description).slice(0, 150)) + '</p>' : '') + '<div class="event-card-bottom">' + (link ? '<a href="' + escapeHtml(link) + '" target="_blank" rel="noopener noreferrer">EVENT INFO ↗</a>' : '<span class="event-detail">No external link</span>') + (originalSourceLink && originalSourceLink !== link ? '<a class="event-source-link" href="' + escapeHtml(originalSourceLink) + '" target="_blank" rel="noopener noreferrer">ORIGINAL SOURCE ↗</a>' : '') + '</div></div>';
         root.append(card);
     });
 
