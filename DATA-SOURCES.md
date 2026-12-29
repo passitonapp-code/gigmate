@@ -192,3 +192,15 @@ Gigmate does not use JamBase, a paid AllEvents enterprise feed, Ticketmaster, or
 - Gigmate keeps each event's original Goabase event page link and displays Goabase attribution.
 - Global feed plus optional city-radius and artist/text searches are cached for 12 hours and shared across all visitors.
 - This is a specialist psytrance/Goa/psychedelic electronic-party source. It contributes to electronic/dance and Psytrance searches, not rock or metal results.
+
+
+### K-DJ.jp — worldwide live music and DJ event API (new, no key)
+- API documentation: https://k-dj.jp/API.md
+- Global event endpoint: `GET https://www.k-dj.jp/api/events.php`; DJ endpoint and directory are documented separately.
+- Public API reads are free, require no API key and are rate-limited to 60 requests per minute per IP.
+- The API documentation says public API users must credit K-DJ.jp. Gigmate shows K-DJ.jp on event cards and links to the original K-DJ event page; when the feed includes a ticket URL, the card can link directly to that ticket page.
+- The global event feed is shared-cached for 12 hours in Supabase. It is fetched once for all Gigmate visitors rather than once for every searcher.
+- The feed is converted from RSS and provides title, K-DJ event URL, description and publication/event timestamp. Gigmate parses the date/time, applies music/date/genre/location matching, and excludes obvious non-music listings.
+- Live probe on 29 December 2026: 1,919 feed records were returned; 733 passed Gigmate's music-event normalisation filter; 711 matched a 14-day global search and were saved in the shared catalogue.
+- Location metadata is incomplete in the upstream feed. At the last check, 56 of those 711 records had a parsed city, 25 had a country label, and those labels covered 27 cities across three countries. Gigmate leaves unknown locations blank rather than inventing them. The feed still contributes to global/Anywhere searches, but city-filtered coverage is lower.
+- The feed currently exposes a short upcoming window (the live probe covered 29 December 2026 to 12 January 2027). Gigmate does not claim that this source provides a complete long-range tour calendar.
