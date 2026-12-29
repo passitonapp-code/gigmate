@@ -341,7 +341,7 @@ assert(ticketFairyDiag, "Gigmate did not check Ticket Fairy on a Melbourne Rock 
 assert(lmlDiag, "Gigmate did not check Live Music Locator on a one-year search");
 console.log("Gigmate Melbourne Rock: events=" + searchPayload.events.length +
   " · pagination=" + JSON.stringify(searchPayload.pagination || {}));
-async function searchGigmateLive(query: string, location: string, genre: string): Promise<any> {
+async function searchGigmateLive(query: string, location: string, genre: string, days = 365): Promise<any> {
   const response = await fetch(supabaseUrl + "/functions/v1/search-open-events", {
     method: "POST",
     headers: {
@@ -349,7 +349,7 @@ async function searchGigmateLive(query: string, location: string, genre: string)
       "apikey": publishableKey,
       "Authorization": "Bearer " + publishableKey
     },
-    body: JSON.stringify({ query, location, genre, startDate: today, endDate: oneYear, page: 1 }),
+    body: JSON.stringify({ query, location, genre, startDate: today, endDate: addDays(today, days), page: 1 }),
     signal: AbortSignal.timeout(60000)
   });
   const payload = await readJson(response, "Gigmate " + (query || genre || "all gigs") + " in " + location);
@@ -363,7 +363,7 @@ async function searchGigmateLive(query: string, location: string, genre: string)
 }
 const gigmateDarwin = await searchGigmateLive("", "Darwin", "");
 const gigmateLondon = await searchGigmateLive("", "London", "");
-const gigmateNashville = await searchGigmateLive("", "Nashville, TN", "");
+const gigmateNashville = await searchGigmateLive("", "Nashville, TN", "", 61);
 assert(gigmateNashville.events.some((event: any) => event.source === "suumer"),
   "Suumer did not add US live-music events to Gigmate's Nashville search");
 const gigmateAnywhere = await searchGigmateLive("Metallica", "Anywhere", "");
@@ -465,18 +465,22 @@ assert(edgeCode.includes("api.tickets.dev/v1/events") && edgeCode.includes("TICK
   "Primary Tickets.dev catalogue integration is missing");
 assert(!app.includes("Tickets.dev event catalogue") && !app.includes("escapeHtml(sourceName)") && !app.includes("sourceTag"),
   "A provider catalogue label is still rendered in the public gig UI");
-assert(app.includes('$("result-summary").hidden = true') &&
+assert(app.includes('$("results-toolbar").hidden = true') &&
+  app.includes('$("results-toolbar").hidden = false') &&
+  app.includes('$("result-summary").hidden = true') &&
   app.includes('$("source-note").hidden = true') &&
   app.includes('$("source-note").hidden = false') &&
   app.includes('$("results").hidden = true') &&
   app.includes('$("results").hidden = false') &&
-  app.includes('if (!events.length) {') && app.includes('return;') &&
-  app.includes('if (all.length)') &&
+  app.includes('if (!events.length) return;') &&
+  !app.includes("Daily event-search allowance reached.") &&
+  html.includes('id="results-toolbar" class="results-toolbar" hidden') &&
   html.includes('id="result-summary" class="result-summary" hidden') &&
   html.includes('id="source-note" class="source-note" hidden') &&
   html.includes('id="results" class="results-grid" hidden') &&
-  css.includes("[hidden]{display:none!important}"),
-  "Zero-results UI must show absolutely no text, placeholder or result panel beneath the search bar");
+  css.includes('#results-toolbar[hidden]') &&
+  css.includes('#results[hidden]'),
+  "Zero-results UI must keep the entire results area, toolbar, summary and source note hidden with no empty-state or quota text");
 const communityStart = html.indexOf('<section id="community"');
 const specialsStart = html.indexOf('<section id="specials"');
 const messagesStart = html.indexOf('<section id="messages"');
@@ -489,7 +493,7 @@ assert(html.slice(specialsStart, messagesStart).includes("Food & drink specials"
 assert(html.includes('href="#specials"'), "Specials navigation links are missing");
 assert(html.includes("lml.live"), "Required Live Music Locator credit is missing from Discover");
 assert(css.includes("grid-template-columns:repeat(6,minmax(0,1fr))"), "Mobile navigation is not sized for six tabs");
-assert(worker.includes("gigmate-shell-v19"), "Service worker cache was not bumped for this release");
+assert(worker.includes("gigmate-shell-v20"), "Service worker cache was not bumped for this release");
 assert(app.includes('functions.invoke("search-nearby-specials"'), "Food and drink specials search is not wired");
 assert(specialsCode.includes("https://happyhouralmanac.com/api"), "Specials data source integration is missing");
 assert(!specialsCode.includes("google.com/search?q="), "Specials still generate non-source search links");
