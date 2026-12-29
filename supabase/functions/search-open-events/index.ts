@@ -3763,6 +3763,7 @@ async function syncMusickAustraliaCatalogue(startDate: string, endDate: string, 
     totalAvailable,
     requestedLimit,
     effectiveLimit: returnedLimit,
+    rateLimitHeaders: Object.fromEntries([...response.headers.entries()].filter(([name]) => /rate|quota/i.test(name))),
     snapshotComplete,
     staleRecordsDeactivated,
     nextRefresh: "Daily; one provider request per refresh"
