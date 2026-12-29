@@ -2,20 +2,21 @@
 
 ## Current status
 
-Gigmate's live event search uses the free Tickets.dev event catalogue and the Supabase database.
+Gigmate uses a shared Supabase event catalogue plus cached pages from multiple free/public event sources. The search function is deployed as Edge Function v88.
 
-There is no JamBase dependency, no JamBase approval requirement, no paid AllEvents search feed and no Tickets.dev paid capture usage in this setup.
+There is no JamBase dependency, no JamBase approval requirement, no paid AllEvents search feed, no Ticketmaster developer-key dependency and no Tickets.dev paid capture usage.
 
-The live flow is:
+The live search flow is:
 
 - Search `public.gigmate_event_catalogue` first.
-- When a search has no matching saved events, use Tickets.dev's free `GET /v1/events` event catalogue.
-- Filter the results in the Edge Function by artist/event, location, genre and date.
-- Store matching music events in `gigmate_event_catalogue`.
-- Serve matching searches from Gigmate's database for 12 hours; refresh them from the free catalogue after that window.
-- Keep provider query pages in the shared cache for 12 hours.
+- A partial catalogue match does not suppress an exact artist search. The primary provider can be skipped only when the exact query page is already fresh in the shared database cache.
+- Provider query pages are saved in `public.gigmate_public_feed_cache`, shared across all visitors. Repeated searches reuse those saved pages until their source-specific freshness window expires.
+- Eligible licensed event records are upserted into `public.gigmate_event_catalogue` and become searchable for later visitors.
+- TicketSea and Ticket Fairy are kept in short-lived shared cache only; they are not copied permanently into the event catalogue.
 
-This means a first search for a previously unseen band can call the external free catalogue. Once the event results are stored, matching searches use Gigmate's own database for 12 hours; the next search after that freshness window refreshes the results from the free catalogue.
+Current cache windows: Tickets.dev 12 hours; TicketSea and Ticket Fairy six hours; Live Music Locator six hours; Suumer six hours; MALRO 30 minutes (currently failing the live SQL probe and not counted as usable coverage); Brisbane City Council 12 hours; Helsinki Linked Events six hours; Hong Kong LCSD/URBTIX 12 hours.
+
+The first search for a previously unseen artist or query may need an upstream provider read. Once the exact provider page is cached, repeat searches read the saved database cache rather than calling that provider again, until the cache expires.
 
 ## No new provider signup or provider email is required
 
@@ -86,8 +87,14 @@ Tickets.dev describes its event catalogue as a free index of upcoming ticket eve
 
 Gigmate Host submissions remain the route for local/independent events that the upstream catalogue does not contain. A future open-data source can be added only where its licence clearly permits commercial reuse and source attribution.
 
+## Scheduled catalogue ingestion
+
+Supabase Cron runs `public.gigmate_dispatch_catalogue_ingest()` every five minutes. Each run dispatches one location from `public.gigmate_catalogue_ingest_locations` to the authenticated `search-open-events` ingest branch. There are currently 118 active targets: 102 US towns and 14 Australian locations/regions, including Melbourne, Brisbane and the supported Live Music Locator Victorian areas, plus Helsinki and Hong Kong.
+
+The rotation uses free/public or licensed local feeds. It does not call Tickets.dev or paid ticket-capture endpoints. At one location per five-minute run, a full 118-location pass takes about 9 hours 50 minutes. The worker records last attempt, last success, saved row count and source errors in the location table.
+
 ## One million users
 
-Known, saved events are searched in Gigmate's database, not by making a provider request for every visitor. New or unseen searches can still trigger a provider read, with a shared 12-hour query cache to prevent duplicate lookups.
+Known, saved events are searched in Gigmate's database, not by making a provider request for every visitor. Exact provider pages are shared in the database cache, and permanent catalogue records are served to all visitors. This lowers duplicate upstream API usage.
 
-This architecture lowers upstream API use, but one million registered users is not a guaranteed capacity level. Supabase compute, database connections, Edge Function concurrency, read throughput and cache performance still need load testing as the app grows.
+One million registered users is not a guaranteed capacity level. There has not yet been a one-million-user concurrent load test. Supabase compute, database connections, Edge Function concurrency, read throughput, cache hit rate and provider limits still need staged load testing and capacity planning as the app grows.
