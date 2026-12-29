@@ -119,6 +119,13 @@ await probeNextkt("London GB concerts", "London", "GB", "");
 await probeNextkt("New York US concerts", "New York", "US", "");
 await probeNextkt("Global concerts", "", "", "");
 await probeNextkt("Metallica global", "", "", "Metallica");
+try {
+  await probeSuumer("Nashville, TN / music umbrella", "Nashville, TN", "music");
+  await probeSuumer("Nashville, TN / DJ sets", "Nashville, TN", "dj_set");
+} catch (error) {
+  console.log("Suumer music-category checks unavailable: " + String(error).slice(0, 500));
+}
+
 
 console.log("\nSuumer public licensed US local-music feed probes");
 async function probeSuumer(label: string, town: string, category: string): Promise<any> {
