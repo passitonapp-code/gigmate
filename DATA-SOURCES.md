@@ -60,6 +60,21 @@ Coverage is limited to public events published through Ticket Fairy. It is a sup
 
 Coverage is strongest in the listed Victorian areas. It is not a nationwide Australian feed.
 
+
+### Australia-wide independent-gig supplement — Musick.com.au (new; RapidAPI key required)
+
+- Developer API: https://musick.com.au/developers/
+- API listing and interactive docs: https://rapidapi.com/brendan.r.faulds/api/tsn
+- Documented endpoint: `GET /v1/gigs`; filters include city, date range, artist and venue. Gigmate uses one national request without a city filter, so events from regional towns are not restricted to the six Australian capital-city ingestion targets.
+- Musick advertises 11,000+ upcoming Australian gigs and more than 4,600 venues, including regional place pages. Coverage is best-effort and the feed refreshes nightly.
+- The published Basic plan is free for 100 requests per month. Gigmate's new background job is capped at one request per day (about 31 calls in a 31-day month); visitors never trigger this API.
+- The initial snapshot requests today through 365 days ahead and asks for up to 20,000 records in that one call. Gigmate records the provider's reported total and the number actually returned. If the provider caps the response below the reported total, the snapshot is marked partial and older Musick records are not deactivated.
+- Normalised fields include act names, event title/date/time, venue, city/state, price range, ticket link and provider attribution. Listings are stored under the `musick` provider in the shared catalogue and can then be found by all Gigmate users.
+- Required Supabase Edge Function secrets: `MUSICK_RAPIDAPI_KEY` and `MUSICK_RAPIDAPI_HOST`. Copy both values from the RapidAPI request snippet; never put them in GitHub or browser code. The daily job safely skips Musick until both are configured.
+- Musick's website says its API is for integration and explicitly warns against automated scraping without permission. Gigmate calls only the documented RapidAPI endpoint; it does not scrape Musick's website.
+
+A second strong candidate is Happy Gigs: https://happymag.tv/gigs/for-radio/. It describes a national feed covering 3,200+ Australian venues and offers it free to community radio and independent music media. Feed access is a partner arrangement, not a documented public API, so Gigmate does not scrape it or pretend it is already connected. It should be pursued as an additional free feed once access is granted.
+
 ## Caching and storage
 
 - Tickets.dev query pages: shared 12-hour cache (legacy cached pages remain available; user searches do not trigger new provider reads).
