@@ -105,6 +105,32 @@ console.log("Ticket Fairy sample fields: " + JSON.stringify({
     url: ticketFairySample.url
   } : null
 }));
+const ticketFairyRockUrl = new URL("https://www.ticketfairy.com/api/v1/events/listing");
+ticketFairyRockUrl.searchParams.set("search", "rock");
+ticketFairyRockUrl.searchParams.set("country", "AU");
+ticketFairyRockUrl.searchParams.set("state", "Victoria");
+ticketFairyRockUrl.searchParams.set("section_type", "upcoming");
+ticketFairyRockUrl.searchParams.set("sort", "start_date");
+ticketFairyRockUrl.searchParams.set("order", "asc");
+ticketFairyRockUrl.searchParams.set("from", today);
+ticketFairyRockUrl.searchParams.set("to", oneYear);
+ticketFairyRockUrl.searchParams.set("timezone", "Australia/Melbourne");
+ticketFairyRockUrl.searchParams.set("size", "100");
+const ticketFairyRockResponse = await fetch(ticketFairyRockUrl, {
+  headers: { "Accept": "application/json" },
+  signal: AbortSignal.timeout(30000)
+});
+const ticketFairyRockPayload = await readJson(ticketFairyRockResponse, "Ticket Fairy Australian rock listing");
+const ticketFairyRockEvents = Array.isArray(ticketFairyRockPayload?.data?.events)
+  ? ticketFairyRockPayload.data.events : [];
+const ticketFairyRockCurrent = ticketFairyRockEvents.filter((event: any) =>
+  String(event?.startDate || "") >= today && String(event?.startDate || "") < addDays(oneYear, 1)
+);
+console.log("Ticket Fairy AU/Victoria rock: HTTP " + ticketFairyRockResponse.status +
+  " · raw=" + ticketFairyRockEvents.length + " · within selected year=" + ticketFairyRockCurrent.length +
+  " · sample=" + JSON.stringify(ticketFairyRockCurrent.slice(0, 5)).slice(0, 2500));
+assert(ticketFairyRockResponse.ok, "Ticket Fairy AU/Victoria rock query returned HTTP " + ticketFairyRockResponse.status);
+
 
 console.log("\nTicket Fairy NLWeb natural-language event search");
 for (const city of ["Melbourne", "London"]) {
