@@ -22,7 +22,12 @@ assert.match(source, /"metal" \+ locationSuffix/, "OpenAgenda must discover meta
 assert.match(source, /const agendaLimit = ingestMode \? 2/, "OpenAgenda ingestion must stay bounded per location.");
 assert.match(source, /url\.searchParams\.append\("if\[\]", field\)/, "OpenAgenda must request a reduced event-field set.");
 assert.match(source, /openAgendaReusableRights\(item\)/, "OpenAgenda events must pass the reusable-licence gate.");
-assert.match(source, /gigmate-search-v10:/, "The updated source integration must invalidate old full-search cache entries.");
+assert.match(source, /gigmate-search-v11:/, "The updated source integration must invalidate old full-search cache entries.");
+assert.match(source, /Deno\.env\.get\("AE_API_KEY"\)/, "AllEvents must use a server-side Supabase Edge Function secret.");
+assert.match(source, /const pageWindowSize = 2;/, "AllEvents free-trial searches must be capped to two 10-event pages.");
+assert.match(source, /AllEvents 200M\+ event discovery catalogue/, "AllEvents must be visible in provider diagnostics.");
+assert.match(source, /searchAllEventsCity\(/, "AllEvents city search must be invoked when configured.");
+assert.doesNotMatch(durable, /searchAllEventsCity\(/, "AllEvents free-trial city results must not be bulk-imported into the permanent catalogue.");
 
 const persistAllowLists = source.match(/\[[^\]]+\]\.includes\(event\.source\)/g) || [];
 assert.ok(persistAllowLists.length >= 3, "Expected explicit permanent catalogue source allowlists.");
@@ -30,4 +35,4 @@ for (const allowList of persistAllowLists) {
   assert.doesNotMatch(allowList, /"ticketsea"|"ticketfairy"/, "TicketSea and Ticket Fairy must remain query-cache only.");
 }
 
-console.log("PASS: open-licensed music expansion, MALRO, cache invalidation and permanent-source reuse gates.");
+console.log("PASS: open-licensed music expansion, MALRO, AllEvents request cap, cache invalidation and permanent-source reuse gates.");
