@@ -377,6 +377,19 @@ const gigmateHongKong = await searchGigmateLive("", "Hong Kong", "", 365);
 assert(gigmateHongKong.events.some((event: any) => event.source === "hongkonglcsd"),
   "Hong Kong LCSD music/pop concert feed did not return any upcoming performances");
 const gigmateAnywhere = await searchGigmateLive("Metallica", "Anywhere", "");
+const metallicaTicketsDiagnostic = (gigmateAnywhere.providerDiagnostics || [])
+  .find((item: any) => String(item.name || "").includes("Tickets.dev global event catalogue"));
+assert(metallicaTicketsDiagnostic,
+  "A partial saved Metallica tribute match must not prevent a fresh/cached Tickets.dev artist search.");
+const metallicaListings = gigmateAnywhere.events.filter((event: any) =>
+  /metallica/i.test([event.title, event.artist, event.description].join(" ")) &&
+  !/tribute|masters of metallica/i.test(String(event.title || "")));
+console.log("Metallica live-search verification: " +
+  JSON.stringify({ ticketsDev: metallicaTicketsDiagnostic, likelyOfficialMatches: metallicaListings.length,
+    examples: metallicaListings.slice(0, 8).map((event: any) => ({
+      title: event.title, artist: event.artist, date: event.date, city: event.city, country: event.country, source: event.source
+    })) }));
+
 
 console.log("Provider diagnostics: " + diagnostics.map((item: any) =>
   item.name + "=" + (item.matchedCount ?? "n/a") + (item.error ? " [error: " + item.error + "]" : "")
