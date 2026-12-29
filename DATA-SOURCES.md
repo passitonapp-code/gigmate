@@ -2,9 +2,21 @@
 
 ## How search works
 
-Gigmate uses a shared event catalogue in Supabase. Visitors search Gigmate's database first; they do not each receive a separate set of paid API requests. When the database has fresh matching rows, Gigmate returns those rows and checks the supplemental public feeds through a shared six-hour cache. When the catalogue has no fresh match, it also queries the primary ticket-event provider.
+Gigmate searches the shared Supabase event catalogue first. Exact provider query pages are saved in `public.gigmate_public_feed_cache`, shared across visitors. A partial catalogue hit does not suppress a fresh exact artist search: the primary provider is skipped only when the exact query page is already fresh in the shared cache.
 
-Results from supported sources are normalised into \`public.gigmate_event_catalogue\`, deduplicated, and reused by future searches. Provider query pages are shared in \`public.gigmate_public_feed_cache\`. This reduces repeated upstream requests, but it does not create a complete worldwide inventory or guarantee one-million-user capacity.
+Eligible licensed event records are normalised, deduplicated and upserted into `public.gigmate_event_catalogue`. TicketSea and Ticket Fairy listings remain in the shared query cache only and are not permanently mirrored. Provider pages have source-specific freshness windows, so a repeated search reuses its database cache while fresh; the first search after expiry may make an upstream request to refresh changed listings.
+
+This architecture reduces duplicate upstream API calls, but it does not create a complete worldwide inventory or guarantee one-million-user capacity.
+
+## Scheduled catalogue ingestion
+
+Supabase Cron runs `public.gigmate_dispatch_catalogue_ingest()` every five minutes. Each run handles one location from `public.gigmate_catalogue_ingest_locations`. There are currently 118 active targets, including 102 US towns and 14 Australian locations/regions, as well as the Helsinki and Hong Kong targets. The rotation uses free/public or licensed regional feeds; it does not call Tickets.dev or paid ticket-capture endpoints. At one target every five minutes, a complete 118-target rotation takes about 9 hours 50 minutes.
+
+Eligible records are saved in `public.gigmate_event_catalogue`. The location table records each target's last attempt, last success, saved row count and source errors.
+
+## Capacity status
+
+The shared database/cache design avoids one upstream API call per visitor for the same fresh query. It is not yet certified for one million concurrent users; no one-million-user load test has been performed. Supabase compute, database connections, Edge Function concurrency, database throughput and cache hit rates still need staged load testing.
 
 ## Event sources currently connected
 
@@ -104,12 +116,11 @@ Members can publish public, private or invite-only events. Invite-only events re
 Gigmate does not use JamBase, a paid AllEvents enterprise feed, Ticketmaster, or paid ticket-capture APIs. No provider emails or paid data agreements are part of the current implementation.
 
 
-### MALRO (open cultural event data)
-- Public no-auth read-only SQLite API: https://malro.org/sql/query?query=...&format=json
-- Query upcoming published music-related events only; use a short shared query cache and retain organiser/booking links.
-- MALRO site content is CC BY 4.0 except where a record states otherwise. Gigmate credits MALRO and does not bulk mirror its database.
-- Source: https://malro.org and https://github.com/charnould/malro
-
+### MALRO (open cultural event data) — temporarily disabled
+- Project/source: https://malro.org and https://github.com/charnould/malro
+- MALRO's source code documents a read-only SQLite route at `/sql/:sql`, but Gigmate's live SQL probes currently return HTTP 400.
+- It is disabled in the live search and scheduled ingestion fan-out until a minimal SQL query passes. It is not counted as active event coverage.
+- MALRO content is CC BY 4.0 except where individual records state otherwise. If re-enabled, Gigmate will use a short shared query cache, provide attribution and avoid bulk mirroring.
 
 ### 6. Brisbane City Council — public music-event datasets
 
