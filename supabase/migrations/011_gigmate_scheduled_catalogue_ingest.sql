@@ -250,10 +250,5 @@ $$;
 revoke all on function public.gigmate_dispatch_catalogue_ingest() from public, anon, authenticated, service_role;
 grant execute on function public.gigmate_dispatch_catalogue_ingest() to postgres;
 
--- One regional city per ten-minute tick. With ~100 locations this completes
--- a round in about 17 hours while staying well below Suumer's published limit.
-select cron.schedule(
-  'gigmate-catalogue-ingest-10m',
-  '*/10 * * * *',
-  'select public.gigmate_dispatch_catalogue_ingest();'
-);
+-- The cron job is activated separately after the Edge Function version
+-- containing the authenticated ingestMode handler has been deployed and tested.
