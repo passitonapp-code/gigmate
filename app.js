@@ -874,7 +874,7 @@
 
     $("result-summary").textContent = append
       ? "Loading the next catalogue page…"
-      : "Searching the ticket-event catalogue and Gigmate community…";
+      : "Searching gig listings and community events…";
     if (!append) {
       $("results").innerHTML = '<div class="empty-state"><h3>Looking for good noise…</h3><p>Searching the selected dates and location.</p></div>';
     }
@@ -943,31 +943,31 @@
     let msg = all.length
       ? all.length + " results shown"
       : setupRequired.includes("TICKETS_DEV_API_KEY")
-        ? "One setup step remains: create a free Tickets.dev API key and save it in Supabase as TICKETS_DEV_API_KEY."
+        ? "The free event-search connection needs configuration."
         : openResult.data?.rateLimited
-          ? "Today's free Tickets.dev event-search allowance has been used. Cached searches can still work; new catalogue pages return after 00:00 UTC."
+          ? "Today's free event-search allowance has been reached. Cached searches remain available; new provider searches resume after the daily reset."
           : requestError
             ? "Global event search couldn't complete: " + requestError
-            : "No matching ticketed events were returned for these filters and dates.";
+            : "No matching gig listings were returned for these filters and dates.";
     if (openResult.data?.allEventsSetupRequired) {
-      msg += " City-specific search needs the AllEvents free-trial key ALL_EVENTS_API_KEY in Supabase Edge Function Secrets; Tickets.dev is still the only provider active for this city until that key is added.";
+      msg += " City-specific search needs the AllEvents free-trial key ALL_EVENTS_API_KEY in Supabase Edge Function Secrets; The other free event sources are also searched where they have coverage.";
     }
     if (pagination.mode === "genre-filtered") {
       if (pagination.quotaLimited) {
         msg += " · partial " + genreName + " scan: checked " +
           String(pagination.catalogueScanned || 0) + " of " +
           String(pagination.catalogueTotal || 0) +
-          " catalogue events before the Tickets.dev daily allowance was reached. Any matches shown are partial; other event sources may still have results.";
+          " catalogue records before the free-source daily allowance was reached. Any matches shown are partial; other sources may still have results.";
       } else {
         msg += " · " + String(pagination.total || 0) + " " + genreName +
           " matches after checking " + String(pagination.catalogueScanned || 0) +
           " of " + String(pagination.catalogueTotal || 0) + " catalogue events.";
       }
-      if (pagination.scanTruncated && !pagination.quotaLimited) msg += " The Tickets.dev scan reached its 2,000-event scan limit.";
+      if (pagination.scanTruncated && !pagination.quotaLimited) msg += " One provider scan reached its 2,000-event scan limit.";
       if (!pagination.total && !requestError && !pagination.quotaLimited) {
         msg = "No " + genreName + " matches found after checking " +
           String(pagination.catalogueScanned || 0) + " events for " + locationName +
-          ". Tickets.dev has no official genre field, so Gigmate checks event and artist text.";
+          ". Some event sources have no official genre field, so Gigmate checks event and artist text.";
       }
     } else if (pagination.mode === "artist-location-filtered" || pagination.mode === "allevents-filtered") {
       const filterName = genreName || query || "music";
@@ -1006,7 +1006,7 @@
         const providerHint = context.allEventsSetupRequired
           ? " Add ALL_EVENTS_API_KEY in Supabase Edge Function Secrets to enable the separate AllEvents city-search source; the key stays server-side."
           : "";
-        root.innerHTML = '<div class="empty-state"><span class="empty-icon">◷</span><h3>Daily event-search allowance reached.</h3><p>Gigmate has reached the free Tickets.dev catalogue read limit for today. Previously cached searches can still load; new event pages become available again after 00:00 UTC.' +
+        root.innerHTML = '<div class="empty-state"><span class="empty-icon">◷</span><h3>Daily event-search allowance reached.</h3><p>Gigmate has reached the free event-feed read limit for today. Previously cached searches can still load; new searches resume after the daily reset.' +
           escapeHtml(providerHint) + '</p></div>';
         return;
       }
@@ -1022,18 +1022,6 @@
     } else {
       events.forEach(ev => {
         const card = document.createElement("article"); card.className = "event-card"; card.dataset.source = ev.source;
-        const sourceName = ev.sourceName || (ev.source === "ticketsdev" ? "Tickets.dev event catalogue" :
-          ev.source === "allevents" ? "AllEvents event catalogue" :
-          ev.source === "jambase" ? "JamBase concert catalogue" :
-          ev.source === "community" ? "Gigmate community" : String(ev.source || "Event source"));
-        const sourceUrl = ev.sourceInfoUrl || (ev.source === "ticketsdev" ? "https://tickets.dev/events-api" :
-          ev.source === "allevents" ? "https://allevents.in" :
-          ev.source === "jambase" ? "https://www.jambase.com" :
-          ev.source === "bandsintown" ? "https://www.bandsintown.com" :
-          ev.source === "songkick" ? "https://www.songkick.com" : "");
-        const sourceLabel = ev.source === "allevents" ? "Data from AllEvents" :
-          ev.source === "jambase" ? "Data from JamBase" : sourceName;
-        const sourceTag = "";
         const location = [ev.venue, ev.city, ev.region, ev.country].filter(Boolean).join(" · ");
         const dateText = ev.date ? new Date(ev.date + "T12:00:00").toLocaleDateString(undefined, { weekday:"short", day:"numeric", month:"short", year:"numeric" }) : "Date TBA";
         const link = safeUrl(ev.url);
@@ -1041,7 +1029,7 @@
         card.innerHTML = (image
           ? '<div class="event-cover"><img src="' + escapeHtml(image) + '" alt="" loading="lazy" referrerpolicy="no-referrer"><span class="event-cover-date">' + escapeHtml(dateText) + '</span></div>'
           : '<div class="event-card-top"></div>') +
-          '<div class="event-card-body"><div class="event-meta">' + (image ? '' : '<span>' + escapeHtml(dateText + (ev.time ? " · " + ev.time : "")) + '</span>') + sourceTag + '</div><h3>' + escapeHtml(ev.title || "Untitled event") + '</h3>' + (ev.artist ? '<p class="event-artist">' + escapeHtml(ev.artist) + '</p>' : '') + (ev.organizer ? '<p class="event-detail">ORGANISER · ' + escapeHtml(ev.organizer) + '</p>' : '') + (ev.genre ? '<p class="event-detail event-genre">GENRE · ' + escapeHtml(ev.genre) + '</p>' : '') + '<p class="event-detail event-location">' + escapeHtml(location || "Location not supplied") + (ev.time ? ' · ' + escapeHtml(ev.time) : '') + '</p>' + (ev.price ? '<p class="event-price">' + escapeHtml(ev.price) + '</p>' : '') + (ev.description ? '<p class="event-detail event-description">' + escapeHtml(String(ev.description).slice(0, 150)) + '</p>' : '') + '<div class="event-card-bottom"><span class="event-detail">' + escapeHtml(sourceName) + '</span>' + (link ? '<a href="' + escapeHtml(link) + '" target="_blank" rel="noopener noreferrer">EVENT INFO ↗</a>' : '<span class="event-detail">No external link</span>') + '</div></div>';
+          '<div class="event-card-body"><div class="event-meta">' + (image ? '' : '<span>' + escapeHtml(dateText + (ev.time ? " · " + ev.time : "")) + '</span>') + sourceTag + '</div><h3>' + escapeHtml(ev.title || "Untitled event") + '</h3>' + (ev.artist ? '<p class="event-artist">' + escapeHtml(ev.artist) + '</p>' : '') + (ev.organizer ? '<p class="event-detail">ORGANISER · ' + escapeHtml(ev.organizer) + '</p>' : '') + (ev.genre ? '<p class="event-detail event-genre">GENRE · ' + escapeHtml(ev.genre) + '</p>' : '') + '<p class="event-detail event-location">' + escapeHtml(location || "Location not supplied") + (ev.time ? ' · ' + escapeHtml(ev.time) : '') + '</p>' + (ev.price ? '<p class="event-price">' + escapeHtml(ev.price) + '</p>' : '') + (ev.description ? '<p class="event-detail event-description">' + escapeHtml(String(ev.description).slice(0, 150)) + '</p>' : '') + '<div class="event-card-bottom">' + (link ? '<a href="' + escapeHtml(link) + '" target="_blank" rel="noopener noreferrer">EVENT INFO ↗</a>' : '<span class="event-detail">No external link</span>') + '</div></div>';
         root.append(card);
       });
     }
