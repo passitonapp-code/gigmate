@@ -70,6 +70,16 @@ Only the server-side Supabase Edge Function reads provider credentials. The webs
 
 The Ticket Fairy and Live Music Locator public read endpoints do not require provider accounts or keys for the access described above. Tickets.dev remains subject to the account's current free allowance. These feeds have different geographic and event coverage and their public rate limits still apply.
 
+### AllEvents — large city music-event search (key required; query-time only)
+
+- Developer API: https://developer.allevents.in/
+- Public developer API documentation advertises a catalogue of 200M+ events across 40K+ cities and towns. Coverage is not a promise that 200M music gigs are available in every city.
+- Gigmate uses the city music-list endpoint `GET https://developer.allevents.in/v1/events/list_es`, which is available on the free trial. The API key is stored only as the Supabase Edge Function secret `AE_API_KEY`.
+- Create a developer key at https://developer.allevents.in/keys. The free trial provides 100 API credits; no credit card is required. City resolution is shared-cached for 30 days, event pages for eight hours, and each filtered city search is capped at two 10-event pages to control credit use.
+- The API is used for query-time event display only. AllEvents results are deliberately excluded from permanent catalogue imports until Gigmate has confirmed a plan and reuse rights that permit local event-data synchronisation.
+- AllEvents documents its bulk event batch endpoint (up to 1,000 records per page) as Enterprise-only. This is the type of endpoint required for a rapid 50,000-record local catalogue build; the free trial city API is not a bulk-ingestion substitute.
+- Events by city require a city and date range. AllEvents city results are merged with Gigmate's other feeds; they do not replace them. Artist/genre matching is performed locally where the provider has no structured sub-genre filter.
+
 This architecture is designed to avoid one upstream API call per visitor. It is not a guarantee that one million simultaneous users can be handled by the current Supabase plan. Database compute, query throughput, edge concurrency, cache hit rates and real-world provider limits still need load testing.
 
 ### 4. TicketSea — worldwide public music-event listings
