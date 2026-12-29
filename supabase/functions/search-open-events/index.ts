@@ -2002,7 +2002,7 @@ async function searchSupplementalEventSources(
     }),
     searchBrisbaneCouncilMusic(query, genre, startDate, endDate, location, page, brisbane),
     searchHelsinkiLinkedEvents(query, genre, startDate, endDate, location, page, helsinki),
-    searchHongKongLcsd(query, genre, startDate, endDate, location, page, hongkong)
+    searchHongKongLcsd(query, genre, startDate, endDate, location, hongkong)
   ]);
   const records = [commusic, nextkt, ticketFairy, lml, ticketSea, suumer, malro, brisbane, helsinki, hongkong];
   const labels = [
