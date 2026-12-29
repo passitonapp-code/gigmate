@@ -1752,7 +1752,14 @@ async function searchSupplementalEventSources(
     searchLiveMusicLocator(query, genre, startDate, endDate, location, lmlDiagnostic),
     searchTicketSea(query, genre, startDate, endDate, location, page, ticketSeaDiagnostic),
     searchSuumer(query, genre, startDate, endDate, location, suumerDiagnostic),
-    searchMalro(query, genre, startDate, endDate, location, malroDiagnostic),
+    // MALRO's public SQL endpoint still returns HTTP 400 for our documented
+    // read query. Keep it out of the live fan-out until a minimal SQL probe
+    // succeeds; this avoids spending a request on every search/ingest cycle.
+    Promise.resolve([] as GigmateEvent[]).then(events => {
+      malroDiagnostic.name = "MALRO open cultural event database";
+      malroDiagnostic.skipped = "Temporarily disabled: public SQL read probe returns HTTP 400; not counted as coverage.";
+      return events;
+    }),
     searchBrisbaneCouncilMusic(query, genre, startDate, endDate, location, page, brisbaneDiagnostic),
     searchHelsinkiLinkedEvents(query, genre, startDate, endDate, location, page, helsinkiDiagnostic),
     searchHongKongLcsd(query, genre, startDate, endDate, location, hongkongDiagnostic)
