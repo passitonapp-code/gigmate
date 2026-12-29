@@ -177,3 +177,23 @@ a{color:inherit;text-decoration:none}button,input,select,textarea{font:inherit}.
 
 /* Do not reserve space or render stale status messages for empty gig searches. */
 #results-toolbar[hidden],#results[hidden],#result-summary[hidden],#source-note[hidden]{display:none!important}
+
+
+/* Public Music People profile viewer */
+.member-profile-modal[hidden]{display:none!important}
+.member-profile-modal{position:fixed;inset:0;z-index:80;display:grid;place-items:center;padding:20px}
+.member-profile-backdrop{position:absolute;inset:0;background:rgba(12,15,10,.74);backdrop-filter:blur(7px)}
+.member-profile-dialog{position:relative;z-index:1;width:min(100%,480px);max-height:calc(100vh - 40px);overflow:auto;background:#fff;border:1px solid var(--line);border-radius:20px;padding:30px;box-shadow:0 24px 90px rgba(0,0,0,.25)}
+.member-profile-close{position:absolute;right:14px;top:12px;width:38px;height:38px;border:0;border-radius:50%;background:#f0f1e9;color:var(--ink);font-size:27px;line-height:1;cursor:pointer}
+.member-profile-heading{display:flex;align-items:center;gap:18px;padding:12px 42px 22px 0}
+.member-profile-avatar{width:92px;height:92px;border-radius:50%;object-fit:cover;background:#edf0dc;border:2px solid var(--line);flex:0 0 auto}
+.member-profile-avatar-empty{display:grid;place-items:center;font-family:'Barlow Condensed';font-size:42px;font-weight:800;color:#667c12}
+.member-profile-identity{min-width:0}
+.member-profile-identity h3{font-family:'Barlow Condensed';font-size:34px;line-height:1.05;text-transform:uppercase;margin:0;overflow-wrap:anywhere}
+.member-profile-handle{font-size:12px;color:var(--muted);margin:6px 0 0}
+.member-profile-bio{font-size:13px;line-height:1.7;color:#46483f;white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0 12px}
+.member-profile-location{font-size:11px;color:var(--muted);margin:0}
+.member-profile-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:24px}
+.member-profile-actions .button{min-height:42px}
+body.member-profile-open{overflow:hidden}
+@media(max-width:480px){.member-profile-dialog{padding:24px 20px}.member-profile-heading{gap:13px}.member-profile-avatar{width:76px;height:76px}.member-profile-identity h3{font-size:29px}}
