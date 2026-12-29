@@ -128,3 +128,15 @@ Gigmate does not use JamBase, a paid AllEvents enterprise feed, Ticketmaster, or
 - The feed includes Helsinki metropolitan listings; venue and municipal location metadata are used for local filtering.
 - Licence: City of Helsinki Linked Events data is generally CC BY 4.0. Gigmate does not copy event images because some images carry narrower event-only licences.
 - Results are stored in the shared catalogue and cached for six hours. Attribution: Helsinki Linked Events / City of Helsinki.
+
+
+### 8. Hong Kong LCSD — official music and pop concert programme feed
+
+- Dataset: https://data.gov.hk/en-data/dataset/hk-lcsd-event-event-cultural
+- Daily XML event file: https://www.lcsd.gov.hk/datagovhk/event/events.xml
+- Daily date file: https://www.lcsd.gov.hk/datagovhk/event/eventDates.xml
+- Venue file: https://www.lcsd.gov.hk/datagovhk/event/venues.xml
+- Gigmate matches the documented second-level categories `INC4SC1` (Music) and `INC4SC9` (Pop Concerts), joins each programme to its dated occurrences and venue name, and indexes only occurrences in the selected date range.
+- Attribution: Leisure and Cultural Services Department, Hong Kong SAR Government / DATA.GOV.HK. DATA.GOV.HK encourages reuse of public datasets; its FAQ says uses are unrestricted except resale of the data and subject to applicable dataset terms.
+- Images are not copied. Listings link back to the official LCSD programme catalogue and retain the source XML reference.
+- Feed cache: 12 hours; public catalogue records are persisted for search.
