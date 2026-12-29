@@ -56,12 +56,25 @@ async function probeTicketSea(label: string, query: string, city: string, countr
   return payload;
 }
 await probeTicketSea("Darwin AU", "", "Darwin", "AU");
-await probeTicketSea("Melbourne AU", "", "Melbourne", "AU");
+const ticketSeaMelbourne = await probeTicketSea("Melbourne AU", "", "Melbourne", "AU");
 await probeTicketSea("London GB", "", "London", "GB");
 await probeTicketSea("Paris FR", "", "Paris", "FR");
 await probeTicketSea("New York US", "", "New York", "US");
 await probeTicketSea("Metallica Anywhere", "Metallica", "", "");
 await probeTicketSea("Anywhere all music", "", "", "");
+const ticketSeaSample = ticketSeaMelbourne?.events?.[0];
+if (ticketSeaSample?.slug) {
+  const detailResponse = await fetch("https://ticketsea.com/api/v1/events/" + encodeURIComponent(ticketSeaSample.slug), {
+    headers: { "Accept": "application/json", "User-Agent": "Gigmate/1.0 (https://passitonapp-code.github.io/gigmate/)" },
+    signal: AbortSignal.timeout(30000)
+  });
+  const detail = await readJson(detailResponse, "TicketSea event detail");
+  console.log("TicketSea event detail: HTTP " + detailResponse.status +
+    " · keys=" + JSON.stringify(Object.keys(detail || {})) +
+    " · dataKeys=" + JSON.stringify(Object.keys(detail?.event || detail?.data || {})) +
+    " · sample=" + JSON.stringify(detail?.event || detail?.data || detail).slice(0, 2500));
+  assert(detailResponse.ok, "TicketSea event detail returned HTTP " + detailResponse.status);
+}
 
 console.log("\nMALRO public CC BY 4.0 open event API probe");
 async function queryMalro(sql: string): Promise<any> {
@@ -307,6 +320,11 @@ const edgeCode = await Deno.readTextFile("supabase/functions/search-open-events/
 const specialsCode = await Deno.readTextFile("supabase/functions/search-nearby-specials/index.ts");
 const worker = await Deno.readTextFile("service-worker.js");
 
+assert(edgeCode.includes("https://ticketsea.com/api/v1/events") &&
+  edgeCode.includes("TicketSea worldwide music event API") &&
+  edgeCode.includes('"ticketsea-v1"') &&
+  edgeCode.includes('url.searchParams.set("kind", "music")'),
+  "TicketSea worldwide keyless music API is missing from the search path");
 assert(edgeCode.includes("https://www.ticketfairy.com/api/v1/events/listing"), "Ticket Fairy public API is missing");
 assert(edgeCode.includes('url.searchParams.set("section_type", "none")') &&
   edgeCode.includes('"ticketfairy-v2"') && edgeCode.includes('const searchTerm = query || cityTerm || genre || ""'),
@@ -324,7 +342,10 @@ assert(edgeCode.includes("addDays(startDate, 6)"), "Live Music Locator seven-day
 assert(edgeCode.includes('url.searchParams.set("section_type", "none")') &&
   edgeCode.includes('"ticketfairy-v2"'),
   "Ticket Fairy must use the correct date-filter mode and not reuse the old invalid cache key");
-assert(edgeCode.includes("gigmate_public_feed_cache"), "Shared provider result cache is missing");
+assert(edgeCode.includes("gigmate_public_feed_cache") &&
+  edgeCode.includes('"ticketsea-v1"') &&
+  !edgeCode.includes('ticketsea: "ticketsea-"'),
+  "TicketSea must use the shared query cache and must not be bulk-copied into the permanent catalogue");
 assert(edgeCode.includes("api.tickets.dev/v1/events") && edgeCode.includes("TICKETS_DEV_API_KEY"),
   "Primary Tickets.dev catalogue integration is missing");
 assert(!app.includes("Tickets.dev event catalogue") && !app.includes("escapeHtml(sourceName)") && !app.includes("sourceTag"),
