@@ -6,7 +6,7 @@ const corsHeaders = {
 
 type GigmateEvent = {
   id: string;
-  source: "ticketsdev" | "allevents" | "ticketfairy" | "livemusiclocator" | "ticketsea" | "suumer" | "malro" | "brisbanemusic" | "helsinkievents" | "hongkonglcsd" | "commusicenter" | "nextkt" | "headliner" | "openagenda" | "goabase";
+  source: "ticketsdev" | "allevents" | "ticketfairy" | "livemusiclocator" | "ticketsea" | "suumer" | "malro" | "brisbanemusic" | "helsinkievents" | "hongkonglcsd" | "commusicenter" | "nextkt" | "headliner" | "openagenda" | "goabase" | "kdj";
   title: string;
   artist?: string;
   genre?: string;
@@ -323,7 +323,8 @@ async function persistGigmateCatalogueEvents(events: GigmateEvent[]): Promise<nu
     commusicenter: "commusicenter-",
     headliner: "headliner-",
     openagenda: "openagenda-",
-    goabase: "goabase-"
+    goabase: "goabase-",
+    kdj: "kdj-"
   };
   const now = new Date().toISOString();
   const uniqueEvents = new Map<string, GigmateEvent>();
@@ -351,6 +352,7 @@ async function persistGigmateCatalogueEvents(events: GigmateEvent[]): Promise<nu
       event_date: event.date, local_time: event.time || null, price_text: event.price || null,
       event_url: event.source === "suumer" ? (event.sourceUrl || event.url || null) : (event.url || null),
       ticket_url: event.url || null,
+      provider_page_url: event.sourceUrl || null,
       description: event.description ? clean(event.description, 2000) : null,
       image_url: event.image || null,
       organizer_name: event.organizer ? clean(event.organizer, 250) : (event.source === "headliner" ? "Headliner.guide" : null),
@@ -2193,6 +2195,187 @@ async function searchHeadlinerEvents(
   return dedupeGigmateEvents(events);
 }
 
+function kdjDateParts(value: unknown): { date: string; time?: string } | null {
+  const raw = String(value || "").trim();
+  if (!raw) return null;
+  const monthNames: Record<string,string> = {
+    jan:"01",feb:"02",mar:"03",apr:"04",may:"05",jun:"06",
+    jul:"07",aug:"08",sep:"09",oct:"10",nov:"11",dec:"12"
+  };
+  const rfc = raw.match(/\b(\d{1,2})\s+([A-Za-z]{3})\s+(\d{4})\s+(\d{2}):(\d{2})/);
+  if (rfc && monthNames[rfc[2].toLowerCase()]) {
+    return {
+      date: rfc[3] + "-" + monthNames[rfc[2].toLowerCase()] + "-" + rfc[1].padStart(2,"0"),
+      time: rfc[4] + ":" + rfc[5]
+    };
+  }
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return { date: parsed.toISOString().slice(0,10), time: parsed.toISOString().slice(11,16) };
+}
+
+function kdjCityAndCountry(place: string, venue: string): { city?: string; country?: string } {
+  const city = String(place || "").trim().replace(/\s+/g," ");
+  const key = normalText(city || venue).trim();
+  const tokyoDistricts = [
+    "shibuya","shinjuku","roppongi","setagaya","ebisu","meguro",
+    "minami aoyama","shin okubo","yoyogi","koenji","shimokitazawa",
+    "kita","kanda","akihabara","asakusa","ikebukuro","harajuku"
+  ];
+  const mappings: Array<[RegExp,string,string]> = [
+    [/\b(tokyo|shibuya|shinjuku|roppongi|setagaya|ebisu|meguro|minami.?aoyama|shin.?okubo|yoyogi|koenji|shimokitazawa|kanda|akihabara|asakusa|ikebukuro|harajuku)\b/i,"Tokyo","Japan"],
+    [/\byokohama\b/i,"Yokohama","Japan"],[/\bosaka\b/i,"Osaka","Japan"],
+    [/\bkyoto\b/i,"Kyoto","Japan"],[/\bnagoya\b/i,"Nagoya","Japan"],
+    [/\bfukuoka\b/i,"Fukuoka","Japan"],[/\bsapporo\b/i,"Sapporo","Japan"],
+    [/\bmelbourne\b/i,"Melbourne","Australia"],[/\bsydney\b|\bcanterbury statistical area\b|\brolling meadows\b/i,"Sydney","Australia"],
+    [/\bbrisbane\b/i,"Brisbane","Australia"],[/\bperth\b/i,"Perth","Australia"],
+    [/\badelaide\b/i,"Adelaide","Australia"],[/\bbyron bay\b/i,"Byron Bay","Australia"],
+    [/\blondon\b/i,"London","United Kingdom"],[/\bglasgow\b/i,"Glasgow","United Kingdom"],
+    [/\bmanchester\b/i,"Manchester","United Kingdom"],[/\bberlin\b/i,"Berlin","Germany"],
+    [/\bmunich\b/i,"Munich","Germany"],[/\bparis\b/i,"Paris","France"],
+    [/\bbarcelona\b/i,"Barcelona","Spain"],[/\bmadrid\b/i,"Madrid","Spain"],
+    [/\bamsterdam\b/i,"Amsterdam","Netherlands"],[/\bathens\b/i,"Athens","Greece"],
+    [/\bnew york\b/i,"New York","United States"],[/\blos angeles\b/i,"Los Angeles","United States"],
+    [/\bchicago\b/i,"Chicago","United States"],[/\bsan francisco\b/i,"San Francisco","United States"],
+    [/\btoronto\b/i,"Toronto","Canada"],[/\bmontreal\b/i,"Montreal","Canada"],
+    [/\bportuguese|lisbon\b/i,"Lisbon","Portugal"],[/\bcopenhagen\b/i,"Copenhagen","Denmark"],
+    [/\bprague\b/i,"Prague","Czechia"],[/\bsaint.?barth[eé]lemy\b/i,"Saint-Barthélemy","Saint Barthélemy"],
+    [/\bzanzibar\b/i,"Zanzibar","Tanzania"],[/\bbangkok\b/i,"Bangkok","Thailand"],
+    [/\bsingapore\b/i,"Singapore","Singapore"],[/\bhong kong\b/i,"Hong Kong","Hong Kong"]
+  ];
+  for (const [pattern, mappedCity, country] of mappings) {
+    if (pattern.test(city) || pattern.test(venue)) return { city: mappedCity, country };
+  }
+  return city ? { city } : {};
+}
+
+function normaliseKdjEvent(item: any): GigmateEvent | null {
+  if (!item || typeof item !== "object") return null;
+  const title = clean(item.title || "",250);
+  const timing = kdjDateParts(item.pubDate || item.date || "");
+  const pageUrl = String(item.link || item.url || "");
+  if (!title || !timing || !/^https:\/\/(www\.)?k-dj\.jp\//i.test(pageUrl)) return null;
+
+  const description = clean(item.description || "",1800);
+  const text = normalText(title + " " + description);
+  const titleText = normalText(title);
+  const musicSignal = /\b(concert|gig|live music|music|band|orchestra|opera|dj|deejay|techno|house music|trance|rave|club night|club music|festival|rock|metal|punk|jazz|blues|hip.?hop|k.?pop|j.?pop|edm|drum and bass|dnb|singer|songwriter|karaoke|record release|音楽|ライブ|コンサート|フェス)\b/.test(text);
+  const nonMusicTitle = /\b(tarot|illumination|light up|walking tour|snowshoe|craft fair|art exhibition|museum tour|comedy show|stand.?up comedy|yoga class|food market|farmers market|conference|business seminar|workshop)\b/.test(titleText);
+  if (!musicSignal || nonMusicTitle) return null;
+
+  let artist = "";
+  let venue = "";
+  let city = "";
+  let country = "";
+  const eventByMatch = description.match(/event by\s*([\s\S]*?)\s+at\s+([\s\S]+?)(?:\s*\|\s*tickets?:|$)/i);
+  if (eventByMatch) {
+    const artistRaw = String(eventByMatch[1] || "").trim();
+    if (artistRaw.startsWith("[")) {
+      try {
+        const parsed = JSON.parse(artistRaw);
+        if (Array.isArray(parsed)) artist = parsed.map((v: any) => clean(v?.name || "",120)).filter(Boolean).join(", ");
+      } catch (_) {}
+    } else {
+      artist = artistRaw.replace(/^\{|\}$/g,"").trim();
+    }
+    const parts = String(eventByMatch[2] || "").split(",").map(v=>v.trim()).filter(Boolean);
+    venue = clean(parts[0] || "",180);
+    const geo = kdjCityAndCountry(parts[1] || "",venue);
+    city = geo.city || "";
+    country = parts[2] || geo.country || "";
+  } else {
+    // Only parse explicit venue fields or a standalone "at:" / "at." location
+    // line. A generic word such as "at" inside event prose is not a location.
+    const venueMatch = description.match(/(?:^|\\n)\\s*(?:venue\\s*[:：]\\s*|at[.:]\\s*)([^|\\n]+)/im);
+    if (venueMatch) {
+      const parts = String(venueMatch[1] || "").split(",").map(v=>v.trim()).filter(Boolean);
+      venue = clean(parts[0] || "",180);
+      const geo = kdjCityAndCountry(parts[1] || "",venue + " " + description.slice(0,250));
+      city = geo.city || "";
+      country = parts[2] || geo.country || "";
+    }
+  }
+
+  const ticketMatch = description.match(/tickets?:\s*(https?:\/\/[^\s<]+)/i);
+  const ticketUrl = ticketMatch ? ticketMatch[1].replace(/[),.;]+$/g,"") : "";
+  const genreTerms = [
+    "metalcore","heavy metal","metal","punk","hardcore","rock","indie","alternative",
+    "jazz","blues","hip hop","rap","r&b","soul","country","folk","reggae",
+    "psytrance","trance","techno","house","electronic","edm","drum and bass",
+    "k-pop","j-pop","pop","classical","orchestra","opera"
+  ];
+  const detectedGenres = genreTerms.filter(term => text.includes(normalText(term)));
+  const idMatch = pageUrl.match(/\/events\/([^/?#]+)/i);
+  const sourceId = idMatch ? idMatch[1] : pageUrl;
+  return {
+    id: "kdj-" + sourceId,
+    source: "kdj",
+    title,
+    artist: artist || undefined,
+    genre: detectedGenres.join(", ") || "Live music",
+    venue: venue || undefined,
+    city: city || undefined,
+    country: country || undefined,
+    date: timing.date,
+    time: timing.time,
+    url: ticketUrl || pageUrl,
+    sourceUrl: pageUrl,
+    sourceName: "K-DJ.jp",
+    sourceInfoUrl: "https://k-dj.jp/API.md",
+    attributionName: "K-DJ.jp",
+    attributionUrl: "https://www.k-dj.jp/",
+    description: description || undefined
+  };
+}
+
+async function searchKdjEvents(
+  query: string, genre: string, startDate: string, endDate: string,
+  location: string, diagnostic: Record<string, unknown>
+): Promise<GigmateEvent[]> {
+  diagnostic.name = "K-DJ worldwide live music and DJ event feed";
+  diagnostic.cacheWindow = "12 hours shared across all Gigmate users";
+  diagnostic.credentials = "Public JSON API; no key or account required";
+  diagnostic.rateLimit = "60 requests per minute per IP; Gigmate makes one shared cached feed request per 12 hours";
+  diagnostic.attribution = "K-DJ.jp — visible provider credit and original K-DJ event page retained";
+  const payload = await fetchSharedPayload(
+    "kdj:v1:global-events",
+    async () => {
+      const response = await fetch("https://www.k-dj.jp/api/events.php", {
+        headers: { "Accept":"application/json", "User-Agent":"Gigmate/1.0 (https://passitonapp-code.github.io/gigmate/)" },
+        signal: AbortSignal.timeout(25000)
+      });
+      if (!response.ok) throw new Error("K-DJ API HTTP " + response.status);
+      const data = await response.json().catch(()=>({}));
+      if (data?.success === false || !Array.isArray(data?.events)) throw new Error("K-DJ API returned an invalid event feed");
+      return data;
+    },
+    "K-DJ global event API",
+    12 * 60 * 60 * 1000
+  );
+
+  const rows = Array.isArray(payload?.events) ? payload.events : [];
+  const candidates: GigmateEvent[] = [];
+  for (const item of rows) {
+    const event = normaliseKdjEvent(item);
+    if (!event || event.date < startDate || event.date > endDate) continue;
+    if (!matchesLocation(event,location)) continue;
+    if (genre && !matchesGenre(event,genre)) continue;
+    if (query && !normalText([event.title,event.artist,event.venue,event.city,event.country,event.description].join(" ")).includes(normalText(query))) continue;
+    candidates.push(event);
+  }
+  const events = dedupeGigmateEvents(candidates);
+  diagnostic.rawCount = rows.length;
+  diagnostic.musicCandidates = rows.filter((item:any)=>!!normaliseKdjEvent(item)).length;
+  diagnostic.matchedCount = events.length;
+  diagnostic.feedDateRange = rows.length
+    ? [rows.map((item:any)=>kdjDateParts(item.pubDate || item.date)?.date || "").filter(Boolean).sort()[0],
+       rows.map((item:any)=>kdjDateParts(item.pubDate || item.date)?.date || "").filter(Boolean).sort().slice(-1)[0]]
+    : [];
+  diagnostic.hasMore = false;
+  diagnostic.sharedCache = true;
+  return events;
+}
+
 function normaliseGoabaseParty(item: any): GigmateEvent | null {
   if (!item || !item.id) return null;
   if (/cancelled|canceled|postponed/i.test(String(item.nameStatus || ""))) return null;
@@ -2212,6 +2395,7 @@ function normaliseGoabaseParty(item: any): GigmateEvent | null {
     date,
     time: timeMatch ? timeMatch[1] : undefined,
     url: String(item.urlPartyHtml || ""),
+    sourceUrl: String(item.urlPartyHtml || ""),
     sourceName: "Goabase",
     sourceInfoUrl: "https://www.goabase.net/en/api/party/",
     attributionName: "Goabase",
@@ -2565,6 +2749,7 @@ async function searchSupplementalEventSources(
   const headliner: Record<string, unknown> = {};
   const openagenda: Record<string, unknown> = {};
   const goabase: Record<string, unknown> = {};
+  const kdj: Record<string, unknown> = {};
   const results = await Promise.allSettled([
     searchNextktEvents(query, genre, startDate, endDate, location, page, nextkt),
     searchTicketFairy(query, genre, startDate, endDate, location, page, ticketFairy),
@@ -2581,9 +2766,10 @@ async function searchSupplementalEventSources(
     searchHongKongLcsd(query, genre, startDate, endDate, location, hongkong),
     searchHeadlinerEvents(query, genre, startDate, endDate, location, headliner),
     searchOpenAgendaEvents(query, genre, startDate, endDate, location, openagenda),
-    searchGoabaseEvents(query, genre, startDate, endDate, location, goabase)
+    searchGoabaseEvents(query, genre, startDate, endDate, location, goabase),
+    searchKdjEvents(query, genre, startDate, endDate, location, kdj)
   ]);
-  const records = [nextkt, ticketFairy, lml, ticketSea, suumer, malro, brisbane, helsinki, hongkong, headliner, openagenda, goabase];
+  const records = [nextkt, ticketFairy, lml, ticketSea, suumer, malro, brisbane, helsinki, hongkong, headliner, openagenda, goabase, kdj];
   const labels = [
     "Nextkt marketplace and artist directory",
     "Ticket Fairy public event API",
@@ -2596,7 +2782,8 @@ async function searchSupplementalEventSources(
     "Hong Kong LCSD official music programmes",
     "Headliner.guide city venue music feeds",
     "OpenAgenda worldwide public cultural agendas",
-    "Goabase worldwide psytrance and Goa parties"
+    "Goabase worldwide psytrance and Goa parties",
+    "K-DJ worldwide live music and DJ events"
   ];
   const events: GigmateEvent[] = [];
   const diagnostics: Record<string, unknown>[] = [];
@@ -2617,7 +2804,7 @@ async function searchSupplementalEventSources(
 function makeSearchResultCacheKey(query: string, location: string, genre: string, startDate: string, endDate: string, page: number): string {
   const parts = [query, location || "anywhere", genre, startDate, endDate, String(page)]
     .map(value => normalText(value).replace(/\\s+/g, " ").trim());
-  return "gigmate-search-v4:" + parts.map(value => encodeURIComponent(value)).join("|");
+  return "gigmate-search-v8:" + parts.map(value => encodeURIComponent(value)).join("|");
 }
 
 async function readSearchResultCache(searchKey: string): Promise<any | null> {
@@ -2761,7 +2948,7 @@ async function searchCentralEventCatalogue(
 
     const supplemental = await searchSupplementalEventSources(query, genre, startDate, endDate, location, page);
     const mergedEvents = dedupeGigmateEvents([...events, ...supplemental.events]).slice(0, 100);
-    const savedSupplemental = await persistGigmateCatalogueEvents(supplemental.events.filter((event: GigmateEvent) => ["ticketfairy", "ticketsea", "livemusiclocator", "suumer", "brisbanemusic", "helsinkievents", "hongkonglcsd", "headliner", "openagenda", "goabase"].includes(event.source)));
+    const savedSupplemental = await persistGigmateCatalogueEvents(supplemental.events.filter((event: GigmateEvent) => ["ticketfairy", "ticketsea", "livemusiclocator", "suumer", "brisbanemusic", "helsinkievents", "hongkonglcsd", "headliner", "openagenda", "goabase", "kdj"].includes(event.source)));
     const supplementalTotal = supplemental.diagnostics.reduce((maximum: number, item: any) =>
       Math.max(maximum, Number(item.totalAvailable || 0)), 0);
     const combinedTotal = Math.max(total, supplementalTotal, mergedEvents.length);
@@ -2869,6 +3056,7 @@ async function searchDurableGigSources(
   const headliner: Record<string, unknown> = {};
   const openagenda: Record<string, unknown> = {};
   const goabase: Record<string, unknown> = {};
+  const kdj: Record<string, unknown> = {};
   const results = await Promise.allSettled([
     searchTicketFairy(query, genre, startDate, endDate, location, 1, ticketFairy),
     searchTicketSea(query, genre, startDate, endDate, location, 1, ticketSea),
@@ -2884,14 +3072,15 @@ async function searchDurableGigSources(
     searchHongKongLcsd(query, genre, startDate, endDate, location, hongkong),
     searchHeadlinerEvents(query, genre, startDate, endDate, location, headliner),
     searchOpenAgendaEvents(query, genre, startDate, endDate, location, openagenda),
-    searchGoabaseEvents(query, genre, startDate, endDate, location, goabase)
+    searchGoabaseEvents(query, genre, startDate, endDate, location, goabase),
+    searchKdjEvents(query, genre, startDate, endDate, location, kdj)
   ]);
   const names = [
     "Ticket Fairy", "TicketSea", "Live Music Locator", "Suumer", "MALRO",
     "Brisbane City Council", "Helsinki Linked Events", "Hong Kong LCSD",
-    "Headliner.guide", "OpenAgenda", "Goabase"
+    "Headliner.guide", "OpenAgenda", "Goabase", "K-DJ.jp"
   ];
-  const records = [ticketFairy, ticketSea, lml, suumer, malro, brisbane, helsinki, hongkong, headliner, openagenda, goabase];
+  const records = [ticketFairy, ticketSea, lml, suumer, malro, brisbane, helsinki, hongkong, headliner, openagenda, goabase, kdj];
   const events: GigmateEvent[] = [];
   const diagnostics: Record<string, unknown>[] = [];
   results.forEach((result, index) => {
@@ -2935,7 +3124,7 @@ Deno.serve(async (request: Request) => {
     if (ingestMode) {
       const durable = await searchDurableGigSources(userQuery, genre, startDate, endDate, location);
       const persistable = durable.events.filter(event =>
-        ["ticketfairy", "ticketsea", "livemusiclocator", "suumer", "brisbanemusic", "helsinkievents", "hongkonglcsd", "headliner", "openagenda", "goabase"].includes(event.source)
+        ["ticketfairy", "ticketsea", "livemusiclocator", "suumer", "brisbanemusic", "helsinkievents", "hongkonglcsd", "headliner", "openagenda", "goabase", "kdj"].includes(event.source)
       );
       const saved = await persistGigmateCatalogueEvents(persistable);
       const sourceErrors = durable.diagnostics
@@ -3138,7 +3327,7 @@ Deno.serve(async (request: Request) => {
           supplemental.diagnostics.some((diagnostic: any) => Boolean(diagnostic.hasMore))
       };
 
-      const catalogueSaved = await persistGigmateCatalogueEvents([...ticketsEventsToPersist, ...supplemental.events.filter((event: GigmateEvent) => ["ticketfairy", "ticketsea", "livemusiclocator", "suumer", "brisbanemusic", "helsinkievents", "hongkonglcsd", "headliner", "openagenda", "goabase"].includes(event.source))]);
+      const catalogueSaved = await persistGigmateCatalogueEvents([...ticketsEventsToPersist, ...supplemental.events.filter((event: GigmateEvent) => ["ticketfairy", "ticketsea", "livemusiclocator", "suumer", "brisbanemusic", "helsinkievents", "hongkonglcsd", "headliner", "openagenda", "goabase", "kdj"].includes(event.source))]);
       if (catalogueSaved) {
         diagnostics.push({
           name: "Gigmate central event catalogue",

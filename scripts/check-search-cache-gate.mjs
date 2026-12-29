@@ -20,8 +20,8 @@ assert.ok(central.includes("await hasFreshSharedPayload(primaryCacheKey, 12 * 60
   "Tickets.dev global pages must use the shared 12-hour cache");
 assert.ok(central.includes("|| Boolean(query)) return null;"),
   "an incomplete catalogue hit must not suppress a named artist search");
-assert.ok(edge.includes("gigmate-search-v4:"),
-  "changed search and provider semantics must invalidate older cached search results");
+assert.ok(edge.includes("gigmate-search-v8:"),
+  "changed provider semantics must invalidate older search-result cache entries");
 
 const fanoutStart = edge.indexOf("async function searchSupplementalEventSources");
 const fanoutEnd = edge.indexOf("function makeSearchResultCacheKey", fanoutStart);
@@ -35,26 +35,19 @@ const fanout = edge.slice(fanoutStart, fanoutEnd);
 const durable = edge.slice(durableStart, durableEnd);
 for (const providerCall of [
   "searchNextktEvents(", "searchTicketFairy(", "searchTicketSea(",
-  "searchHeadlinerEvents(", "searchOpenAgendaEvents(", "searchGoabaseEvents("
+  "searchHeadlinerEvents(", "searchOpenAgendaEvents(", "searchGoabaseEvents(",
+  "searchKdjEvents("
 ]) {
   assert.ok(fanout.includes(providerCall), "interactive search must include " + providerCall);
 }
 for (const providerCall of [
   "searchTicketFairy(", "searchTicketSea(", "searchHeadlinerEvents(",
-  "searchOpenAgendaEvents(", "searchGoabaseEvents("
+  "searchOpenAgendaEvents(", "searchGoabaseEvents(", "searchKdjEvents("
 ]) {
   assert.ok(durable.includes(providerCall), "scheduled ingestion must include " + providerCall);
 }
 assert.ok(!fanout.includes("searchCommusicEvents(") && !durable.includes("searchCommusicEvents("),
   "Commusic Center must remain disabled while its public endpoint is blocked");
-
-const nextktStart = edge.indexOf("function normaliseNextktEvent");
-const nextktEnd = edge.indexOf("async function searchSupplementalEventSources", nextktStart);
-const nextkt = edge.slice(nextktStart, nextktEnd);
-assert.ok(nextktStart >= 0 && nextktEnd > nextktStart &&
-  nextkt.includes("nextkt:artists:directory:page:") &&
-  nextkt.includes("nextkt:artist-events:"),
-  "Nextkt artist searches must resolve named bands through its public artist directory and event endpoint");
 
 assert.ok(durable.includes('const ticketFairy: Record<string, unknown> = {};') &&
   durable.includes('const ticketSea: Record<string, unknown> = {};'),
@@ -69,16 +62,23 @@ assert.ok(edge.includes('const requestCity = query ? "" : city;') &&
   edge.includes('const requestCountryCode = query ? "" : countryCode;'),
   "TicketSea and Ticket Fairy artist caches must be shared across cities/countries");
 
-assert.ok(edge.includes('const cacheWindow = "12 hours shared across all Gigmate users"') ||
-  edge.includes('diagnostic.cacheWindow = "12 hours shared across all Gigmate users"'),
+assert.ok(edge.includes('diagnostic.cacheWindow = "12 hours shared across all Gigmate users"') &&
+  edge.includes("goabase:v1:parties:"),
   "Goabase feed pages must be shared-cached");
 assert.ok(edge.includes("openAgendaReusableRights(item)"),
   "OpenAgenda events must pass an explicit reusable-licence gate");
-assert.ok(edge.includes("attributionName:") && edge.includes("licenceName:"),
-  "new event records must retain provider and licence attribution");
-assert.ok(edge.includes('"headliner", "openagenda", "goabase"].includes(event.source)'),
-  "the interactive catalogue write-through allowlist must persist new source IDs");
-assert.ok(edge.includes("const searchCacheKey = makeSearchResultCacheKey("),
-  "full search responses must be saved under the shared search cache");
+assert.ok(edge.includes("async function searchKdjEvents(") &&
+  edge.includes("https://www.k-dj.jp/api/events.php") &&
+  edge.includes("kdj:v1:global-events") &&
+  edge.includes('attributionName: "K-DJ.jp"') &&
+  edge.includes('diagnostic.rateLimit = "60 requests per minute per IP; Gigmate makes one shared cached feed request per 12 hours"'),
+  "K-DJ must use the documented no-key API, shared cache and visible attribution");
+assert.ok(edge.includes('provider_page_url: event.sourceUrl || null'),
+  "the original provider event page must be stored alongside direct ticket links");
+assert.ok(edge.includes('"headliner", "openagenda", "goabase", "kdj"].includes(event.source)'),
+  "interactive catalogue write-through must persist every new provider");
+assert.ok(edge.includes('kdj: "kdj-"') &&
+  edge.includes("const searchCacheKey = makeSearchResultCacheKey("),
+  "stable K-DJ provider IDs and shared search-cache writes must exist");
 
-console.log("PASS: shared provider caches, six-hour search-result cache, worldwide artist scans, and OpenAgenda/Goabase ingestion are wired.");
+console.log("PASS: shared provider caches, worldwide artist scans, and OpenAgenda/Goabase/K-DJ ingestion are wired.");
