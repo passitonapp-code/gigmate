@@ -24,4 +24,20 @@ assert.ok(central.includes('if (events.length === 0 || !catalogueFresh || !prima
 assert.ok(central.includes("const normalQuery = normalText(apiQuery).replace(/"),
   "the exact normalized query string must be used to read the saved provider cache");
 
+const supplementalStart = edge.indexOf("async function searchSupplementalEventSources");
+const supplementalEnd = edge.indexOf("async function hasFreshSharedPayload", supplementalStart);
+const durableStart = edge.indexOf("async function searchDurableGigSources");
+const durableEnd = edge.indexOf("Deno.serve", durableStart);
+assert.ok(supplementalStart >= 0 && supplementalEnd > supplementalStart &&
+  durableStart > supplementalEnd && durableEnd > durableStart,
+  "interactive and scheduled source fan-outs must be discoverable");
+const supplemental = edge.slice(supplementalStart, supplementalEnd);
+const durable = edge.slice(durableStart, durableEnd);
+assert.ok(supplemental.includes("Temporarily disabled: public SQL read probe returns HTTP 400") &&
+  !/^\\s*searchMalro\\(/m.test(supplemental),
+  "MALRO must remain outside interactive provider fan-out until its public SQL query passes");
+assert.ok(durable.includes("Temporarily disabled: public SQL read probe returns HTTP 400") &&
+  !/^\\s*searchMalro\\(/m.test(durable),
+  "MALRO must remain outside scheduled ingestion until its public SQL query passes");
+
 console.log("PASS: a partial saved hit cannot suppress a new artist search; repeat searches reuse the saved provider page cache.");
