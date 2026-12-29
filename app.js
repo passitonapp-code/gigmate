@@ -975,13 +975,16 @@
     const openPromise = supabase.functions.invoke("search-open-events", {
       body: { query, location: locationName, genre: genreName, startDate: start, endDate: end, page }
     }).catch(error => ({ data: null, error }));
+    // Supabase PostgREST query builders are thenable, not native Promises.
+    // They do not expose .catch(); assimilate the builder through Promise.resolve
+    // so network/rejection failures are handled without breaking the whole search.
     const dbPromise = append
       ? Promise.resolve({ data: [], error: null })
-      : supabase.from("gigmate_events")
+      : Promise.resolve().then(() => supabase.from("gigmate_events")
         .select("id,title,artist,genre,event_type,venue,city,region,country,event_date,start_time,price_text,ticket_url,description,visibility")
         .eq("status", "published").eq("visibility", "public")
         .gte("event_date", start).lte("event_date", end)
-        .order("event_date", { ascending: true }).limit(200)
+        .order("event_date", { ascending: true }).limit(200))
         .catch(error => ({ data: [], error }));
     const [openResult, dbResult] = await Promise.all([openPromise, dbPromise]);
 
