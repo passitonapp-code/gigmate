@@ -6,7 +6,7 @@ const corsHeaders = {
 
 type GigmateEvent = {
   id: string;
-  source: "ticketsdev" | "allevents";
+  source: "ticketsdev" | "allevents" | "ticketfairy" | "livemusiclocator";
   title: string;
   artist?: string;
   genre?: string;
@@ -280,48 +280,44 @@ function normaliseEvent(item: any): GigmateEvent | null {
 }
 
 
-async function persistTicketsCatalogueEvents(events: GigmateEvent[]): Promise<number> {
+async function persistGigmateCatalogueEvents(events: GigmateEvent[]): Promise<number> {
   const credentials = sharedCacheCredentials();
   if (!credentials || !events.length) return 0;
-
+  const prefixes: Record<string, string> = {
+    ticketsdev: "ticketsdev-",
+    ticketfairy: "ticketfairy-",
+    livemusiclocator: "lml-"
+  };
   const now = new Date().toISOString();
   const uniqueEvents = new Map<string, GigmateEvent>();
   for (const event of events) {
-    if (event.source !== "ticketsdev" || !event.date || !event.title) continue;
-    const providerEventId = String(event.id || "").replace(/^ticketsdev-/, "").slice(0, 240);
-    if (providerEventId) uniqueEvents.set(providerEventId, event);
+    const prefix = prefixes[event.source];
+    if (!prefix || !event.date || !event.title) continue;
+    const providerEventId = String(event.id || "").startsWith(prefix)
+      ? String(event.id).slice(prefix.length).slice(0, 240)
+      : "";
+    if (providerEventId) uniqueEvents.set(event.source + "|" + providerEventId, event);
   }
-  const records = Array.from(uniqueEvents.entries()).map(([providerEventId, event]) => {
-      const dedupeParts = [event.title, event.artist || "", event.venue || "", event.city || "", event.date]
-        .map(value => normalText(value).replace(/\s+/g, " ").trim());
-      return {
-        provider: "ticketsdev",
-        provider_event_id: providerEventId,
-        dedupe_key: dedupeParts.join("|").slice(0, 700),
-        title: clean(event.title, 250),
-        artist: event.artist ? clean(event.artist, 500) : null,
-        genre: event.genre ? clean(event.genre, 250) : null,
-        categories: event.genre ? event.genre.split(/[,|]/).map(value => clean(value, 80)).filter(Boolean) : [],
-        venue: event.venue ? clean(event.venue, 250) : null,
-        city: event.city ? clean(event.city, 120) : null,
-        region: event.region ? clean(event.region, 120) : null,
-        country: event.country ? clean(event.country, 120) : null,
-        event_date: event.date,
-        local_time: event.time || null,
-        price_text: event.price || null,
-        event_url: event.url || null,
-        ticket_url: event.url || null,
-        description: event.description ? clean(event.description, 2000) : null,
-        image_url: event.image || null,
-        is_music: true,
-        status: "active",
-        last_seen_at: now
-      };
-    })
-    .filter(record => record.provider_event_id.length > 0);
-
+  const records = Array.from(uniqueEvents.entries()).map(([key, event]) => {
+    const [provider, providerEventId] = key.split("|");
+    const dedupeParts = [event.artist || event.title, event.venue || "", event.city || "", event.date]
+      .map(value => normalText(value).replace(/\s+/g, " ").trim());
+    return {
+      provider, provider_event_id: providerEventId, dedupe_key: dedupeParts.join("|").slice(0, 700),
+      title: clean(event.title, 250), artist: event.artist ? clean(event.artist, 500) : null,
+      genre: event.genre ? clean(event.genre, 250) : null,
+      categories: event.genre ? event.genre.split(/[,|]/).map(value => clean(value, 80)).filter(Boolean) : [],
+      venue: event.venue ? clean(event.venue, 250) : null,
+      city: event.city ? clean(event.city, 120) : null,
+      region: event.region ? clean(event.region, 120) : null,
+      country: event.country ? clean(event.country, 120) : null,
+      event_date: event.date, local_time: event.time || null, price_text: event.price || null,
+      event_url: event.url || null, ticket_url: event.url || null,
+      description: event.description ? clean(event.description, 2000) : null,
+      image_url: event.image || null, is_music: true, status: "active", last_seen_at: now
+    };
+  });
   if (!records.length) return 0;
-
   let saved = 0;
   for (let offset = 0; offset < records.length; offset += 100) {
     const batch = records.slice(offset, offset + 100);
@@ -331,23 +327,20 @@ async function persistTicketsCatalogueEvents(events: GigmateEvent[]): Promise<nu
         {
           method: "POST",
           headers: {
-            "apikey": credentials.key,
-            "Authorization": "Bearer " + credentials.key,
-            "Content-Type": "application/json",
-            "Prefer": "resolution=merge-duplicates,return=minimal"
+            "apikey": credentials.key, "Authorization": "Bearer " + credentials.key,
+            "Content-Type": "application/json", "Prefer": "resolution=merge-duplicates,return=minimal"
           },
-          body: JSON.stringify(batch),
-          signal: AbortSignal.timeout(8000)
+          body: JSON.stringify(batch), signal: AbortSignal.timeout(8000)
         }
       );
       if (!response.ok) {
         const detail = await response.text();
-        console.warn("Gigmate Tickets.dev catalogue write returned HTTP " + response.status + ": " + detail.slice(0, 300));
+        console.warn("Gigmate event catalogue write returned HTTP " + response.status + ": " + detail.slice(0, 300));
         break;
       }
       saved += batch.length;
     } catch (error) {
-      console.warn("Gigmate Tickets.dev catalogue write failed: " + String(error));
+      console.warn("Gigmate event catalogue write failed: " + String(error));
       break;
     }
   }
@@ -602,6 +595,240 @@ async function searchAllEventsCity(
   };
 }
 
+
+function normaliseTicketFairy(item: any): GigmateEvent | null {
+  const venue = item?.venue && typeof item.venue === "object" ? item.venue : {};
+  const rawDate = item?.startDate || item?.start_date || item?.date || "";
+  const date = dateOnly(rawDate);
+  if (!date) return null;
+  const performers = Array.isArray(item?.performers) ? item.performers :
+    Array.isArray(item?.artists) ? item.artists :
+    Array.isArray(item?.lineup) ? item.lineup : [];
+  const artist = performers.map((person: any) => person?.name || person).filter(Boolean).join(", ");
+  const genreValues = [
+    item?.genre, item?.category, item?.eventType,
+    ...(Array.isArray(item?.categories) ? item.categories : []),
+    ...(Array.isArray(item?.genres) ? item.genres : [])
+  ].filter(Boolean);
+  const genre = genreValues.map((value: any) =>
+    typeof value === "string" ? value : value?.name || ""
+  ).filter(Boolean).join(", ");
+  const description = String(item?.shortDescription || item?.description || "");
+  const title = String(item?.displayName || item?.name || artist || "Live music event");
+  const musicText = [title, artist, genre, description, item?.eventType, item?.category]
+    .filter(Boolean).join(" ").toLowerCase();
+  const likelyMusic = Boolean(artist || genre) ||
+    /\b(music|concert|live|gig|dj|band|festival|club night|open mic|tour|orchestra|opera|karaoke)\b/i.test(musicText);
+  if (!likelyMusic) return null;
+  const countryRaw = String(venue?.country || item?.country || "").toLowerCase();
+  const country = countryRaw === "au" ? "Australia" : countryRaw === "nz" ? "New Zealand" :
+    countryRaw === "us" ? "United States" : countryRaw === "gb" ? "United Kingdom" :
+    countryRaw || undefined;
+  const idValue = item?.id || item?.eventId || item?.url || [title, date, venue?.name, venue?.city].join("-");
+  const price = item?.startingPrice?.amount
+    ? String(item.startingPrice.amount) + " " + String(item.startingPrice.currency || "")
+    : "";
+  return {
+    id: "ticketfairy-" + String(idValue), source: "ticketfairy", title,
+    artist: artist || undefined, genre: genre || undefined,
+    venue: venue?.name || undefined, city: venue?.city || undefined,
+    region: venue?.state || venue?.region || undefined, country, date,
+    time: String(rawDate).includes("T") ? String(rawDate).slice(11, 16) : undefined,
+    price, url: typeof item?.url === "string" ? item.url : undefined,
+    description, image: item?.image || item?.imageUrl || undefined
+  };
+}
+
+const TICKET_FAIRY_COUNTRIES: Record<string, string> = {
+  australia: "AU", au: "AU", "new zealand": "NZ", nz: "NZ", singapore: "SG", sg: "SG",
+  japan: "JP", jp: "JP", canada: "CA", ca: "CA", germany: "DE", de: "DE",
+  france: "FR", fr: "FR", "united kingdom": "GB", uk: "GB", gb: "GB",
+  "united states": "US", usa: "US", us: "US"
+};
+
+async function searchTicketFairy(
+  query: string, genre: string, startDate: string, endDate: string,
+  location: string, page: number, diagnostic: Record<string, unknown>
+): Promise<GigmateEvent[]> {
+  const locationKey = normalText(location).replace(/\s+/g, " ").trim();
+  const countryCode = TICKET_FAIRY_COUNTRIES[locationKey] || "";
+  const cityTerm = locationKey !== "anywhere" && !countryCode ? location.split(",")[0].trim() : "";
+  const searchTerm = query || genre || cityTerm || "music";
+  const cacheKey = ["ticketfairy", searchTerm, countryCode, locationKey, startDate, endDate, page]
+    .join(":").toLowerCase();
+  const payload = await fetchSharedPayload(cacheKey, async () => {
+    const url = new URL("https://www.ticketfairy.com/api/v1/events/listing");
+    url.searchParams.set("search", searchTerm);
+    if (countryCode) url.searchParams.set("country", countryCode);
+    if (locationKey === "victoria" || locationKey === "vic") url.searchParams.set("state", "Victoria");
+    url.searchParams.set("section_type", "upcoming");
+    url.searchParams.set("sort", "start_date");
+    url.searchParams.set("order", "asc");
+    url.searchParams.set("from", startDate);
+    url.searchParams.set("to", endDate);
+    url.searchParams.set("page", String(page));
+    url.searchParams.set("size", "100");
+    const response = await fetch(url, {
+      headers: { "Accept": "application/json", "User-Agent": "Gigmate/1.0 (public event discovery)" },
+      signal: AbortSignal.timeout(18000)
+    });
+    if (!response.ok) throw new Error("Ticket Fairy HTTP " + response.status);
+    return await response.json();
+  }, "Ticket Fairy", 6 * 60 * 60 * 1000);
+  const rows = Array.isArray(payload?.data?.events) ? payload.data.events :
+    Array.isArray(payload?.events) ? payload.events : [];
+  const normalised = rows.map(normaliseTicketFairy)
+    .filter((event: GigmateEvent | null): event is GigmateEvent => !!event);
+  const results = normalised.filter((event: GigmateEvent) =>
+    event.date >= startDate && event.date <= endDate &&
+    matchesLocation(event, location) &&
+    (!genre || matchesGenre(event, genre)) &&
+    (!query || (event.title + " " + (event.artist || "") + " " + (event.description || ""))
+      .toLowerCase().includes(query.toLowerCase()))
+  );
+  const pageInfo = payload?.data?.pagination || payload?.pagination || {};
+  diagnostic.name = "Ticket Fairy public event API";
+  diagnostic.rawCount = rows.length;
+  diagnostic.matchedCount = results.length;
+  diagnostic.totalAvailable = Number(pageInfo.totalCount || pageInfo.total || rows.length);
+  diagnostic.page = Number(pageInfo.page || page);
+  diagnostic.numberOfPages = Number(pageInfo.totalPages || pageInfo.numberOfPages || 1);
+  diagnostic.hasMore = Boolean(pageInfo.nextCursor || diagnostic.page < diagnostic.numberOfPages);
+  diagnostic.cached = true;
+  diagnostic.cacheWindow = "6 hours shared across Gigmate visitors";
+  diagnostic.limits = "120 public listing requests per minute per caller address; no account or API key";
+  return results;
+}
+
+const LML_LOCATIONS: Record<string, string> = {
+  melbourne: "melbourne", geelong: "geelong_bellarine", bellarine: "geelong_bellarine",
+  "geelong & the bellarine": "geelong_bellarine", goldfields: "goldfields",
+  "great ocean road": "great_ocean_road", "high country": "high_country", murray: "murray",
+  grampians: "grampians", gippsland: "gippsland", "phillip island": "phillip_island",
+  "daylesford and the macedon ranges": "daylesford_macedon_ranges",
+  daylesford: "daylesford_macedon_ranges", "mornington peninsula": "mornington_peninsula",
+  "yarra valley": "yarra_valley_dandenong_ranges",
+  "yarra valley & dandenong ranges": "yarra_valley_dandenong_ranges"
+};
+
+async function searchLiveMusicLocator(
+  query: string, genre: string, startDate: string, endDate: string,
+  location: string, diagnostic: Record<string, unknown>
+): Promise<GigmateEvent[]> {
+  const locationKey = normalText(location).replace(/\s+/g, " ").trim();
+  const firstLocation = locationKey.split(",")[0];
+  const isBroadLocation = ["anywhere", "australia", "au", "victoria", "vic"].includes(firstLocation);
+  const loc = isBroadLocation ? "anywhere" : (LML_LOCATIONS[firstLocation] || "");
+  diagnostic.name = "Live Music Locator Australian gig API";
+  if (!loc) {
+    diagnostic.matchedCount = 0;
+    diagnostic.skipped = "Location is outside the public API supported Victorian gig-guide areas.";
+    return [];
+  }
+  if (Date.parse(endDate + "T00:00:00Z") < Date.parse(startDate + "T00:00:00Z")) return [];
+  // The public unauthenticated API serves at most seven days from date_from.
+  // Use the first seven days of the selected range so the default one-year UI
+  // window still receives its near-term local listings.
+  const lmlEndDate = endDate < addDays(startDate, 6) ? endDate : addDays(startDate, 6);
+  const cacheKey = ["lml", loc, startDate, lmlEndDate].join(":");
+  const payload = await fetchSharedPayload(cacheKey, async () => {
+    const url = new URL("https://api.lml.live/gigs/query");
+    url.searchParams.set("location", loc);
+    url.searchParams.set("date_from", startDate);
+    url.searchParams.set("date_to", lmlEndDate);
+    const response = await fetch(url, {
+      headers: { "Accept": "application/json", "User-Agent": "Gigmate/1.0 (Australian local gig discovery)" },
+      signal: AbortSignal.timeout(15000)
+    });
+    if (!response.ok) throw new Error("Live Music Locator HTTP " + response.status);
+    return await response.json();
+  }, "Live Music Locator", 6 * 60 * 60 * 1000);
+  const rows = Array.isArray(payload) ? payload : [];
+  const results = rows.map((item: any): GigmateEvent | null => {
+    const venue = item?.venue || {};
+    const acts = Array.isArray(item?.sets)
+      ? item.sets.map((set: any) => set?.act?.name).filter(Boolean)
+      : [];
+    const artist = acts.join(", ");
+    const genres = Array.isArray(item?.genre_tags) ? item.genre_tags.join(", ") : "";
+    const area = loc === "anywhere" ? "" : clean(location.split(",")[0], 80);
+    const eventDate = dateOnly(item?.date);
+    if (!eventDate) return null;
+    return {
+      id: "lml-" + String(item?.id || [item?.name, eventDate, venue?.name].join("-")),
+      source: "livemusiclocator",
+      title: String(item?.name || artist || "Live music event"),
+      artist: artist || undefined, genre: genres || undefined,
+      venue: venue?.name || undefined, city: venue?.city || (area || undefined),
+      region: "Victoria", country: "Australia", date: eventDate,
+      time: item?.start_time || undefined,
+      price: Array.isArray(item?.information_tags) ? item.information_tags.join(", ") : "",
+      url: item?.ticketing_url || venue?.website || undefined,
+      description: item?.description || "", image: undefined
+    };
+  }).filter((event: GigmateEvent | null): event is GigmateEvent => !!event)
+    .filter((event: GigmateEvent) => {
+      const text = [event.title, event.artist || "", event.genre || "", event.description || ""]
+        .join(" ").toLowerCase();
+      return event.date >= startDate && event.date <= lmlEndDate &&
+        (!query || text.includes(query.toLowerCase())) &&
+        (!genre || matchesGenre(event, genre)) &&
+        (isBroadLocation || matchesLocation(event, location));
+    });
+  diagnostic.rawCount = rows.length;
+  diagnostic.matchedCount = results.length;
+  diagnostic.cached = true;
+  diagnostic.cacheWindow = "6 hours shared across Gigmate visitors";
+  diagnostic.dateWindow = startDate + " to " + lmlEndDate;
+  diagnostic.limits = "Public feed; maximum seven days from date_from; supported Victorian areas";
+  return results;
+}
+
+function dedupeGigmateEvents(events: GigmateEvent[]): GigmateEvent[] {
+  const unique = new Map<string, GigmateEvent>();
+  for (const event of events) {
+    const key = [event.artist || event.title, event.venue || "", event.city || "", event.date]
+      .map(value => normalText(value).replace(/\s+/g, " ").trim()).join("|");
+    const existing = unique.get(key);
+    if (!existing || [event.artist, event.venue, event.url, event.genre].filter(Boolean).length >
+      [existing.artist, existing.venue, existing.url, existing.genre].filter(Boolean).length) {
+      unique.set(key, event);
+    }
+  }
+  return [...unique.values()].sort((a, b) =>
+    a.date.localeCompare(b.date) ||
+    String(a.time || "").localeCompare(String(b.time || "")) ||
+    a.title.localeCompare(b.title)
+  );
+}
+
+async function searchSupplementalEventSources(
+  query: string, genre: string, startDate: string, endDate: string,
+  location: string, page: number
+): Promise<{ events: GigmateEvent[]; diagnostics: Record<string, unknown>[] }> {
+  const ticketFairyDiagnostic: Record<string, unknown> = {};
+  const lmlDiagnostic: Record<string, unknown> = {};
+  const results = await Promise.allSettled([
+    searchTicketFairy(query, genre, startDate, endDate, location, page, ticketFairyDiagnostic),
+    searchLiveMusicLocator(query, genre, startDate, endDate, location, lmlDiagnostic)
+  ]);
+  const events: GigmateEvent[] = [];
+  const diagnostics: Record<string, unknown>[] = [];
+  const labels = ["Ticket Fairy public event API", "Live Music Locator Australian gig API"];
+  results.forEach((result, index) => {
+    const diagnostic = index === 0 ? ticketFairyDiagnostic : lmlDiagnostic;
+    if (result.status === "fulfilled") {
+      events.push(...result.value);
+      if (!diagnostic.name) diagnostic.name = labels[index];
+      if (diagnostic.matchedCount == null) diagnostic.matchedCount = result.value.length;
+      diagnostics.push(diagnostic);
+    } else {
+      diagnostics.push({ name: labels[index], error: String(result.reason || "Source unavailable") });
+    }
+  });
+  return { events: dedupeGigmateEvents(events), diagnostics };
+}
+
 async function searchCentralEventCatalogue(
   query: string,
   location: string,
@@ -646,8 +873,12 @@ async function searchCentralEventCatalogue(
     // Use saved records while they are fresh. Once older than 12 hours, refresh
     // from the free catalogue so newly announced/cancelled events can be reflected.
     if (events.length === 0 || !catalogueFresh) return null;
+    const supplemental = await searchSupplementalEventSources(query, genre, startDate, endDate, location, page);
+    const mergedEvents = dedupeGigmateEvents([...events, ...supplemental.events]).slice(0, 100);
+    const savedSupplemental = await persistGigmateCatalogueEvents(supplemental.events);
+    const combinedTotal = total + supplemental.events.length;
     return json({
-      events,
+      events: mergedEvents,
       errors: [],
       providerDiagnostics: [{
         name: "Gigmate central event catalogue",
@@ -656,21 +887,21 @@ async function searchCentralEventCatalogue(
         page,
         pageSize: 100,
         newestSeenAt: new Date(newestSeenAt).toISOString(),
-        providers: [...new Set(events.map((event: any) => String(event?.source || "")))].filter(Boolean)
-      }],
+        providers: [...new Set(mergedEvents.map((event: any) => String(event?.source || "")))].filter(Boolean)
+      }, ...supplemental.diagnostics, ...(savedSupplemental ? [{ name: "Gigmate central event catalogue", savedToDatabase: savedSupplemental }] : [])],
       pagination: {
         mode: "catalogue",
         page,
         pageSize: 100,
-        total,
-        numberOfPages: Math.max(1, Math.ceil(total / 100)),
-        hasMore: page * 100 < total
+        total: combinedTotal,
+        numberOfPages: Math.max(1, Math.ceil(combinedTotal / 100)),
+        hasMore: page * 100 < total || supplemental.diagnostics.some((diagnostic: any) => Boolean(diagnostic.hasMore))
       },
       rateLimited: false,
       allEventsSetupRequired: false,
       setupRequired: [],
-      coverageNote: "Searches Gigmate's centrally synced event catalogue. Results depend on the coverage and licences of connected sources; independent gigs not published to those sources may be missing.",
-      source: { id: "gigmate-catalogue", name: "Gigmate central event catalogue" }
+      coverageNote: "Searches Gigmate's saved catalogue and supplements it with public Ticket Fairy listings and Live Music Locator local gigs. Live Music Locator is limited to seven days in supported Victorian areas.",
+      source: { id: "gigmate-multi-source", name: "Gigmate event sources" }
     });
   } catch (error) {
     console.warn("Gigmate central event catalogue search failed: " + String(error));
@@ -835,7 +1066,27 @@ Deno.serve(async (request: Request) => {
         }
       }
 
-      const catalogueSaved = await persistTicketsCatalogueEvents(ticketsEventsToPersist);
+
+      // Search the free supplemental feeds even if the primary feed has no
+      // matches. Save their results into the shared catalogue for reuse.
+      const supplemental = await searchSupplementalEventSources(
+        userQuery, genre, startDate, endDate, location, requestedPage
+      );
+      diagnostics.push(...supplemental.diagnostics);
+      const mergedEvents = dedupeGigmateEvents([...events, ...supplemental.events]);
+      const mergedTotal = mergedEvents.length;
+      events = mergedEvents.slice(0, 100);
+      pagination = {
+        ...pagination,
+        page: requestedPage,
+        pageSize: 100,
+        total: Math.max(Number(pagination.total || 0), mergedTotal),
+        numberOfPages: Math.max(1, Math.ceil(Math.max(Number(pagination.total || 0), mergedTotal) / 100)),
+        hasMore: Boolean(pagination.hasMore) || mergedTotal > 100 ||
+          supplemental.diagnostics.some((diagnostic: any) => Boolean(diagnostic.hasMore))
+      };
+
+      const catalogueSaved = await persistGigmateCatalogueEvents([...ticketsEventsToPersist, ...supplemental.events]);
       if (catalogueSaved) {
         diagnostics.push({
           name: "Gigmate central event catalogue",
@@ -852,8 +1103,8 @@ Deno.serve(async (request: Request) => {
         rateLimited: Boolean(pagination?.quotaLimited),
         allEventsSetupRequired: false,
         setupRequired: [],
-        coverageNote: "Gigmate searches its own stored event catalogue first. When a search has not yet been stored, it checks the free Tickets.dev global ticket-event catalogue, filters by location, genre and date, and saves matching music results for future searches. Coverage is limited to events indexed from supported ticket marketplaces; independent pub and bar gigs may be missing.",
-        source: { id: "ticketsdev", name: "Tickets.dev", url: "https://tickets.dev/events-api" }
+        coverageNote: "Gigmate searches its saved catalogue plus Tickets.dev, Ticket Fairy public event listings and Live Music Locator local gigs. Ticket Fairy covers events published on its platform; Live Music Locator adds local Victorian gigs for the first seven days of the selected date window. Other independent gigs may still be missing.",
+        source: { id: "gigmate-multi-source", name: "Gigmate event sources" }
       });
     } catch (error) {
       const message = String((error as Error)?.message || error);
