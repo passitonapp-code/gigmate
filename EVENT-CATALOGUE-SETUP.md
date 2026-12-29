@@ -98,3 +98,11 @@ The rotation uses free/public or licensed local feeds. It does not call Tickets.
 Known, saved events are searched in Gigmate's database, not by making a provider request for every visitor. Exact provider pages are shared in the database cache, and permanent catalogue records are served to all visitors. This lowers duplicate upstream API usage.
 
 One million registered users is not a guaranteed capacity level. There has not yet been a one-million-user concurrent load test. Supabase compute, database connections, Edge Function concurrency, read throughput, cache hit rate and provider limits still need staged load testing and capacity planning as the app grows.
+
+
+## Global artist coverage expansion — December 29, 2026
+The live search function now includes the Commusic Center global music feed and Nextkt public artist directory/marketplace in addition to the existing providers. Commusic pages are cached by global offset and its permitted event rows are saved to the durable catalogue with visible attribution. Nextkt artist-directory and artist-event pages are cached independently of city; Nextkt results are retained in the shared query cache pending a review of permanent redistribution terms.
+
+Named artist searches scan up to 20 Tickets.dev pages (up to 2,000 provider results), including Anywhere. TicketSea and Ticket Fairy artist-query pages are cached globally and filtered by city in Gigmate. Exact search responses use the versioned six-hour `gigmate_search_result_cache`; provider pages use `gigmate_public_feed_cache`.
+
+The existing background location queue uses the durable source worker. Its provider diagnostics are now scoped correctly, and Commusic is included as a persistent source. This expands coverage but does not guarantee every band's gigs or one-million-user capacity; source coverage and Supabase throughput still require monitoring and staged load tests.
