@@ -139,4 +139,6 @@ Gigmate does not use JamBase, a paid AllEvents enterprise feed, Ticketmaster, or
 - Gigmate matches the documented second-level categories `INC4SC1` (Music) and `INC4SC9` (Pop Concerts), joins each programme to its dated occurrences and venue name, and indexes only occurrences in the selected date range.
 - Attribution: Leisure and Cultural Services Department, Hong Kong SAR Government / DATA.GOV.HK. DATA.GOV.HK encourages reuse of public datasets; its FAQ says uses are unrestricted except resale of the data and subject to applicable dataset terms.
 - Images are not copied. Listings link back to the official LCSD programme catalogue and retain the source XML reference.
+- The companion **Events on Sale through URBTIX** dataset is also imported from its daily dated XML batch (`URBTIX_eventBatch_YYYYMMDD.xml`). Gigmate keeps only `MAIN_CAT=Music`, expands each performance into its own dated listing, and retains the official performance URL. Its DATA.GOV.HK page specifies daily updates and provides the dated XML endpoint.
+- DATA.GOV.HK says commercial and non-commercial re-use is free, with re-use subject to dataset terms and no resale of the data.
 - Feed cache: 12 hours; public catalogue records are persisted for search.
