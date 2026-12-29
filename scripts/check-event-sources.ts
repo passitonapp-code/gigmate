@@ -146,6 +146,8 @@ const worker = await Deno.readTextFile("service-worker.js");
 assert(edgeCode.includes("https://www.ticketfairy.com/api/v1/events/listing"), "Ticket Fairy public API is missing");
 assert(edgeCode.includes("https://api.lml.live/gigs/query"), "Live Music Locator public API is missing");
 assert(edgeCode.includes("searchSupplementalEventSources"), "Supplemental sources are not part of the search flow");
+assert(edgeCode.includes("if (!usedAllEvents && apiKey)") && edgeCode.includes("catch (primaryError)"),
+  "Supplemental feeds must still be searched if Tickets.dev is unconfigured or rate-limited");
 assert(edgeCode.includes("persistGigmateCatalogueEvents") &&
   edgeCode.includes('livemusiclocator: "lml-"') && edgeCode.includes('ticketfairy: "ticketfairy-"'),
   "Supplemental provider results are not saved to Gigmate's central catalogue");
