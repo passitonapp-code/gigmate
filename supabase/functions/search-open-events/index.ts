@@ -1620,8 +1620,7 @@ async function searchHongKongLcsd(
           const performanceUrl = xmlTextValue(performance, "REFERENCE_LINK") || eventUrl;
           const performanceRef = xmlTextValue(performance, "REF_NO");
           if (!title) continue;
-          urbtixPerformanceCount++;
-          events.push({
+          const urbtixEvent: GigmateEvent = {
             id: "hongkonglcsd-urbtix-" + String(eventCode || eventTitle).replace(/\s+/g, "-") +
               "-" + String(performanceRef || eventDate) + "-" + eventDate,
             source: "hongkonglcsd",
@@ -1636,7 +1635,12 @@ async function searchHongKongLcsd(
             url: performanceUrl || eventUrl || "https://www.urbtix.hk/",
             sourceUrl: "https://data.gov.hk/en-data/dataset/hk-lcsd-event-urbtix-event",
             image: undefined
-          });
+          };
+          const urbtixHaystack = normalText([urbtixEvent.title, urbtixEvent.genre || "", urbtixEvent.venue || ""].join(" "));
+          if (query && !urbtixHaystack.includes(normalText(query))) continue;
+          if (genre && !matchesGenre(urbtixEvent, genre)) continue;
+          urbtixPerformanceCount++;
+          events.push(urbtixEvent);
         }
       }
       break;
