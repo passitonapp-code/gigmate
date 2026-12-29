@@ -6,7 +6,7 @@ const corsHeaders = {
 
 type GigmateEvent = {
   id: string;
-  source: "ticketsdev" | "allevents" | "ticketfairy" | "livemusiclocator" | "ticketsea" | "suumer" | "malro" | "brisbanemusic" | "helsinkievents" | "hongkonglcsd" | "commusicenter" | "nextkt" | "headliner" | "openagenda" | "goabase" | "kdj";
+  source: "ticketsdev" | "allevents" | "ticketfairy" | "livemusiclocator" | "ticketsea" | "suumer" | "malro" | "brisbanemusic" | "helsinkievents" | "hongkonglcsd" | "commusicenter" | "nextkt" | "headliner" | "openagenda" | "goabase" | "kdj" | "jazzlive";
   title: string;
   artist?: string;
   genre?: string;
@@ -2376,6 +2376,139 @@ async function searchKdjEvents(
   return events;
 }
 
+const JAZZ_LIVE_REGIONS: Record<string, {
+  name: string;
+  country: string;
+  calendarUrl: string;
+  docsUrl: string;
+}> = {
+  us: { name: "US", country: "United States", calendarUrl: "https://clubgre2jazz.com/us/calendar/", docsUrl: "https://clubgre2jazz.com/us/developers/" },
+  ca: { name: "Canada", country: "Canada", calendarUrl: "https://clubgre2jazz.com/ca/calendar/", docsUrl: "https://clubgre2jazz.com/ca/developers/" },
+  uk: { name: "UK", country: "United Kingdom", calendarUrl: "https://clubgre2jazz.com/uk/whats-on/", docsUrl: "https://clubgre2jazz.com/uk/developers/" },
+  fr: { name: "France", country: "France", calendarUrl: "https://clubgre2jazz.com/fr/agenda/", docsUrl: "https://clubgre2jazz.com/fr/developers/" }
+};
+
+function normaliseJazzLiveEvent(item: any, regionCode: string, payload: any): GigmateEvent | null {
+  const region = JAZZ_LIVE_REGIONS[regionCode];
+  if (!region || !item || typeof item !== "object") return null;
+  const title = clean(item.title || "", 250);
+  const date = dateOnly(item.start);
+  const eventUrl = String(item.event_url || "");
+  if (!title || !date || !/^https:\/\/clubgre2jazz\.com\//i.test(eventUrl)) return null;
+
+  // Use only CC BY fields. Photos, ticket URLs, prices and third-party descriptions are excluded.
+  const style = clean(item.style || "", 120);
+  const genre = style ? "Jazz, " + style : "Jazz";
+  const rawStart = String(item.start || "");
+  const timeMatch = rawStart.match(/T(\d{2}:\d{2})/);
+  const attribution = payload?.attribution || {};
+  const licence = payload?.license || {};
+
+  return {
+    id: "jazzlive-" + regionCode + "-" + clean(item.id || eventUrl, 200),
+    source: "jazzlive",
+    title,
+    artist: clean(item.artist || "", 250) || undefined,
+    genre,
+    venue: clean(item.venue || "", 180) || undefined,
+    city: clean(item.city || "", 120) || undefined,
+    country: region.country,
+    date,
+    time: timeMatch ? timeMatch[1] : undefined,
+    url: eventUrl,
+    sourceUrl: eventUrl,
+    sourceName: "Jazz Live " + region.name,
+    sourceInfoUrl: region.docsUrl,
+    attributionName: String(attribution.text || ("Data: Jazz Live " + region.name + " (clubgre2jazz.com)")),
+    attributionUrl: String(attribution.url || region.calendarUrl),
+    licenceName: "CC BY 4.0",
+    licenceUrl: String(licence.url || "https://creativecommons.org/licenses/by/4.0/")
+  };
+}
+
+async function searchJazzLiveEvents(
+  query: string, genre: string, startDate: string, endDate: string,
+  location: string, page: number, diagnostic: Record<string, unknown>
+): Promise<GigmateEvent[]> {
+  diagnostic.name = "Jazz Live CC BY 4.0 regional music feeds";
+  diagnostic.regions = ["US", "Canada", "UK", "France"];
+  diagnostic.credentials = "Public JSON API; no API key";
+  diagnostic.cacheWindow = "12 hours shared across all Gigmate users, one cache key per region";
+  diagnostic.attribution = "Jazz Live regional calendar credit is retained on every event";
+  diagnostic.licence = "CC BY 4.0; attribution required";
+  diagnostic.dataPolicy = "Query-time read-through only. Gigmate uses event title, artist, venue, city, date, style and Jazz Live event page only. Photos, ticket URLs, prices and third-party descriptions are not copied.";
+
+  const regionResults = await Promise.allSettled(
+    Object.keys(JAZZ_LIVE_REGIONS).map(async regionCode => {
+      const region = JAZZ_LIVE_REGIONS[regionCode];
+      return await fetchSharedPayload(
+        "jazzlive:v1:events:" + regionCode,
+        async () => {
+          const response = await fetch("https://clubgre2jazz.com/" + regionCode + "/api/v1/events.json", {
+            headers: {
+              "Accept": "application/json",
+              "User-Agent": "Gigmate/1.0 (https://passitonapp-code.github.io/gigmate/)"
+            },
+            signal: AbortSignal.timeout(20000)
+          });
+          if (!response.ok) throw new Error("Jazz Live " + region.name + " HTTP " + response.status);
+          const payload = await response.json();
+          if (payload?.license?.id !== "CC-BY-4.0") {
+            throw new Error("Jazz Live " + region.name + " did not return the documented CC-BY-4.0 event licence.");
+          }
+          if (!Array.isArray(payload?.events)) throw new Error("Jazz Live " + region.name + " returned no events array.");
+          return payload;
+        },
+        "Jazz Live " + region.name + " CC BY 4.0 feed",
+        12 * 60 * 60 * 1000
+      );
+    })
+  );
+
+  const events: GigmateEvent[] = [];
+  const regionDiagnostics: Array<{region:string;raw:number;matched:number;error?:string}> = [];
+  let errors = 0;
+  regionResults.forEach((result, index) => {
+    const regionCode = Object.keys(JAZZ_LIVE_REGIONS)[index];
+    const region = JAZZ_LIVE_REGIONS[regionCode];
+    if (result.status !== "fulfilled") {
+      errors++;
+      regionDiagnostics.push({ region: region.name, raw: 0, matched: 0, error: String(result.reason || "Source unavailable") });
+      return;
+    }
+    const payload = result.value;
+    const rows = Array.isArray(payload?.events) ? payload.events : [];
+    let matched = 0;
+    for (const item of rows) {
+      const event = normaliseJazzLiveEvent(item, regionCode, payload);
+      if (!event || event.date < startDate || event.date > endDate) continue;
+      if (!matchesLocation(event, location)) continue;
+      if (genre && !matchesGenre(event, genre)) continue;
+      if (query && !normalText([event.title, event.artist, event.venue, event.city].join(" ")).includes(normalText(query))) continue;
+      events.push(event);
+      matched++;
+    }
+    regionDiagnostics.push({ region: region.name, raw: rows.length, matched });
+  });
+
+  const deduped = dedupeGigmateEvents(events).sort((a,b) =>
+    a.date.localeCompare(b.date) || String(a.time || "").localeCompare(String(b.time || ""))
+  );
+  const start = Math.max(0, (Math.max(1,page) - 1) * 100);
+  const paged = deduped.slice(start, start + 100);
+  diagnostic.rawCount = regionDiagnostics.reduce((n,x)=>n+x.raw,0);
+  diagnostic.matchedCount = deduped.length;
+  diagnostic.totalAvailable = deduped.length;
+  diagnostic.page = page;
+  diagnostic.numberOfPages = Math.max(1, Math.ceil(deduped.length / 100));
+  diagnostic.hasMore = start + 100 < deduped.length;
+  diagnostic.feedErrors = errors;
+  diagnostic.regionalFeeds = regionDiagnostics;
+  diagnostic.sharedCache = true;
+  if (errors) diagnostic.error = errors + " of 4 Jazz Live regional feeds could not be read; coverage may be incomplete.";
+  return paged;
+}
+
 function normaliseGoabaseParty(item: any): GigmateEvent | null {
   if (!item || !item.id) return null;
   if (/cancelled|canceled|postponed/i.test(String(item.nameStatus || ""))) return null;
@@ -2750,6 +2883,7 @@ async function searchSupplementalEventSources(
   const openagenda: Record<string, unknown> = {};
   const goabase: Record<string, unknown> = {};
   const kdj: Record<string, unknown> = {};
+  const jazzlive: Record<string, unknown> = {};
   const results = await Promise.allSettled([
     searchNextktEvents(query, genre, startDate, endDate, location, page, nextkt),
     searchTicketFairy(query, genre, startDate, endDate, location, page, ticketFairy),
@@ -2767,9 +2901,10 @@ async function searchSupplementalEventSources(
     searchHeadlinerEvents(query, genre, startDate, endDate, location, headliner),
     searchOpenAgendaEvents(query, genre, startDate, endDate, location, openagenda),
     searchGoabaseEvents(query, genre, startDate, endDate, location, goabase),
-    searchKdjEvents(query, genre, startDate, endDate, location, kdj)
+    searchKdjEvents(query, genre, startDate, endDate, location, kdj),
+    searchJazzLiveEvents(query, genre, startDate, endDate, location, page, jazzlive)
   ]);
-  const records = [nextkt, ticketFairy, lml, ticketSea, suumer, malro, brisbane, helsinki, hongkong, headliner, openagenda, goabase, kdj];
+  const records = [nextkt, ticketFairy, lml, ticketSea, suumer, malro, brisbane, helsinki, hongkong, headliner, openagenda, goabase, kdj, jazzlive];
   const labels = [
     "Nextkt marketplace and artist directory",
     "Ticket Fairy public event API",
@@ -2783,7 +2918,8 @@ async function searchSupplementalEventSources(
     "Headliner.guide city venue music feeds",
     "OpenAgenda worldwide public cultural agendas",
     "Goabase worldwide psytrance and Goa parties",
-    "K-DJ worldwide live music and DJ events"
+    "K-DJ worldwide live music and DJ events",
+    "Jazz Live US, Canada, UK and France CC BY 4.0 feeds"
   ];
   const events: GigmateEvent[] = [];
   const diagnostics: Record<string, unknown>[] = [];
@@ -2804,7 +2940,7 @@ async function searchSupplementalEventSources(
 function makeSearchResultCacheKey(query: string, location: string, genre: string, startDate: string, endDate: string, page: number): string {
   const parts = [query, location || "anywhere", genre, startDate, endDate, String(page)]
     .map(value => normalText(value).replace(/\\s+/g, " ").trim());
-  return "gigmate-search-v8:" + parts.map(value => encodeURIComponent(value)).join("|");
+  return "gigmate-search-v9:" + parts.map(value => encodeURIComponent(value)).join("|");
 }
 
 async function readSearchResultCache(searchKey: string): Promise<any | null> {
@@ -3004,7 +3140,7 @@ async function searchCentralEventCatalogue(
       rateLimited: false,
       allEventsSetupRequired: false,
       setupRequired: [],
-      coverageNote: "Searches Gigmate's shared worldwide catalogue plus Tickets.dev, TicketSea, Ticket Fairy, Headliner.guide city venue feeds, OpenAgenda public cultural agendas (when configured), and Goabase psytrance/Goa parties, with regional public feeds from Suumer, Live Music Locator, Brisbane City Council, Helsinki Linked Events and Hong Kong LCSD. Provider coverage varies; no source guarantees every independent gig.",
+      coverageNote: "Searches Gigmate's shared worldwide catalogue plus Tickets.dev, TicketSea, Ticket Fairy, Headliner.guide city venue feeds, K-DJ worldwide music/DJ events, Jazz Live regional CC BY 4.0 jazz feeds (US, Canada, UK and France), OpenAgenda public cultural agendas (when configured), and Goabase psytrance/Goa parties, with regional public feeds from Suumer, Live Music Locator, Brisbane City Council, Helsinki Linked Events and Hong Kong LCSD. Jazz Live is read-through cached for 12 hours and is not bulk-copied into the central catalogue. Provider coverage varies; no source guarantees every independent gig.",
       source: { id: "gigmate-multi-source", name: "Gigmate event sources" }
     });
   } catch (error) {
@@ -3377,7 +3513,7 @@ Deno.serve(async (request: Request) => {
         rateLimited: Boolean(pagination?.quotaLimited),
         allEventsSetupRequired: false,
         setupRequired: [],
-        coverageNote: "Gigmate searches its shared worldwide catalogue plus Tickets.dev, TicketSea, Ticket Fairy, Headliner.guide city venue feeds, OpenAgenda public cultural agendas (when configured) and Goabase psytrance/Goa parties. Regional public feeds add Suumer (US), Live Music Locator (Australia), Brisbane City Council, Helsinki Linked Events and Hong Kong LCSD. Coverage varies by source and location; independent gigs may still be missing.",
+        coverageNote: "Gigmate searches its shared worldwide catalogue plus Tickets.dev, TicketSea, Ticket Fairy, Headliner.guide city venue feeds, OpenAgenda public cultural agendas (when configured), Goabase psytrance/Goa parties and Jazz Live CC BY 4.0 regional calendars in the US, Canada, UK and France. Regional public feeds add Suumer (US), Live Music Locator (Australia), Brisbane City Council, Helsinki Linked Events and Hong Kong LCSD. Coverage varies by source and location; independent gigs may still be missing.",
         source: { id: "gigmate-multi-source", name: "Gigmate event sources" }
       };
       await writeSearchResultCache(searchCacheKey, userQuery, location, genre, startDate, endDate, searchPayload);
