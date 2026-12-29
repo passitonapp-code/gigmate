@@ -979,7 +979,7 @@
       msg += " · AllEvents city music results, page " + activeSearchPage +
         " (" + String(pagination.total || 0) + " events returned on this page).";
     } else if (pagination.total != null) {
-      msg += " · " + String(diagnostics[0]?.name || "Event catalogue") + " page " + activeSearchPage +
+      msg += " · " + "Multiple event sources" + " page " + activeSearchPage +
         " of " + String(pagination.numberOfPages || 1) +
         " (" + String(pagination.total) + " catalogue events in this result set).";
     }
