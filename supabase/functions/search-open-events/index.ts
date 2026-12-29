@@ -3712,15 +3712,44 @@ async function syncMusickAustraliaCatalogue(startDate: string, endDate: string, 
   );
   const totalAvailable = Math.max(events.length, Number(payload?.meta?.total || rows.length));
   const returnedLimit = Number(payload?.meta?.limit || rows.length);
-  const snapshotComplete = totalAvailable <= rows.length && rows.length > 0;
+  const totalPages = Math.max(1, Math.ceil(totalAvailable / Math.max(1, returnedLimit)));
+
+  // Persist the first-page checkpoint and cumulative progress so scheduled
+  // runs can resume from the next offset instead of repeatedly fetching page 1.
+  let priorSaved = 0;
+  let snapshotCheckpoint = checkpoint;
+  const stateUrl = new URL(credentials.url + "/rest/v1/gigmate_event_sync_state");
+  stateUrl.searchParams.set("provider", "eq.musick-au");
+  stateUrl.searchParams.set("select", "records_upserted,initial_checkpoint_at");
+  stateUrl.searchParams.set("limit", "1");
+  const stateResponse = await fetch(stateUrl, {
+    headers: {
+      "apikey": credentials.key,
+      "Authorization": "Bearer " + credentials.key,
+      "Accept": "application/json"
+    },
+    signal: AbortSignal.timeout(10000)
+  });
+  if (!stateResponse.ok) {
+    throw new Error("Musick sync-state read returned HTTP " + stateResponse.status);
+  }
+  const stateRows = await stateResponse.json().catch(() => []);
+  const currentState = Array.isArray(stateRows) ? stateRows[0] : null;
+  priorSaved = Number(currentState?.records_upserted || 0);
+  if (currentState?.initial_checkpoint_at) {
+    snapshotCheckpoint = String(currentState.initial_checkpoint_at);
+  }
+
+  const snapshotComplete = requestedPage >= totalPages && rows.length > 0;
   const saved = await persistGigmateCatalogueEvents(events);
+  const cumulativeSaved = (requestedPage === 1 ? 0 : priorSaved) + saved;
 
   let staleRecordsDeactivated = 0;
   if (snapshotComplete && saved >= events.length && events.length > 0) {
     const staleUrl = new URL(credentials.url + "/rest/v1/gigmate_event_catalogue");
     staleUrl.searchParams.set("provider", "eq.musick");
     staleUrl.searchParams.set("status", "eq.active");
-    staleUrl.searchParams.set("last_seen_at", "lt." + checkpoint);
+    staleUrl.searchParams.set("last_seen_at", "lt." + snapshotCheckpoint);
     const staleResponse = await fetch(staleUrl, {
       method: "PATCH",
       headers: {
@@ -3739,17 +3768,17 @@ async function syncMusickAustraliaCatalogue(startDate: string, endDate: string, 
     staleRecordsDeactivated = Array.isArray(staleRows) ? staleRows.length : 0;
   }
 
-  const partialMessage = snapshotComplete
-    ? null
-    : "Partial national snapshot: API returned " + rows.length + " of " + totalAvailable + " reported gigs (effective limit " + returnedLimit + "). Existing records were not deactivated.";
   await updateMusickSyncState({
     last_page_at: new Date().toISOString(),
     last_success_at: new Date().toISOString(),
     initial_sync_complete: snapshotComplete,
-    records_upserted: saved,
-    last_error: partialMessage,
+    initial_total_pages: totalPages,
+    initial_checkpoint_at: snapshotCheckpoint,
+    next_cursor: snapshotComplete ? null : String(requestedPage + 1),
+    records_upserted: cumulativeSaved,
+    last_error: null,
     sync_lock_until: null,
-    retry_after_at: new Date(Date.now() + 23 * 60 * 60 * 1000).toISOString()
+    retry_after_at: new Date(Date.now() + (snapshotComplete ? 23 * 60 * 60 * 1000 : 10 * 60 * 1000)).toISOString()
   });
 
   return {
@@ -3761,6 +3790,9 @@ async function syncMusickAustraliaCatalogue(startDate: string, endDate: string, 
     recordsNormalised: events.length,
     recordsSaved: saved,
     totalAvailable,
+    totalPages,
+    nextPage: snapshotComplete ? null : requestedPage + 1,
+    cumulativeRecordsSaved: cumulativeSaved,
     requestedLimit,
     effectiveLimit: returnedLimit,
     rateLimitHeaders: Object.fromEntries([...response.headers.entries()].filter(([name]) => /rate|quota/i.test(name))),
