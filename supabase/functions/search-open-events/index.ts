@@ -725,7 +725,7 @@ async function searchTicketFairy(
   diagnostic.name = "Ticket Fairy public event API";
   diagnostic.rawCount = rows.length;
   diagnostic.matchedCount = results.length;
-  diagnostic.totalAvailable = totalAvailable;
+  diagnostic.totalAvailable = (query || genre) ? undefined : totalAvailable;
   diagnostic.page = diagnosticPage;
   diagnostic.numberOfPages = diagnosticPages;
   diagnostic.hasMore = Boolean(pageInfo.nextCursor || diagnosticPage < diagnosticPages);
@@ -1447,7 +1447,7 @@ async function searchHelsinkiLinkedEvents(
     );
   diagnostic.rawCount = rows.length;
   diagnostic.matchedCount = results.length;
-  diagnostic.totalAvailable = Number(payload?.meta?.count || rows.length);
+  diagnostic.totalAvailable = (query || genre) ? undefined : Number(payload?.meta?.count || rows.length);
   diagnostic.page = page;
   diagnostic.pageSize = pageSize;
   diagnostic.hasMore = Boolean(payload?.meta?.next);
