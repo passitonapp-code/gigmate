@@ -80,6 +80,21 @@ console.log("Ticket Fairy sample fields: " + JSON.stringify({
   } : null
 }));
 
+console.log("\nTicket Fairy NLWeb natural-language event search");
+for (const city of ["Melbourne", "London"]) {
+  const askUrl = new URL("https://www.ticketfairy.com/ask");
+  askUrl.searchParams.set("query", "rock gigs in " + city);
+  const response = await fetch(askUrl, {
+    headers: { "Accept": "application/json" },
+    signal: AbortSignal.timeout(30000)
+  });
+  const payload = await readJson(response, "Ticket Fairy NLWeb " + city);
+  const results = Array.isArray(payload?.results) ? payload.results : [];
+  console.log("Ticket Fairy Ask " + city + ": HTTP " + response.status +
+    " · results=" + results.length + " · sample=" + JSON.stringify(results[0] || null).slice(0, 1400));
+  assert(response.ok, "Ticket Fairy Ask " + city + " returned HTTP " + response.status);
+}
+
 // Live Music Locator public feed: no key, and a maximum seven-day window.
 const lmlUrl = new URL("https://api.lml.live/gigs/query");
 lmlUrl.searchParams.set("location", "melbourne");
