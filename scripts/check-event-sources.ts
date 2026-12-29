@@ -162,48 +162,9 @@ for (const [town, category] of [
   }
 }
 
-console.log("\nGigora public worldwide concert search probe");
-try {
-  const url = new URL("https://gigora.live/api/ai/events");
-  url.searchParams.set("city", "London");
-  url.searchParams.set("from", today);
-  url.searchParams.set("to", oneYear);
-  url.searchParams.set("limit", "10");
-  const response = await fetch(url, {
-    headers: { "Accept": "application/json", "User-Agent": "Gigmate/1.0 (worldwide concert discovery)" },
-    signal: AbortSignal.timeout(20000)
-  });
-  const payload = await readJson(response, "Gigora worldwide concert API");
-  const rows = Array.isArray(payload?.events) ? payload.events :
-    Array.isArray(payload?.data?.events) ? payload.data.events :
-    Array.isArray(payload?.results) ? payload.results :
-    Array.isArray(payload?.data) ? payload.data : [];
-  console.log("Gigora London: HTTP " + response.status + " · count=" + rows.length +
-    " · total=" + String(payload?.total ?? payload?.meta?.total ?? "unknown") +
-    " · sample=" + JSON.stringify(rows.slice(0, 2)).slice(0, 1800));
-  assert(response.ok, "Gigora returned HTTP " + response.status);
-} catch (error) {
-  console.log("Gigora public search unavailable in this runner: " + String(error).slice(0, 500));
-}
-
-console.log("\nOpenStreetMap Calendar global community events probe");
-try {
-  const response = await fetch("https://osmcal.org/api/v2/events/", {
-    headers: { "Accept": "application/json", "Client-App": "Gigmate/1.0" },
-    signal: AbortSignal.timeout(20000)
-  });
-  const payload = await readJson(response, "OSMCAL community events");
-  const rows = Array.isArray(payload) ? payload : Array.isArray(payload?.events) ? payload.events : [];
-  console.log("OSMCAL upcoming global events: HTTP " + response.status + " · count=" + rows.length +
-    " · sample=" + JSON.stringify(rows.slice(0, 3)).slice(0, 1800));
-  assert(response.ok, "OSMCAL returned HTTP " + response.status);
-} catch (error) {
-  console.log("OSMCAL public event feed unavailable in this runner: " + String(error).slice(0, 500));
-}
-
 console.log("\nMALRO public CC BY 4.0 open event API probe");
 async function queryMalro(sql: string): Promise<any> {
-  const url = "https://malro.org/sql/" + encodeURI(sql) + "?format=json";
+  const url = "https://malro.org/sql/query?query=" + encodeURIComponent(sql) + "&format=json";
   const response = await fetch(url, {
     headers: { "Accept": "application/json" },
     signal: AbortSignal.timeout(30000)
@@ -220,7 +181,10 @@ try {
     "SELECT events.*, MIN(calendar.start) AS next_start FROM calendar " +
     "INNER JOIN events USING (id) " +
     "WHERE events.status='published' AND calendar.start >= strftime('%Y-%m-%d','now') " +
-    "GROUP BY events.id ORDER BY next_start LIMIT 25"
+    "AND (lower(coalesce(events.type,'')) LIKE '%concert%' OR lower(coalesce(events.type,'')) LIKE '%music%' " +
+    "OR lower(coalesce(events.type,'')) LIKE '%opera%' OR lower(coalesce(events.type,'')) LIKE '%orchestra%' " +
+    "OR lower(coalesce(events.type,'')) LIKE '%festival%') " +
+    "GROUP BY events.id ORDER BY next_start LIMIT 50"
   );
   console.log("MALRO upcoming published events: " + JSON.stringify(malroUpcoming).slice(0, 5000));
 } catch (error) {
@@ -464,17 +428,12 @@ assert(edgeCode.includes('url.searchParams.set("section_type", "none")') &&
   edgeCode.includes('"ticketfairy-v2"') && edgeCode.includes('const searchTerm = query || cityTerm || genre || ""'),
   "Ticket Fairy must use the valid date-filter mode and search all events when no query is given");
 assert(edgeCode.includes("https://api.lml.live/gigs/query"), "Live Music Locator public API is missing");
-assert(edgeCode.includes("https://gigora.live/api/ai/events") &&
-  edgeCode.includes("async function searchGigora") &&
-  edgeCode.includes("15 * 60 * 1000") &&
-  edgeCode.includes('"gigora", "Gigora"') === false &&
-  !edgeCode.includes('gigora: "gigora-"'),
-  "Gigora on-demand worldwide concert search is missing or being bulk-copied into the permanent catalogue");
-assert(edgeCode.includes("https://osmcal.org/api/v2/events/") &&
-  edgeCode.includes("async function searchOsmcal") &&
-  edgeCode.includes("musicPattern.test(haystack)") &&
-  !edgeCode.includes('osmcal: "osmcal-"'),
-  "OpenStreetMap Calendar music-event search is missing or is being bulk-copied into the permanent catalogue");
+assert(edgeCode.includes("https://malro.org/sql/query") &&
+  edgeCode.includes("async function searchMalro") &&
+  edgeCode.includes("LIMIT 75") &&
+  edgeCode.includes("CC BY 4.0") &&
+  edgeCode.includes("MALRO open cultural event database"),
+  "MALRO open, no-auth event database integration is missing");
 assert(edgeCode.includes("https://suumer.com/api/v1/events") &&
   edgeCode.includes("async function searchSuumer") &&
   edgeCode.includes('url.searchParams.set("category", category)') && edgeCode.includes('"live_music", "local_band", "dj_set"') &&
@@ -511,7 +470,7 @@ assert(app.includes('$("result-summary").hidden = true') &&
   app.includes('$("source-note").hidden = false') &&
   app.includes('$("results").hidden = true') &&
   app.includes('$("results").hidden = false') &&
-  app.includes('if (!events.length) {\\n      return;') &&
+  /if \\(!events\\.length\\) \\{\\s*return;/.test(app) &&
   app.includes('if (all.length)') &&
   html.includes('id="result-summary" class="result-summary" hidden') &&
   html.includes('id="source-note" class="source-note" hidden') &&
