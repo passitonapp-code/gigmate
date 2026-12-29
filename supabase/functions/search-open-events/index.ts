@@ -1271,7 +1271,7 @@ async function searchGigora(
   const normalized = rows.map(normaliseGigoraEvent)
     .filter((event: GigmateEvent | null): event is GigmateEvent => !!event);
   const cityTerm = city ? normalText(city) : "";
-  const results = normalized.filter(event =>
+  const results = normalized.filter((event: GigmateEvent) =>
     event.date >= startDate && event.date <= endDate &&
     (!cityTerm || normalText([event.city,event.region,event.country].join(" ")).includes(cityTerm)) &&
     (!query || normalText([event.title,event.artist,event.venue].join(" ")).includes(normalText(query))) &&
@@ -1343,7 +1343,7 @@ async function searchOsmcal(
   const normalized = rows.map(normaliseOsmcalEvent)
     .filter((event: GigmateEvent | null): event is GigmateEvent => !!event);
   const cityTerm = city ? normalText(city) : "";
-  const results = normalized.filter(event => {
+  const results = normalized.filter((event: GigmateEvent) => {
     const haystack = normalText([event.title,event.description,event.genre,event.artist].join(" "));
     return event.date >= startDate && event.date <= endDate &&
       musicPattern.test(haystack) && !nonMusicPattern.test(haystack) &&
