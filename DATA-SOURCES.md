@@ -109,3 +109,22 @@ Gigmate does not use JamBase, a paid AllEvents enterprise feed, Ticketmaster, or
 - Query upcoming published music-related events only; use a short shared query cache and retain organiser/booking links.
 - MALRO site content is CC BY 4.0 except where a record states otherwise. Gigmate credits MALRO and does not bulk mirror its database.
 - Source: https://malro.org and https://github.com/charnould/malro
+
+
+### 6. Brisbane City Council — public music-event datasets
+
+- Dataset: https://data.brisbane.qld.gov.au/explore/dataset/music-events/
+- API: `GET https://data.brisbane.qld.gov.au/api/explore/v2.1/catalog/datasets/music-events/records`
+- Additional datasets checked: `creative-events` and `brisbane-powerhouse-events`, filtered to `primaryeventtype = "Music"`.
+- The music dataset is a daily updated extract from Brisbane City Council's Trumba music listings; the source calendar exposes up to 1,000 upcoming records.
+- Licence: Creative Commons Attribution 4.0 (CC BY 4.0). Gigmate attributes Brisbane City Council and keeps the Council event page link.
+- Gigmate filters out obvious classes, exercise sessions and children's rhyme-time programmes, retaining concerts, bands, live music and other gig listings.
+- Results are stored in the shared catalogue and cached for 12 hours. The feed covers Brisbane, Queensland only.
+
+### 7. Helsinki Linked Events — metropolitan public event API
+
+- API: https://api.hel.fi/linkedevents/v1/event/
+- Gigmate queries the music keyword `yso:p1808`, includes venue details, and restricts events to the chosen date window.
+- The feed includes Helsinki metropolitan listings; venue and municipal location metadata are used for local filtering.
+- Licence: City of Helsinki Linked Events data is generally CC BY 4.0. Gigmate does not copy event images because some images carry narrower event-only licences.
+- Results are stored in the shared catalogue and cached for six hours. Attribution: Helsinki Linked Events / City of Helsinki.
