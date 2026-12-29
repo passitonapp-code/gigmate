@@ -878,7 +878,7 @@ async function searchCentralEventCatalogue(
     const supplemental = await searchSupplementalEventSources(query, genre, startDate, endDate, location, page);
     const mergedEvents = dedupeGigmateEvents([...events, ...supplemental.events]).slice(0, 100);
     const savedSupplemental = await persistGigmateCatalogueEvents(supplemental.events);
-    const combinedTotal = total + supplemental.events.length;
+    const combinedTotal = Math.max(total, mergedEvents.length);
     return json({
       events: mergedEvents,
       errors: [],
