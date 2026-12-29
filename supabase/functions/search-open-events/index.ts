@@ -3573,6 +3573,7 @@ async function searchDurableGigSources(
 ): Promise<{ events: GigmateEvent[]; diagnostics: Record<string, unknown>[] }> {
   const lml: Record<string, unknown> = {};
   const suumer: Record<string, unknown> = {};
+  const malro: Record<string, unknown> = {};
    const brisbane: Record<string, unknown> = {};
   const helsinki: Record<string, unknown> = {};
   const hongkong: Record<string, unknown> = {};
@@ -3609,6 +3610,9 @@ async function searchDurableGigSources(
       diagnostics.push({ name: names[index], error: String(result.reason || "Source unavailable") });
     }
   });
+  malro.name = "MALRO global catalogue";
+  malro.skipped = "City-by-city MALRO queries are disabled; the daily global refresh runs separately.";
+  diagnostics.push(malro);
   return { events: dedupeGigmateEvents(events), diagnostics };
 }
 
