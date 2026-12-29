@@ -874,6 +874,7 @@
 
     $("result-summary").hidden = true;
     $("result-summary").textContent = "";
+    $("source-note").hidden = true;
     if (!append) $("results").innerHTML = "";
 
     const openPromise = supabase.functions.invoke("search-open-events", {
@@ -936,6 +937,7 @@
     }
 
     if (all.length) {
+      $("source-note").hidden = false;
       const diagnostics = openResult.data?.providerDiagnostics || [];
       let msg = all.length + " results shown";
       if (pagination.total != null) msg += " · " + String(pagination.total) + " matching gigs";
@@ -946,6 +948,7 @@
     } else {
       $("result-summary").textContent = "";
       $("result-summary").hidden = true;
+      $("source-note").hidden = true;
       $("results").innerHTML = "";
     }
   }
