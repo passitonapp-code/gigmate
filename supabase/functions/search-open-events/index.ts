@@ -1910,6 +1910,185 @@ async function searchMalro(
   return results;
 }
 
+
+function expandMalroEventOccurrences(
+  item: any,
+  startDate: string,
+  endDate: string
+): GigmateEvent[] {
+  const base = normaliseMalroEvent(item);
+  if (!base) return [];
+  const calendarRows = parseMalroJson(item?.calendar);
+  if (!Array.isArray(calendarRows) || calendarRows.length === 0) {
+    return base.date >= startDate && base.date <= endDate ? [base] : [];
+  }
+  const eventId = String(item?.id || base.id.replace(/^malro-/, ""));
+  const occurrences = calendarRows
+    .map((occurrence: any) => {
+      const start = String(occurrence?.start || "");
+      const date = dateOnly(start);
+      return { start, date };
+    })
+    .filter((occurrence: { start: string; date: string }) =>
+      !!occurrence.date && occurrence.date >= startDate && occurrence.date <= endDate
+    )
+    .sort((a: { start: string }, b: { start: string }) => a.start.localeCompare(b.start))
+    .slice(0, 52);
+  return occurrences.map((occurrence: { start: string; date: string }) => ({
+    ...base,
+    id: "malro-" + eventId + "-" + occurrence.start.replace(/[^0-9]/g, ""),
+    date: occurrence.date,
+    time: occurrence.start.includes("T") ? occurrence.start.slice(11, 16) : base.time,
+    updatedAt: String(item?.updated_at || "") || undefined
+  }));
+}
+
+async function syncMalroGlobalCataloguePage(
+  startDate: string,
+  endDate: string
+): Promise<Record<string, unknown>> {
+  const credentials = sharedCacheCredentials();
+  if (!credentials) throw new Error("Supabase service credentials are unavailable for MALRO bulk sync.");
+  const stateUrl = credentials.url +
+    "/rest/v1/gigmate_event_sync_state?provider=eq.malro-bulk&select=provider,next_cursor,initial_sync_complete,last_success_at,initial_checkpoint_at,records_upserted";
+  const stateResponse = await fetch(stateUrl, {
+    headers: { "apikey": credentials.key, "Authorization": "Bearer " + credentials.key, "Accept": "application/json" },
+    signal: AbortSignal.timeout(10000)
+  });
+  if (!stateResponse.ok) throw new Error("Could not read MALRO bulk-sync cursor: HTTP " + stateResponse.status);
+  const stateRows = await stateResponse.json();
+  const state = Array.isArray(stateRows) ? stateRows[0] : null;
+  if (!state) throw new Error("MALRO bulk-sync state row has not been installed.");
+
+  const now = new Date();
+  const lastSuccess = state.last_success_at ? Date.parse(state.last_success_at) : 0;
+  if (state.initial_sync_complete && Number.isFinite(lastSuccess) &&
+      now.getTime() - lastSuccess < 23 * 60 * 60 * 1000) {
+    return {
+      ok: true, skipped: true,
+      reason: "The latest complete MALRO snapshot is less than 23 hours old.",
+      recordsUpserted: Number(state.records_upserted || 0),
+      lastSuccessAt: state.last_success_at
+    };
+  }
+
+  const startingNewSnapshot = state.initial_sync_complete === true || !state.initial_checkpoint_at;
+  const checkpoint = startingNewSnapshot ? now.toISOString() : String(state.initial_checkpoint_at);
+  const lastId = startingNewSnapshot ? "" : String(state.next_cursor || "");
+  const pageSize = 250;
+  const currentYear = now.getUTCFullYear();
+  const nextYear = currentYear + 1;
+  const typeTerms = [
+    "concert", "opera", "orchestra", "festival", "hard_rock", "rock",
+    "metal", "punk", "blues", "jazz", "folk", "rap", "hip_hop", "rnb",
+    "reggae", "country", "soul", "funk", "pop", "electro", "world_music",
+    "songs+varieties", "lyrical_singing"
+  ];
+  const escapeSql = (value: string) => value.replace(/'/g, "''");
+  const musicPredicate = typeTerms
+    .map(term => "lower(coalesce(type,'')) LIKE '%" + escapeSql(term) + "%'")
+    .join(" OR ");
+  const cursorPredicate = lastId ? " AND id > '" + escapeSql(lastId) + "'" : "";
+  const sql = "SELECT * FROM events WHERE status='published' " +
+    "AND (calendar LIKE '%" + currentYear + "-%' OR calendar LIKE '%" + nextYear + "-%') " +
+    "AND (" + musicPredicate + ")" + cursorPredicate +
+    " ORDER BY id LIMIT " + pageSize;
+  const url = "https://malro.org/sql/" + encodeURI(sql) + "?format=json";
+  const response = await fetch(url, {
+    headers: { "Accept": "application/json", "User-Agent": "Gigmate/1.0 (MALRO paginated open-data mirror)" },
+    signal: AbortSignal.timeout(25000)
+  });
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error("MALRO global page HTTP " + response.status + ": " + detail.slice(0, 500));
+  }
+  const payload = await response.json();
+  const rows = Array.isArray(payload) ? payload : Array.isArray(payload?.data) ? payload.data : null;
+  if (!rows) throw new Error("MALRO global page did not return an event array.");
+
+  const expanded = dedupeGigmateEvents(rows.flatMap((item: any) =>
+    expandMalroEventOccurrences(item, startDate, endDate)
+  ));
+  const saved = await persistGigmateCatalogueEvents(expanded);
+  if (expanded.length && saved !== expanded.length) {
+    throw new Error("MALRO page was only partly saved (" + saved + "/" + expanded.length + "). The cursor was not advanced.");
+  }
+
+  const isComplete = rows.length < pageSize;
+  const nextCursor = isComplete ? "" : String(rows[rows.length - 1]?.id || "");
+  if (!isComplete && !nextCursor) {
+    throw new Error("MALRO returned a full page without a stable event ID; cursor was not advanced.");
+  }
+  const accumulated = (startingNewSnapshot ? 0 : Number(state.records_upserted || 0)) + saved;
+  const statePatch: Record<string, unknown> = {
+    provider: "malro-bulk",
+    sync_mode: "cursor",
+    next_cursor: nextCursor,
+    initial_sync_complete: isComplete,
+    initial_checkpoint_at: isComplete ? null : checkpoint,
+    last_page_at: now.toISOString(),
+    records_upserted: accumulated,
+    last_error: null,
+    updated_at: now.toISOString()
+  };
+  if (isComplete) {
+    const staleUrl = new URL(credentials.url + "/rest/v1/gigmate_event_catalogue");
+    staleUrl.searchParams.set("provider", "eq.malro");
+    staleUrl.searchParams.set("status", "eq.active");
+    staleUrl.searchParams.set("last_seen_at", "lt." + checkpoint);
+    const staleResponse = await fetch(staleUrl, {
+      method: "PATCH",
+      headers: {
+        "apikey": credentials.key, "Authorization": "Bearer " + credentials.key,
+        "Content-Type": "application/json", "Prefer": "return=representation"
+      },
+      body: JSON.stringify({ status: "inactive", updated_at: now.toISOString() }),
+      signal: AbortSignal.timeout(15000)
+    });
+    if (!staleResponse.ok) {
+      const detail = await staleResponse.text();
+      throw new Error("MALRO stale-event cleanup failed: HTTP " + staleResponse.status + " " + detail.slice(0, 250));
+    }
+    const staleRows = await staleResponse.json().catch(() => []);
+    statePatch.last_success_at = now.toISOString();
+    statePatch.last_pruned_on = now.toISOString().slice(0, 10);
+    statePatch.initial_checkpoint_at = null;
+    statePatch.stale_events_deactivated = Array.isArray(staleRows) ? staleRows.length : 0;
+  }
+
+  const patchResponse = await fetch(
+    credentials.url + "/rest/v1/gigmate_event_sync_state?provider=eq.malro-bulk",
+    {
+      method: "PATCH",
+      headers: {
+        "apikey": credentials.key, "Authorization": "Bearer " + credentials.key,
+        "Content-Type": "application/json", "Prefer": "return=minimal"
+      },
+      body: JSON.stringify(statePatch),
+      signal: AbortSignal.timeout(10000)
+    }
+  );
+  if (!patchResponse.ok) {
+    const detail = await patchResponse.text();
+    throw new Error("Could not save MALRO bulk-sync cursor: HTTP " + patchResponse.status + " " + detail.slice(0, 300));
+  }
+
+  return {
+    ok: true,
+    provider: "MALRO",
+    lastId: lastId || null,
+    sourceRows: rows.length,
+    upcomingGigOccurrences: expanded.length,
+    recordsSaved: saved,
+    recordsUpsertedInSnapshot: accumulated,
+    nextCursor: nextCursor || null,
+    snapshotComplete: isComplete,
+    staleEventsDeactivated: statePatch.stale_events_deactivated || 0,
+    pageSize,
+    requestRate: "one paginated MALRO request per scheduled minute"
+  };
+}
+
 function normaliseNextktEvent(item: any, artistName = ""): GigmateEvent | null {
   const rawDate = String(item?.startsAt || item?.startAt || item?.startDate || item?.date || "");
   const date = dateOnly(rawDate);
@@ -2979,7 +3158,9 @@ async function searchSupplementalEventSources(
     searchLiveMusicLocator(query, genre, startDate, endDate, location, lml),
     searchTicketSea(query, genre, startDate, endDate, location, page, ticketSea),
     searchSuumer(query, genre, startDate, endDate, location, suumer),
-    searchMalro(query, genre, startDate, endDate, location, malro),
+    normalText(String(location).split(",")[0]) === "anywhere"
+      ? Promise.resolve([])
+      : searchMalro(query, genre, startDate, endDate, location, malro),
     searchBrisbaneCouncilMusic(query, genre, startDate, endDate, location, page, brisbane),
     searchHelsinkiLinkedEvents(query, genre, startDate, endDate, location, page, helsinki),
     searchHongKongLcsd(query, genre, startDate, endDate, location, hongkong),
@@ -3372,6 +3553,36 @@ Deno.serve(async (request: Request) => {
 
   try {
     const input = await request.json();
+    if (input?.malroBulkMode === true) {
+      const token = request.headers.get("x-gigmate-ingest-token") || "";
+      if (!(await validateGigmateIngestToken(token))) {
+        return json({ error: "Unauthorized MALRO bulk-ingestion request." }, 401);
+      }
+      try {
+        const result = await syncMalroGlobalCataloguePage(
+          String(input.startDate || new Date().toISOString().slice(0, 10)),
+          String(input.endDate || addDays(new Date().toISOString().slice(0, 10), 365))
+        );
+        return json(result);
+      } catch (error) {
+        const message = String(error || "MALRO bulk sync failed").slice(0, 600);
+        const credentials = sharedCacheCredentials();
+        if (credentials) {
+          await fetch(credentials.url + "/rest/v1/gigmate_event_sync_state?provider=eq.malro-bulk", {
+            method: "PATCH",
+            headers: {
+              "apikey": credentials.key, "Authorization": "Bearer " + credentials.key,
+              "Content-Type": "application/json", "Prefer": "return=minimal"
+            },
+            body: JSON.stringify({ last_error: message, updated_at: new Date().toISOString() }),
+            signal: AbortSignal.timeout(8000)
+          }).catch(() => undefined);
+        }
+        console.error("MALRO bulk sync failed: " + message);
+        return json({ ok: false, provider: "MALRO", error: message }, 502);
+      }
+    }
+
     const ingestMode = input?.ingestMode === true;
     if (ingestMode) {
       const token = request.headers.get("x-gigmate-ingest-token") || "";
