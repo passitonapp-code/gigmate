@@ -7,7 +7,7 @@ const durableEnd = source.indexOf("Deno.serve(async (request: Request) =>", dura
 assert.ok(durableStart >= 0 && durableEnd > durableStart, "Durable ingestion function must exist.");
 const durable = source.slice(durableStart, durableEnd);
 
-assert.match(source, /https:\/\/malro\.org\/sql\/" \+ encodeURIComponent\(sql\)/, "MALRO must pass encoded SQL in the documented path parameter.");
+assert.match(source, /https:\/\/malro\.org\/sql\/" \+ encodeURI\(sql\)/, "MALRO must pass encodeURI()-encoded SQL in the documented path parameter.");
 assert.match(source, /countryCodes: Record<string, string>/, "MALRO country names must map to ISO country codes.");
 assert.match(source, /LIKE '%hard_rock%'/, "MALRO catalogue queries must include rock genres.");
 assert.match(source, /LIKE '%metal%'/, "MALRO catalogue queries must include metal.");
