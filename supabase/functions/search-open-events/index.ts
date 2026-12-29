@@ -1934,9 +1934,13 @@ function expandMalroEventOccurrences(
     )
     .sort((a: { start: string }, b: { start: string }) => a.start.localeCompare(b.start))
     .slice(0, 52);
-  return occurrences.map((occurrence: { start: string; date: string }) => ({
+  return occurrences.map((occurrence: { start: string; date: string }, index: number) => ({
     ...base,
-    id: "malro-" + eventId + "-" + occurrence.start.replace(/[^0-9]/g, ""),
+    // Preserve the original city-import ID for the first occurrence so the
+    // global mirror enriches the existing record instead of duplicating it.
+    id: index === 0
+      ? "malro-" + eventId
+      : "malro-" + eventId + "-" + occurrence.start.replace(/[^0-9]/g, ""),
     date: occurrence.date,
     time: occurrence.start.includes("T") ? occurrence.start.slice(11, 16) : base.time,
     updatedAt: String(item?.updated_at || "") || undefined
@@ -2022,7 +2026,7 @@ async function syncMalroGlobalCataloguePage(
   const accumulated = (startingNewSnapshot ? 0 : Number(state.records_upserted || 0)) + saved;
   const statePatch: Record<string, unknown> = {
     provider: "malro-bulk",
-    sync_mode: "cursor",
+    sync_mode: "initial",
     next_cursor: nextCursor,
     initial_sync_complete: isComplete,
     initial_checkpoint_at: isComplete ? null : checkpoint,
