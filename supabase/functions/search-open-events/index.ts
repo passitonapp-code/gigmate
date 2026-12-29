@@ -3164,9 +3164,10 @@ async function searchSupplementalEventSources(
     searchLiveMusicLocator(query, genre, startDate, endDate, location, lml),
     searchTicketSea(query, genre, startDate, endDate, location, page, ticketSea),
     searchSuumer(query, genre, startDate, endDate, location, suumer),
-    normalText(String(location).split(",")[0]) === "anywhere"
-      ? Promise.resolve([])
-      : searchMalro(query, genre, startDate, endDate, location, malro),
+    // MALRO's live probe found no published 2026–2027 events (25 published
+    // rows in total). Avoid 289 repeated empty city reads; the separate daily
+    // global bulk check will automatically pick up future source additions.
+    Promise.resolve([]),
     searchBrisbaneCouncilMusic(query, genre, startDate, endDate, location, page, brisbane),
     searchHelsinkiLinkedEvents(query, genre, startDate, endDate, location, page, helsinki),
     searchHongKongLcsd(query, genre, startDate, endDate, location, hongkong),
