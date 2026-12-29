@@ -14,9 +14,9 @@ assert.ok(cacheHelper.includes("gigmate_public_feed_cache"),
   "provider query-page freshness must use Supabase's persistent cache");
 assert.ok(cacheHelper.includes("fetched_at") && cacheHelper.includes("ttlMs"),
   "provider cache freshness must honour stored timestamps and TTLs");
-assert.ok(central.includes("if (events.length === 0) return null;"),
+assert.ok(central.includes("An empty catalogue result is still a successful search."),
   "saved catalogue matches must be served even when upstream provider cache is cold or rate-limited");
-assert.ok(central.includes("durable search database"),
+assert.ok(central.includes("shared database only; provider ingestion is scheduled centrally"),
   "the shared catalogue must be the durable search source, not gated by upstream cache freshness");
 assert.ok(!central.includes("primarySearchAlreadyCached"),
   "a cold upstream cache must not suppress already indexed gigs");
@@ -79,7 +79,17 @@ assert.ok(edge.includes("const ttlMs = eventCount === 0"),
   "empty search results must expire more quickly than positive results");
 assert.ok(edge.includes("gigmate-search-v13:"),
   "the new search architecture must invalidate old shared search responses");
+assert.ok(edge.includes("async function syncMalroGlobalCataloguePage(") &&
+  edge.includes("input?.malroBulkMode === true"),
+  "MALRO bulk catalogue imports must use an authenticated scheduled path");
+assert.ok(edge.includes("const pageSize = 250;") &&
+  edge.includes("ORDER BY id LIMIT ") && edge.includes("nextCursor"),
+  "MALRO bulk import must paginate respectfully with a stable keyset cursor");
+assert.ok(edge.includes("expandMalroEventOccurrences") &&
+  edge.includes(".slice(0, 52)"),
+  "MALRO recurring events must expand to separately searchable dated gigs");
+assert.ok(edge.includes("one paginated MALRO request per scheduled minute"),
+  "MALRO bulk sync must throttle requests to one per minute");
 
 console.log("PASS: visitor searches are central-database-only; scheduled ingestion, compact storage, Headliner refresh, and cache controls are enforced.");
 
-console.log("PASS: shared provider caches, worldwide artist scans, OpenAgenda/Goabase/K-DJ and licence-safe Jazz Live read-through are wired.");
