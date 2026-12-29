@@ -1,0 +1,33 @@
+name: Validate Gigmate pull requests
+
+on:
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Check JavaScript and app manifest
+        run: |
+          node --check app.js
+          node -e "JSON.parse(require('node:fs').readFileSync('manifest.webmanifest', 'utf8'))"
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check event search functions
+        run: |
+          deno check supabase/functions/search-open-events/index.ts
+          deno check supabase/functions/search-nearby-specials/index.ts
+      - name: Verify zero-results UI
+        run: node scripts/check-zero-results-ui.mjs
+      - name: Verify global search and shared cache
+        run: |
+          node scripts/check-global-search.mjs
+          node scripts/check-search-cache-gate.mjs
