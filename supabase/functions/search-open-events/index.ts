@@ -3642,7 +3642,7 @@ function normaliseMusickGig(item: any): GigmateEvent | null {
   };
 }
 
-async function syncMusickAustraliaCatalogue(startDate: string, endDate: string): Promise<Record<string, unknown>> {
+async function syncMusickAustraliaCatalogue(startDate: string, endDate: string, page = 1): Promise<Record<string, unknown>> {
   const credentials = sharedCacheCredentials();
   if (!credentials) {
     return { ok: false, provider: "Musick", error: "Gigmate shared database credentials are unavailable." };
@@ -3669,11 +3669,13 @@ async function syncMusickAustraliaCatalogue(startDate: string, endDate: string):
   }
 
   const checkpoint = new Date().toISOString();
-  const requestedLimit = 20000;
+  const requestedLimit = 100;
+  const requestedPage = Math.max(1, Math.min(9999, Math.floor(Number(page) || 1)));
   const url = new URL("https://" + apiHost + "/v1/gigs");
   url.searchParams.set("from", startDate);
   url.searchParams.set("to", endDate);
   url.searchParams.set("limit", String(requestedLimit));
+  url.searchParams.set("page", String(requestedPage));
 
   const response = await fetch(url, {
     headers: {
@@ -3753,6 +3755,7 @@ async function syncMusickAustraliaCatalogue(startDate: string, endDate: string):
     ok: true,
     provider: "Musick",
     scope: "Australia-wide",
+    page: requestedPage,
     recordsReturned: rows.length,
     recordsNormalised: events.length,
     recordsSaved: saved,
@@ -3828,7 +3831,7 @@ Deno.serve(async (request: Request) => {
       try {
         const startDate = String(input.startDate || new Date().toISOString().slice(0, 10));
         const endDate = String(input.endDate || addDays(startDate, 365));
-        const result = await syncMusickAustraliaCatalogue(startDate, endDate);
+        const result = await syncMusickAustraliaCatalogue(startDate, endDate, Number(input.page) || 1);
         return json(result);
       } catch (error) {
         const message = String(error || "Musick Australia-wide sync failed").slice(0, 700);
