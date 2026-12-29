@@ -6,7 +6,7 @@ const corsHeaders = {
 
 type GigmateEvent = {
   id: string;
-  source: "ticketsdev" | "allevents" | "ticketfairy" | "livemusiclocator" | "ticketsea" | "suumer" | "malro" | "brisbanemusic" | "helsinkievents" | "hongkonglcsd";
+  source: "ticketsdev" | "allevents" | "ticketfairy" | "livemusiclocator" | "ticketsea" | "suumer" | "malro" | "brisbanemusic" | "helsinkievents" | "hongkonglcsd" | "commusicenter" | "nextkt";
   title: string;
   artist?: string;
   genre?: string;
@@ -286,11 +286,14 @@ async function persistGigmateCatalogueEvents(events: GigmateEvent[]): Promise<nu
   if (!credentials || !events.length) return 0;
   const prefixes: Record<string, string> = {
     ticketsdev: "ticketsdev-",
+    ticketfairy: "ticketfairy-",
+    ticketsea: "ticketsea-",
     livemusiclocator: "lml-",
     suumer: "suumer-",
     brisbanemusic: "brisbanemusic-",
     helsinkievents: "helsinkievents-",
-    hongkonglcsd: "hongkonglcsd-"
+    hongkonglcsd: "hongkonglcsd-",
+    commusicenter: "commusicenter-"
   };
   const now = new Date().toISOString();
   const uniqueEvents = new Map<string, GigmateEvent>();
@@ -870,6 +873,71 @@ function normaliseTicketSeaEvent(item: any): GigmateEvent | null {
     description: description || undefined,
     image: String(item?.imageURL || item?.image || "") || undefined
   };
+}
+
+function normaliseCommusicEvent(item: any): GigmateEvent | null {
+  let rawDateValue = item?.startsAt || item?.startAt || item?.startDate ||
+    item?.start_at || item?.start_datetime || item?.eventDate ||
+    item?.event_date || item?.date || item?.datetime || "";
+  if (typeof rawDateValue === "number") {
+    rawDateValue = new Date(rawDateValue < 1000000000000 ? rawDateValue * 1000 : rawDateValue).toISOString();
+  }
+  const rawDate = String(rawDateValue || "");
+  const date = dateOnly(rawDate);
+  const title = String(item?.name || item?.title || item?.eventName || item?.event_name || "").trim();
+  if (!date || !title) return null;
+  const venueValue = item?.venue || item?.place || item?.location || {};
+  const venue = typeof venueValue === "string" ? venueValue : String(venueValue?.name || item?.venueName || item?.venue_name || "");
+  const lineup = Array.isArray(item?.lineup) ? item.lineup : Array.isArray(item?.artists) ? item.artists : Array.isArray(item?.performers) ? item.performers : [];
+  const artist = lineup.map((value: any) => typeof value === "string" ? value : value?.name || value?.artistName || value?.artist_name || "").filter(Boolean).join(", ");
+  const city = String(item?.city || item?.venueCity || item?.venue_city || venueValue?.city || item?.town || "");
+  const country = String(item?.country || item?.countryName || item?.country_name || venueValue?.country || item?.countryCode || "");
+  const id = String(item?.id || item?.eventId || item?.event_id || item?.slug || [title, date, city, venue].join("-"));
+  const eventUrl = String(item?.url || item?.eventUrl || item?.event_url || item?.sourceUrl || "");
+  return {
+    id: "commusicenter-" + id, source: "commusicenter", title, artist: artist || undefined,
+    genre: String(item?.genre || item?.category || item?.type || "") || undefined,
+    venue: venue || undefined, city: city || undefined,
+    region: String(item?.region || item?.state || venueValue?.region || "") || undefined,
+    country: country || undefined, date,
+    time: String(item?.localTime || item?.time || (rawDate.includes("T") ? rawDate.slice(11,16) : "")) || undefined,
+    url: eventUrl || undefined, description: String(item?.description || item?.summary || "") || undefined,
+    image: String(item?.imageUrl || item?.image || "") || undefined
+  };
+}
+
+async function searchCommusicEvents(query: string, genre: string, startDate: string, endDate: string, location: string, diagnostic: Record<string, unknown>): Promise<GigmateEvent[]> {
+  const pageSize = 50, pageLimit = 20;
+  const all: GigmateEvent[] = [];
+  let pagesFetched = 0, rawCount = 0, truncated = false;
+  for (let offset = 0; offset < pageLimit * pageSize; offset += pageSize) {
+    const cacheKey = "commusicenter:events:global:offset:" + offset;
+    const payload = await fetchSharedPayload(cacheKey, async () => {
+      const url = new URL("https://commusicenter.com/api/v1/events");
+      url.searchParams.set("limit", String(pageSize));
+      url.searchParams.set("offset", String(offset));
+      const response = await fetch(url, { headers: { "Accept": "application/json", "User-Agent": "Gigmate/1.0 (https://passitonapp-code.github.io/gigmate/)" }, signal: AbortSignal.timeout(20000) });
+      if (!response.ok) throw new Error("Commusic Center HTTP " + response.status + ": " + (await response.text()).slice(0, 250));
+      return await response.json();
+    }, "Commusic Center public live music dataset", 24 * 60 * 60 * 1000);
+    const rows = Array.isArray(payload) ? payload : Array.isArray(payload?.events) ? payload.events : Array.isArray(payload?.data?.events) ? payload.data.events : [];
+    pagesFetched++; rawCount += rows.length;
+    for (const item of rows) { const event = normaliseCommusicEvent(item); if (event) all.push(event); }
+    if (rows.length < pageSize) break;
+    if (offset + pageSize >= pageLimit * pageSize) truncated = true;
+  }
+  const unique = dedupeGigmateEvents(all), term = normalText(query).trim();
+  const matching = unique.filter(event => event.date >= startDate && event.date <= endDate &&
+    matchesLocation(event, location) &&
+    (!term || normalText([event.title, event.artist, event.venue, event.description].join(" ")).includes(term)) &&
+    (!genre || matchesGenre(event, genre)));
+  diagnostic.name = "Commusic Center global live music dataset";
+  diagnostic.rawCount = rawCount; diagnostic.pagesFetched = pagesFetched;
+  diagnostic.catalogueEvents = unique.length; diagnostic.matchedCount = matching.length;
+  diagnostic.cacheWindow = "24 hours shared across all Gigmate visitors";
+  diagnostic.hasMore = truncated;
+  diagnostic.attribution = "Visible link to https://commusicenter.com/data";
+  return matching;
 }
 
 async function searchTicketSea(
@@ -1740,6 +1808,7 @@ async function searchSupplementalEventSources(
   location: string, page: number
 ): Promise<{ events: GigmateEvent[]; diagnostics: Record<string, unknown>[] }> {
   const ticketFairyDiagnostic: Record<string, unknown> = {};
+  const ticketSeaDiagnostic: Record<string, unknown> = {};
   const lmlDiagnostic: Record<string, unknown> = {};
   const ticketSeaDiagnostic: Record<string, unknown> = {};
   const suumerDiagnostic: Record<string, unknown> = {};
@@ -1791,6 +1860,59 @@ async function searchSupplementalEventSources(
     }
   });
   return { events: dedupeGigmateEvents(events), diagnostics };
+}
+
+function makeSearchResultCacheKey(query: string, location: string, genre: string, startDate: string, endDate: string, page: number): string {
+  const parts = [query, location || "anywhere", genre, startDate, endDate, String(page)]
+    .map(value => normalText(value).replace(/\\s+/g, " ").trim());
+  return "gigmate-search-v1:" + parts.map(value => encodeURIComponent(value)).join("|");
+}
+
+async function readSearchResultCache(searchKey: string): Promise<any | null> {
+  const credentials = sharedCacheCredentials();
+  if (!credentials) return null;
+  try {
+    const url = new URL(credentials.url + "/rest/v1/gigmate_search_result_cache");
+    url.searchParams.set("search_key", "eq." + searchKey);
+    url.searchParams.set("expires_at", "gt." + new Date().toISOString());
+    url.searchParams.set("select", "payload");
+    url.searchParams.set("limit", "1");
+    const response = await fetch(url, {
+      headers: { "apikey": credentials.key, "Authorization": "Bearer " + credentials.key, "Accept": "application/json" },
+      signal: AbortSignal.timeout(5000)
+    });
+    if (!response.ok) return null;
+    const rows = await response.json();
+    return Array.isArray(rows) && rows[0]?.payload ? rows[0].payload : null;
+  } catch (error) {
+    console.warn("Gigmate full-search cache read failed: " + String(error));
+    return null;
+  }
+}
+
+async function writeSearchResultCache(searchKey: string, query: string, location: string, genre: string, startDate: string, endDate: string, payload: any): Promise<void> {
+  const credentials = sharedCacheCredentials();
+  if (!credentials) return;
+  try {
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + 6 * 60 * 60 * 1000);
+    const response = await fetch(credentials.url + "/rest/v1/gigmate_search_result_cache?on_conflict=search_key", {
+      method: "POST",
+      headers: {
+        "apikey": credentials.key, "Authorization": "Bearer " + credentials.key,
+        "Content-Type": "application/json", "Prefer": "resolution=merge-duplicates,return=minimal"
+      },
+      body: JSON.stringify({
+        search_key: searchKey, query_text: query, location_text: location || "anywhere",
+        genre_text: genre, start_date: startDate, end_date: endDate,
+        payload, fetched_at: now.toISOString(), expires_at: expiresAt.toISOString()
+      }),
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!response.ok) console.warn("Gigmate full-search cache write returned HTTP " + response.status);
+  } catch (error) {
+    console.warn("Gigmate full-search cache write failed: " + String(error));
+  }
 }
 
 async function hasFreshSharedPayload(cacheKey: string, ttlMs: number): Promise<boolean> {
@@ -1885,7 +2007,7 @@ async function searchCentralEventCatalogue(
 
     const supplemental = await searchSupplementalEventSources(query, genre, startDate, endDate, location, page);
     const mergedEvents = dedupeGigmateEvents([...events, ...supplemental.events]).slice(0, 100);
-    const savedSupplemental = await persistGigmateCatalogueEvents(supplemental.events.filter((event: GigmateEvent) => event.source === "livemusiclocator" || event.source === "suumer" || event.source === "brisbanemusic" || event.source === "helsinkievents" || event.source === "hongkonglcsd"));
+    const savedSupplemental = await persistGigmateCatalogueEvents(supplemental.events.filter((event: GigmateEvent) => ["ticketfairy", "ticketsea", "livemusiclocator", "suumer", "brisbanemusic", "helsinkievents", "hongkonglcsd"].includes(event.source)));
     const supplementalTotal = supplemental.diagnostics.reduce((maximum: number, item: any) =>
       Math.max(maximum, Number(item.totalAvailable || 0)), 0);
     const combinedTotal = Math.max(total, supplementalTotal, mergedEvents.length);
@@ -1989,6 +2111,8 @@ async function searchDurableGigSources(
   const helsinki: Record<string, unknown> = {};
   const hongkong: Record<string, unknown> = {};
   const results = await Promise.allSettled([
+    searchTicketFairy(query, genre, startDate, endDate, location, 1, ticketFairyDiagnostic),
+    searchTicketSea(query, genre, startDate, endDate, location, 1, ticketSeaDiagnostic),
     searchLiveMusicLocator(query, genre, startDate, endDate, location, lml),
     searchSuumer(query, genre, startDate, endDate, location, suumer),
     // Keep the background worker aligned with interactive search: MALRO
@@ -2003,10 +2127,10 @@ async function searchDurableGigSources(
     searchHongKongLcsd(query, genre, startDate, endDate, location, hongkong)
   ]);
   const names = [
-    "Live Music Locator", "Suumer", "MALRO", "Brisbane City Council",
-    "Helsinki Linked Events", "Hong Kong LCSD"
+    "Ticket Fairy", "TicketSea", "Live Music Locator", "Suumer", "MALRO",
+    "Brisbane City Council", "Helsinki Linked Events", "Hong Kong LCSD"
   ];
-  const records = [lml, suumer, malro, brisbane, helsinki, hongkong];
+  const records = [ticketFairyDiagnostic, ticketSeaDiagnostic, lml, suumer, malro, brisbane, helsinki, hongkong];
   const events: GigmateEvent[] = [];
   const diagnostics: Record<string, unknown>[] = [];
   results.forEach((result, index) => {
@@ -2050,7 +2174,7 @@ Deno.serve(async (request: Request) => {
     if (ingestMode) {
       const durable = await searchDurableGigSources(userQuery, genre, startDate, endDate, location);
       const persistable = durable.events.filter(event =>
-        ["livemusiclocator", "suumer", "brisbanemusic", "helsinkievents", "hongkonglcsd"].includes(event.source)
+        ["ticketfairy", "ticketsea", "livemusiclocator", "suumer", "brisbanemusic", "helsinkievents", "hongkonglcsd"].includes(event.source)
       );
       const saved = await persistGigmateCatalogueEvents(persistable);
       const sourceErrors = durable.diagnostics
@@ -2067,10 +2191,20 @@ Deno.serve(async (request: Request) => {
       });
     }
 
+    const searchCacheKey = makeSearchResultCacheKey(userQuery, location, genre, startDate, endDate, requestedPage);
+    const cachedSearchResult = await readSearchResultCache(searchCacheKey);
+    if (cachedSearchResult) {
+      return json({ ...cachedSearchResult, searchCache: { hit: true, shared: true, ttlHours: 6 } });
+    }
+
     const centralCatalogueResponse = await searchCentralEventCatalogue(
       userQuery, location, genre, startDate, endDate, requestedPage
     );
-    if (centralCatalogueResponse) return centralCatalogueResponse;
+    if (centralCatalogueResponse) {
+      const centralPayload = await centralCatalogueResponse.clone().json();
+      await writeSearchResultCache(searchCacheKey, userQuery, location, genre, startDate, endDate, centralPayload);
+      return json({ ...centralPayload, searchCache: { hit: false, saved: true, shared: true, ttlHours: 6 } });
+    }
 
     const apiKey = Deno.env.get("TICKETS_DEV_API_KEY")?.trim() || "";
     // Gigmate currently uses only the free Tickets.dev event catalogue.
@@ -2241,7 +2375,7 @@ Deno.serve(async (request: Request) => {
           supplemental.diagnostics.some((diagnostic: any) => Boolean(diagnostic.hasMore))
       };
 
-      const catalogueSaved = await persistGigmateCatalogueEvents([...ticketsEventsToPersist, ...supplemental.events.filter((event: GigmateEvent) => event.source === "livemusiclocator" || event.source === "suumer" || event.source === "brisbanemusic" || event.source === "helsinkievents" || event.source === "hongkonglcsd")]);
+      const catalogueSaved = await persistGigmateCatalogueEvents([...ticketsEventsToPersist, ...supplemental.events.filter((event: GigmateEvent) => ["ticketfairy", "ticketsea", "livemusiclocator", "suumer", "brisbanemusic", "helsinkievents", "hongkonglcsd"].includes(event.source))]);
       if (catalogueSaved) {
         diagnostics.push({
           name: "Gigmate central event catalogue",
@@ -2250,7 +2384,7 @@ Deno.serve(async (request: Request) => {
         });
       }
 
-      return json({
+      const searchPayload = {
         events,
         errors: [],
         providerDiagnostics: diagnostics,
@@ -2260,7 +2394,9 @@ Deno.serve(async (request: Request) => {
         setupRequired: [],
         coverageNote: "Gigmate searches its saved catalogue plus Tickets.dev, TicketSea worldwide music snapshots, Ticket Fairy, Live Music Locator, Suumer, Brisbane City Council and Helsinki Linked Events. Coverage varies by source and location; independent gigs may still be missing.",
         source: { id: "gigmate-multi-source", name: "Gigmate event sources" }
-      });
+      };
+      await writeSearchResultCache(searchCacheKey, userQuery, location, genre, startDate, endDate, searchPayload);
+      return json({ ...searchPayload, searchCache: { hit: false, saved: true, shared: true, ttlHours: 6 } });
     } catch (error) {
       const message = String((error as Error)?.message || error);
       const dailyLimitReached = message.includes("TICKETS_DAILY_LIMIT") ||
