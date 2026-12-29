@@ -3180,7 +3180,7 @@ async function searchCentralEventCatalogue(
 
     const supplemental = await searchSupplementalEventSources(query, genre, startDate, endDate, location, page);
     const mergedEvents = dedupeGigmateEvents([...events, ...supplemental.events]).slice(0, 100);
-    const savedSupplemental = await persistGigmateCatalogueEvents(supplemental.events.filter((event: GigmateEvent) => ["ticketfairy", "malro", "livemusiclocator", "suumer", "brisbanemusic", "helsinkievents", "hongkonglcsd", "headliner", "openagenda", "goabase", "kdj"].includes(event.source)));
+    const savedSupplemental = await persistGigmateCatalogueEvents(supplemental.events.filter((event: GigmateEvent) => ["malro", "livemusiclocator", "suumer", "brisbanemusic", "helsinkievents", "hongkonglcsd", "headliner", "openagenda", "goabase", "kdj"].includes(event.source)));
     const supplementalTotal = supplemental.diagnostics.reduce((maximum: number, item: any) =>
       Math.max(maximum, Number(item.totalAvailable || 0)), 0);
     const combinedTotal = Math.max(total, supplementalTotal, mergedEvents.length);
@@ -3278,7 +3278,6 @@ async function searchDurableGigSources(
   query: string, genre: string, startDate: string, endDate: string, location: string,
   ingestMode = false
 ): Promise<{ events: GigmateEvent[]; diagnostics: Record<string, unknown>[] }> {
-  const ticketFairy: Record<string, unknown> = {};
   const lml: Record<string, unknown> = {};
   const suumer: Record<string, unknown> = {};
   const malro: Record<string, unknown> = {};
@@ -3290,7 +3289,6 @@ async function searchDurableGigSources(
   const goabase: Record<string, unknown> = {};
   const kdj: Record<string, unknown> = {};
   const results = await Promise.allSettled([
-    searchTicketFairy(query, genre, startDate, endDate, location, 1, ticketFairy),
     searchLiveMusicLocator(query, genre, startDate, endDate, location, lml),
     searchSuumer(query, genre, startDate, endDate, location, suumer),
     searchMalro(query, genre, startDate, endDate, location, malro),
@@ -3303,11 +3301,11 @@ async function searchDurableGigSources(
     searchKdjEvents(query, genre, startDate, endDate, location, kdj)
   ]);
   const names = [
-    "Ticket Fairy", "Live Music Locator", "Suumer", "MALRO",
+    "Live Music Locator", "Suumer", "MALRO",
     "Brisbane City Council", "Helsinki Linked Events", "Hong Kong LCSD",
     "Headliner.guide", "OpenAgenda", "Goabase", "K-DJ.jp"
   ];
-  const records = [ticketFairy, lml, suumer, malro, brisbane, helsinki, hongkong, headliner, openagenda, goabase, kdj];
+  const records = [lml, suumer, malro, brisbane, helsinki, hongkong, headliner, openagenda, goabase, kdj];
   const events: GigmateEvent[] = [];
   const diagnostics: Record<string, unknown>[] = [];
   results.forEach((result, index) => {
@@ -3351,7 +3349,7 @@ Deno.serve(async (request: Request) => {
     if (ingestMode) {
       const durable = await searchDurableGigSources(userQuery, genre, startDate, endDate, location, true);
       const persistable = durable.events.filter(event =>
-        ["ticketfairy", "malro", "livemusiclocator", "suumer", "brisbanemusic", "helsinkievents", "hongkonglcsd", "headliner", "openagenda", "goabase", "kdj"].includes(event.source)
+        ["malro", "livemusiclocator", "suumer", "brisbanemusic", "helsinkievents", "hongkonglcsd", "headliner", "openagenda", "goabase", "kdj"].includes(event.source)
       );
       const saved = await persistGigmateCatalogueEvents(persistable);
       const sourceErrors = durable.diagnostics
@@ -3554,7 +3552,7 @@ Deno.serve(async (request: Request) => {
           supplemental.diagnostics.some((diagnostic: any) => Boolean(diagnostic.hasMore))
       };
 
-      const catalogueSaved = await persistGigmateCatalogueEvents([...ticketsEventsToPersist, ...supplemental.events.filter((event: GigmateEvent) => ["ticketfairy", "malro", "livemusiclocator", "suumer", "brisbanemusic", "helsinkievents", "hongkonglcsd", "headliner", "openagenda", "goabase", "kdj"].includes(event.source))]);
+      const catalogueSaved = await persistGigmateCatalogueEvents([...ticketsEventsToPersist, ...supplemental.events.filter((event: GigmateEvent) => ["malro", "livemusiclocator", "suumer", "brisbanemusic", "helsinkievents", "hongkonglcsd", "headliner", "openagenda", "goabase", "kdj"].includes(event.source))]);
       if (catalogueSaved) {
         diagnostics.push({
           name: "Gigmate central event catalogue",
