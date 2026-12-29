@@ -2024,6 +2024,7 @@ async function syncMalroGlobalCataloguePage(
     throw new Error("MALRO returned a full page without a stable event ID; cursor was not advanced.");
   }
   const accumulated = (startingNewSnapshot ? 0 : Number(state.records_upserted || 0)) + saved;
+  let staleEventsDeactivated = 0;
   const statePatch: Record<string, unknown> = {
     provider: "malro-bulk",
     sync_mode: "initial",
@@ -2032,6 +2033,7 @@ async function syncMalroGlobalCataloguePage(
     initial_checkpoint_at: isComplete ? null : checkpoint,
     last_page_at: now.toISOString(),
     records_upserted: accumulated,
+    sync_lock_until: null,
     last_error: null,
     updated_at: now.toISOString()
   };
@@ -2057,7 +2059,7 @@ async function syncMalroGlobalCataloguePage(
     statePatch.last_success_at = now.toISOString();
     statePatch.last_pruned_on = now.toISOString().slice(0, 10);
     statePatch.initial_checkpoint_at = null;
-    statePatch.stale_events_deactivated = Array.isArray(staleRows) ? staleRows.length : 0;
+    staleEventsDeactivated = Array.isArray(staleRows) ? staleRows.length : 0;
   }
 
   const patchResponse = await fetch(
@@ -2087,7 +2089,7 @@ async function syncMalroGlobalCataloguePage(
     recordsUpsertedInSnapshot: accumulated,
     nextCursor: nextCursor || null,
     snapshotComplete: isComplete,
-    staleEventsDeactivated: statePatch.stale_events_deactivated || 0,
+    staleEventsDeactivated,
     pageSize,
     requestRate: "one paginated MALRO request per scheduled minute"
   };
