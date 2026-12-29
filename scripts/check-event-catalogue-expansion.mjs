@@ -32,13 +32,15 @@ assert.match(musick, /"tsn\.p\.rapidapi\.com"/, "Musick must default to the host
 assert.match(musick, /\/v1\/gigs/, "Musick must use its documented gigs endpoint.");
 assert.match(musick, /searchParams\.set\("from"/, "Musick snapshot must set its start date.");
 assert.match(musick, /searchParams\.set\("to"/, "Musick snapshot must set its end date.");
-assert.match(musick, /requestedLimit = 20000/, "Musick must request a broad national snapshot in one quota-controlled call.");
+assert.match(musick, /requestedLimit = 100/, "Musick must respect the provider's 100-record request limit.");
+assert.ok(musick.includes('url.searchParams.set("offset"') && musick.includes("totalPages") && musick.includes("nextPage"),
+  "Musick national imports must checkpoint and paginate the complete snapshot.");
 assert.match(musick, /X-RapidAPI-Key/, "Musick RapidAPI credentials must be sent server-side.");
 assert.match(source, /source: "musick"/, "Musick records must be normalised into the shared catalogue source.");
 assert.match(source, /musick: "musick-"/, "Musick event IDs must have a dedicated provider prefix.");
 assert.match(source, /input\?\.musickBulkMode === true/, "Musick bulk sync must be restricted to the authenticated ingestion branch.");
 assert.match(source, /await syncMusickAustraliaCatalogue\(/, "Musick ingestion must be invoked by its authenticated bulk branch.");
-assert.match(musick, /Partial national snapshot/, "Incomplete Musick results must be reported rather than treated as full coverage.");
+assert.match(musick, /snapshotComplete/, "Incomplete Musick results must be checkpointed rather than treated as full coverage.");
 assert.match(musick, /snapshotComplete && saved >= events\.length/, "Missing source records may only be deactivated after a complete successful snapshot.");
 assert.doesNotMatch(durable, /syncMusickAustraliaCatalogue|MUSICK_RAPIDAPI/,
   "Musick provider requests must never run from per-user city searches.");
@@ -49,7 +51,7 @@ assert.match(source, /"metal" \+ locationSuffix/, "OpenAgenda must discover meta
 assert.match(source, /const agendaLimit = ingestMode \? 2/, "OpenAgenda ingestion must stay bounded per location.");
 assert.match(source, /url\.searchParams\.append\("if\[\]", field\)/, "OpenAgenda must request a reduced event-field set.");
 assert.match(source, /openAgendaReusableRights\(item\)/, "OpenAgenda events must pass the reusable-licence gate.");
-assert.match(source, /gigmate-search-v13:/, "The updated source integration must invalidate old full-search cache entries.");
+assert.match(source, /gigmate-search-v14:/, "The updated source integration must invalidate old full-search cache entries.");
 
 
 
