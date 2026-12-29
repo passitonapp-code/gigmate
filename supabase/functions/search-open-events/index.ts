@@ -6,7 +6,7 @@ const corsHeaders = {
 
 type GigmateEvent = {
   id: string;
-  source: "ticketsdev" | "allevents" | "ticketfairy" | "livemusiclocator" | "ticketsea" | "suumer" | "malro" | "brisbanemusic" | "helsinkievents" | "hongkonglcsd" | "commusicenter" | "nextkt" | "headliner" | "openagenda" | "goabase" | "kdj" | "jazzlive";
+  source: "ticketsdev" | "allevents" | "ticketfairy" | "livemusiclocator" | "ticketsea" | "suumer" | "malro" | "brisbanemusic" | "helsinkievents" | "hongkonglcsd" | "commusicenter" | "nextkt" | "headliner" | "openagenda" | "goabase" | "kdj" | "jazzlive" | "musick";
   title: string;
   artist?: string;
   genre?: string;
@@ -324,7 +324,8 @@ async function persistGigmateCatalogueEvents(events: GigmateEvent[]): Promise<nu
     headliner: "headliner-",
     openagenda: "openagenda-",
     goabase: "goabase-",
-    kdj: "kdj-"
+    kdj: "kdj-",
+    musick: "musick-"
   };
   const now = new Date().toISOString();
   const uniqueEvents = new Map<string, GigmateEvent>();
@@ -3567,6 +3568,200 @@ async function updateGigmateIngestLocation(
   }
 }
 
+
+async function updateMusickSyncState(values: Record<string, unknown>): Promise<void> {
+  const credentials = sharedCacheCredentials();
+  if (!credentials) return;
+  try {
+    const response = await fetch(
+      credentials.url + "/rest/v1/gigmate_event_sync_state?provider=eq.musick-au",
+      {
+        method: "PATCH",
+        headers: {
+          "apikey": credentials.key,
+          "Authorization": "Bearer " + credentials.key,
+          "Content-Type": "application/json",
+          "Prefer": "return=minimal"
+        },
+        body: JSON.stringify({ ...values, updated_at: new Date().toISOString() }),
+        signal: AbortSignal.timeout(10000)
+      }
+    );
+    if (!response.ok) {
+      console.warn("Musick sync-state update returned HTTP " + response.status);
+    }
+  } catch (error) {
+    console.warn("Musick sync-state update failed: " + String(error));
+  }
+}
+
+function normaliseMusickGig(item: any): GigmateEvent | null {
+  const date = dateOnly(item?.date || item?.starts_on || item?.start_date || item?.start);
+  const title = clean(item?.title || item?.name || "", 250);
+  if (!date || !title || /cancelled|canceled|postponed/i.test(String(item?.status || ""))) return null;
+
+  const venue = item?.venue && typeof item.venue === "object" ? item.venue : {};
+  const artists = Array.isArray(item?.artists)
+    ? item.artists.map((artist: any) => typeof artist === "string" ? artist : artist?.name || "").filter(Boolean)
+    : [];
+  const artist = artists.join(", ");
+  const genres = Array.isArray(item?.genres) ? item.genres.join(", ") :
+    (Array.isArray(item?.categories) ? item.categories.join(", ") : String(item?.genre || item?.category || ""));
+  const minPrice = Number(item?.price?.min);
+  const maxPrice = Number(item?.price?.max);
+  const price = Number.isFinite(minPrice) && Number.isFinite(maxPrice)
+    ? (minPrice === maxPrice ? "A$" + minPrice : "A$" + minPrice + "–A$" + maxPrice)
+    : (Number.isFinite(minPrice) ? "From A$" + minPrice : "");
+  const venueName = String(venue?.name || item?.venue_name || "");
+  const city = String(item?.city || venue?.city || venue?.suburb || "");
+  const region = String(item?.state || item?.region || venue?.state || venue?.region || "");
+  const ticketUrl = String(item?.ticket_url || item?.tickets_url || "");
+  const eventUrl = String(item?.url || item?.event_url || item?.source_url || "");
+
+  return {
+    id: "musick-" + String(item?.id || item?.slug || [title, date, venueName, city].join("-")).slice(0, 240),
+    source: "musick",
+    sourceName: "Musick.com.au",
+    sourceInfoUrl: "https://musick.com.au/developers/",
+    attributionName: "Musick.com.au",
+    attributionUrl: "https://musick.com.au/developers/",
+    title,
+    artist: artist || undefined,
+    genre: genres || undefined,
+    venue: venueName || undefined,
+    city: city || undefined,
+    region: region || undefined,
+    country: "Australia",
+    date,
+    time: String(item?.time || item?.start_time || (String(item?.start || "").includes("T") ? String(item.start).slice(11, 16) : "")) || undefined,
+    price: price || undefined,
+    url: ticketUrl || eventUrl || undefined,
+    sourceUrl: eventUrl || ticketUrl || undefined,
+    description: String(item?.description || item?.summary || "") || undefined,
+    updatedAt: String(item?.updated_at || item?.updatedAt || "") || undefined
+  };
+}
+
+async function syncMusickAustraliaCatalogue(startDate: string, endDate: string): Promise<Record<string, unknown>> {
+  const credentials = sharedCacheCredentials();
+  if (!credentials) {
+    return { ok: false, provider: "Musick", error: "Gigmate shared database credentials are unavailable." };
+  }
+
+  const apiKey = Deno.env.get("MUSICK_RAPIDAPI_KEY")?.trim() || "";
+  const apiHost = Deno.env.get("MUSICK_RAPIDAPI_HOST")?.trim() || "tsn.p.rapidapi.com";
+  if (!apiKey) {
+    await updateMusickSyncState({
+      last_error: "Missing Edge Function secret MUSICK_RAPIDAPI_KEY.",
+      sync_lock_until: null,
+      retry_after_at: new Date(Date.now() + 23 * 60 * 60 * 1000).toISOString()
+    });
+    return {
+      ok: true,
+      skipped: true,
+      provider: "Musick",
+      setupRequired: "MUSICK_RAPIDAPI_KEY",
+      message: "Add the free Musick RapidAPI key as a Supabase Edge Function secret; no provider request was made."
+    };
+  }
+
+  const checkpoint = new Date().toISOString();
+  const requestedLimit = 20000;
+  const url = new URL("https://" + apiHost + "/v1/gigs");
+  url.searchParams.set("from", startDate);
+  url.searchParams.set("to", endDate);
+  url.searchParams.set("limit", String(requestedLimit));
+
+  const response = await fetch(url, {
+    headers: {
+      "Accept": "application/json",
+      "X-RapidAPI-Key": apiKey,
+      "X-RapidAPI-Host": apiHost,
+      "User-Agent": "Gigmate/1.0 (Australian independent live music discovery)"
+    },
+    signal: AbortSignal.timeout(60000)
+  });
+  if (!response.ok) {
+    const detail = (await response.text()).slice(0, 500);
+    const message = "Musick RapidAPI HTTP " + response.status + ": " + detail;
+    await updateMusickSyncState({
+      last_error: message,
+      sync_lock_until: null,
+      retry_after_at: new Date(Date.now() + 23 * 60 * 60 * 1000).toISOString()
+    });
+    throw new Error(message);
+  }
+
+  const payload = await response.json();
+  const rows = Array.isArray(payload?.gigs) ? payload.gigs :
+    (Array.isArray(payload?.data?.gigs) ? payload.data.gigs : []);
+  if (!Array.isArray(payload?.gigs) && !Array.isArray(payload?.data?.gigs)) {
+    throw new Error("Musick API response did not contain the documented gigs array.");
+  }
+
+  const events = dedupeGigmateEvents(
+    rows.map((item: any) => normaliseMusickGig(item))
+      .filter((event: GigmateEvent | null): event is GigmateEvent => !!event)
+      .filter((event: GigmateEvent) => event.date >= startDate && event.date <= endDate)
+  );
+  const totalAvailable = Math.max(events.length, Number(payload?.meta?.total || rows.length));
+  const returnedLimit = Number(payload?.meta?.limit || rows.length);
+  const snapshotComplete = totalAvailable <= rows.length && rows.length > 0;
+  const saved = await persistGigmateCatalogueEvents(events);
+
+  let staleRecordsDeactivated = 0;
+  if (snapshotComplete && saved >= events.length && events.length > 0) {
+    const staleUrl = new URL(credentials.url + "/rest/v1/gigmate_event_catalogue");
+    staleUrl.searchParams.set("provider", "eq.musick");
+    staleUrl.searchParams.set("status", "eq.active");
+    staleUrl.searchParams.set("last_seen_at", "lt." + checkpoint);
+    const staleResponse = await fetch(staleUrl, {
+      method: "PATCH",
+      headers: {
+        "apikey": credentials.key,
+        "Authorization": "Bearer " + credentials.key,
+        "Content-Type": "application/json",
+        "Prefer": "return=representation"
+      },
+      body: JSON.stringify({ status: "inactive", updated_at: new Date().toISOString() }),
+      signal: AbortSignal.timeout(20000)
+    });
+    if (!staleResponse.ok) {
+      throw new Error("Musick stale-event cleanup returned HTTP " + staleResponse.status);
+    }
+    const staleRows = await staleResponse.json().catch(() => []);
+    staleRecordsDeactivated = Array.isArray(staleRows) ? staleRows.length : 0;
+  }
+
+  const partialMessage = snapshotComplete
+    ? null
+    : "Partial national snapshot: API returned " + rows.length + " of " + totalAvailable + " reported gigs (effective limit " + returnedLimit + "). Existing records were not deactivated.";
+  await updateMusickSyncState({
+    last_page_at: new Date().toISOString(),
+    last_success_at: new Date().toISOString(),
+    initial_sync_complete: snapshotComplete,
+    records_upserted: saved,
+    last_error: partialMessage,
+    sync_lock_until: null,
+    retry_after_at: new Date(Date.now() + 23 * 60 * 60 * 1000).toISOString()
+  });
+
+  return {
+    ok: true,
+    provider: "Musick",
+    scope: "Australia-wide",
+    recordsReturned: rows.length,
+    recordsNormalised: events.length,
+    recordsSaved: saved,
+    totalAvailable,
+    requestedLimit,
+    effectiveLimit: returnedLimit,
+    snapshotComplete,
+    staleRecordsDeactivated,
+    nextRefresh: "Daily; one provider request per refresh"
+  };
+}
+
 async function searchDurableGigSources(
   query: string, genre: string, startDate: string, endDate: string, location: string,
   ingestMode = false
@@ -3622,6 +3817,28 @@ Deno.serve(async (request: Request) => {
 
   try {
     const input = await request.json();
+    if (input?.musickBulkMode === true) {
+      const token = request.headers.get("x-gigmate-ingest-token") || "";
+      if (!(await validateGigmateIngestToken(token))) {
+        return json({ error: "Unauthorized Musick bulk-ingestion request." }, 401);
+      }
+      try {
+        const startDate = String(input.startDate || new Date().toISOString().slice(0, 10));
+        const endDate = String(input.endDate || addDays(startDate, 365));
+        const result = await syncMusickAustraliaCatalogue(startDate, endDate);
+        return json(result);
+      } catch (error) {
+        const message = String(error || "Musick Australia-wide sync failed").slice(0, 700);
+        await updateMusickSyncState({
+          last_error: message,
+          sync_lock_until: null,
+          retry_after_at: new Date(Date.now() + 23 * 60 * 60 * 1000).toISOString()
+        });
+        console.error("Musick Australia-wide sync failed: " + message);
+        return json({ ok: false, provider: "Musick", error: message }, 502);
+      }
+    }
+
     if (input?.malroBulkMode === true) {
       const token = request.headers.get("x-gigmate-ingest-token") || "";
       if (!(await validateGigmateIngestToken(token))) {
