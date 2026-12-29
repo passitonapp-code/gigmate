@@ -40,6 +40,18 @@ assert(ticketFairyPayload?.success === true, "Ticket Fairy did not report succes
 console.log("Ticket Fairy public API: HTTP " + ticketFairyResponse.status +
   " · events=" + ticketFairyPayload.data.events.length +
   " · total=" + String(ticketFairyPayload.data.pagination?.totalCount ?? "unknown"));
+const ticketFairySample = ticketFairyPayload.data.events[0];
+console.log("Ticket Fairy sample fields: " + JSON.stringify({
+  keys: ticketFairySample ? Object.keys(ticketFairySample) : [],
+  sample: ticketFairySample ? {
+    id: ticketFairySample.id, eventId: ticketFairySample.eventId,
+    displayName: ticketFairySample.displayName, name: ticketFairySample.name,
+    startDate: ticketFairySample.startDate, start_date: ticketFairySample.start_date,
+    venue: ticketFairySample.venue, country: ticketFairySample.country,
+    genre: ticketFairySample.genre, category: ticketFairySample.category,
+    url: ticketFairySample.url
+  } : null
+}));
 
 // Live Music Locator public feed: no key, and a maximum seven-day window.
 const lmlUrl = new URL("https://api.lml.live/gigs/query");
