@@ -353,8 +353,8 @@ async function persistGigmateCatalogueEvents(events: GigmateEvent[]): Promise<nu
       event_url: event.source === "suumer" ? (event.sourceUrl || event.url || null) : (event.url || null),
       ticket_url: event.url || null,
       provider_page_url: event.sourceUrl || null,
-      description: event.description ? clean(event.description, 2000) : null,
-      image_url: event.image || null,
+      description: event.description ? clean(event.description, 280) : null,
+      image_url: event.image && /^https?:\/\//i.test(event.image) ? clean(event.image, 2048) : null,
       organizer_name: event.organizer ? clean(event.organizer, 250) : (event.source === "headliner" ? "Headliner.guide" : null),
       organizer_url: event.organizerUrl || (event.source === "headliner" ? "https://headliner.guide/feeds" : null),
       attribution_name: event.attributionName || null,
@@ -978,6 +978,8 @@ async function searchCommusicEvents(query: string, genre: string, startDate: str
     (!genre || matchesGenre(event, genre)));
   diagnostic.name = "Commusic Center global live music dataset";
   diagnostic.rawCount = rawCount; diagnostic.pagesFetched = pagesFetched;
+  diagnostic.pageSize = 200;
+  diagnostic.pageLimit = 10;
   diagnostic.catalogueEvents = unique.length; diagnostic.matchedCount = matching.length;
   diagnostic.cacheWindow = "24 hours shared across all Gigmate visitors";
   diagnostic.hasMore = truncated;
@@ -2216,14 +2218,14 @@ async function searchHeadlinerEvents(
   const events: GigmateEvent[] = [];
   let totalAvailable = 0;
   let pagesFetched = 0;
-  for (let page = 1; page <= 5; page++) {
+  for (let page = 1; page <= 10; page++) {
     const cacheKey = ["headliner-v1", slug, apiStart, apiEnd, page].join(":");
     const payload = await fetchSharedPayload(cacheKey, async () => {
       const url = new URL("https://headliner.guide/api/feeds/v1/headliner-" + slug + "/events.json");
       url.searchParams.set("type", "Music");
       url.searchParams.set("from", apiStart);
       url.searchParams.set("to", apiEnd);
-      url.searchParams.set("limit", "100");
+      url.searchParams.set("limit", "200");
       url.searchParams.set("page", String(page));
       const response = await fetch(url, {
         headers: { "Accept": "application/json", "User-Agent": "Gigmate/1.0 (global live music discovery)" },
@@ -2243,7 +2245,7 @@ async function searchHeadlinerEvents(
       if (genre && !matchesGenre(event, genre)) continue;
       events.push(event);
     }
-    if (!payload?.next || rows.length < 100) break;
+    if (!payload?.next || rows.length < 200) break;
   }
   diagnostic.rawCount = totalAvailable;
   diagnostic.matchedCount = dedupeGigmateEvents(events).length;
@@ -2253,7 +2255,7 @@ async function searchHeadlinerEvents(
   diagnostic.attribution = "Events provided by Headliner.guide";
   diagnostic.attributionUrl = "https://headliner.guide/feeds";
   diagnostic.feedSlug = slug;
-  diagnostic.hasMore = totalAvailable > pagesFetched * 100;
+  diagnostic.hasMore = totalAvailable > pagesFetched * 200;
   return dedupeGigmateEvents(events);
 }
 
@@ -3021,13 +3023,9 @@ async function searchSupplementalEventSources(
 }
 
 function makeSearchResultCacheKey(query: string, location: string, genre: string, startDate: string, endDate: string, page: number): string {
-  const providerState = [
-    Deno.env.get("AE_API_KEY")?.trim() ? "ae-on" : "ae-off",
-    Deno.env.get("OPENAGENDA_PUBLIC_API_KEY")?.trim() ? "oa-on" : "oa-off"
-  ];
-  const parts = [...providerState, query, location || "anywhere", genre, startDate, endDate, String(page)]
+  const parts = [query, location || "anywhere", genre, startDate, endDate, String(page)]
     .map(value => normalText(value).replace(/\\s+/g, " ").trim());
-  return "gigmate-search-v12:" + parts.map(value => encodeURIComponent(value)).join("|");
+  return "gigmate-search-v13:" + parts.map(value => encodeURIComponent(value)).join("|");
 }
 
 async function readSearchResultCache(searchKey: string): Promise<any | null> {
@@ -3188,24 +3186,12 @@ async function searchCentralEventCatalogue(
     }
     const result = await response.json();
     const events = Array.isArray(result.events) ? result.events : [];
-    const total = Number(result.total || 0);
-    const newestSeenAt = Date.parse(String(result.newestSeenAt || ""));
-    const catalogueFresh = Number.isFinite(newestSeenAt) &&
-      Date.now() - newestSeenAt < 12 * 60 * 60 * 1000;
-    // The shared catalogue is Gigmate's durable search database, not merely
-    // an optional optimisation. Serve its matching events even when an
-    // upstream provider cache is cold or Tickets.dev has exhausted its quota.
-    // Searches with no saved matches still continue to live/supplemental feeds.
-    if (events.length === 0) return null;
-
-    const supplemental = await searchSupplementalEventSources(query, genre, startDate, endDate, location, page);
-    const mergedEvents = dedupeGigmateEvents([...events, ...supplemental.events]).slice(0, 100);
-    const savedSupplemental = await persistGigmateCatalogueEvents(supplemental.events.filter((event: GigmateEvent) => ["malro", "livemusiclocator", "suumer", "brisbanemusic", "helsinkievents", "hongkonglcsd", "headliner", "openagenda", "goabase", "kdj"].includes(event.source)));
-    const supplementalTotal = supplemental.diagnostics.reduce((maximum: number, item: any) =>
-      Math.max(maximum, Number(item.totalAvailable || 0)), 0);
-    const combinedTotal = Math.max(total, supplementalTotal, mergedEvents.length);
+    const total = Math.max(0, Number(result.total || 0));
+    // An empty catalogue result is still a successful search. Never fan out
+    // to providers from a user's search request; scheduled ingestion owns reads.
     return json({
-      events: mergedEvents,
+      ready: result.ready !== false,
+      events,
       errors: [],
       providerDiagnostics: [{
         name: "Gigmate central event catalogue",
@@ -3213,29 +3199,28 @@ async function searchCentralEventCatalogue(
         total,
         page,
         pageSize: 100,
-        newestSeenAt: new Date(newestSeenAt).toISOString(),
-        providers: [...new Set(mergedEvents.map((event: any) => String(event?.source || "")))].filter(Boolean)
-      }, ...supplemental.diagnostics, ...(savedSupplemental ? [{ name: "Gigmate central event catalogue", savedToDatabase: savedSupplemental }] : [])],
+        mode: "shared database only; provider ingestion is scheduled centrally",
+        providers: [...new Set(events.map((event: any) => String(event?.source || "")))].filter(Boolean)
+      }],
       pagination: {
         mode: "catalogue",
         page,
         pageSize: 100,
-        total: combinedTotal,
-        numberOfPages: Math.max(1, Math.ceil(combinedTotal / 100)),
-        hasMore: page * 100 < total || supplemental.diagnostics.some((diagnostic: any) => Boolean(diagnostic.hasMore))
+        total,
+        numberOfPages: Math.max(1, Math.ceil(total / 100)),
+        hasMore: page * 100 < total
       },
       rateLimited: false,
       allEventsSetupRequired: false,
       setupRequired: [],
-      coverageNote: "Searches Gigmate's shared worldwide catalogue plus Tickets.dev, TicketSea, Ticket Fairy, Headliner.guide city venue feeds, K-DJ worldwide music/DJ events, Jazz Live regional CC BY 4.0 jazz feeds (US, Canada, UK and France), OpenAgenda public cultural agendas (when configured), and Goabase psytrance/Goa parties, with regional public feeds from Suumer, Live Music Locator, Brisbane City Council, Helsinki Linked Events and Hong Kong LCSD. Jazz Live is read-through cached for 12 hours and is not bulk-copied into the central catalogue. Provider coverage varies; no source guarantees every independent gig.",
-      source: { id: "gigmate-multi-source", name: "Gigmate event sources" }
-    });
+      coverageNote: "Searches Gigmate's centrally ingested shared catalogue. Provider APIs are called by scheduled ingestion, not by individual user searches. Coverage grows as licensed event feeds are imported.",
+      source: { id: "gigmate-central-catalogue", name: "Gigmate event catalogue" }
+    }, 200);
   } catch (error) {
     console.warn("Gigmate central event catalogue search failed: " + String(error));
     return null;
   }
 }
-
 
 async function validateGigmateIngestToken(token: string): Promise<boolean> {
   if (!token) return false;
@@ -3354,18 +3339,27 @@ Deno.serve(async (request: Request) => {
         return json({ error: "Unauthorized catalogue ingestion request." }, 401);
       }
     }
+
     const userQuery = clean(input.query);
     const location = clean(input.location || "anywhere", 100);
     const genre = clean(input.genre, 60);
     const requestedPage = Math.min(200, Math.max(1, Math.floor(Number(input.page) || 1)));
     let startDate = input.startDate;
     let endDate = input.endDate;
-    const validDate = (value: unknown) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + "T00:00:00Z"));
-    if (!validDate(startDate) || !validDate(endDate)) return json({ error: "Choose valid start and end dates." }, 400);
+    const validDate = (value: unknown) => typeof value === "string" &&
+      /^\\d{4}-\\d{2}-\\d{2}$/.test(value) &&
+      !Number.isNaN(Date.parse(value + "T00:00:00Z"));
+    if (!validDate(startDate) || !validDate(endDate)) {
+      return json({ error: "Choose valid start and end dates." }, 400);
+    }
     if (endDate < startDate) [startDate, endDate] = [endDate, startDate];
-    const days = Math.round((Date.parse(endDate + "T00:00:00Z") - Date.parse(startDate + "T00:00:00Z")) / 86400000) + 1;
-    if (days > 366) return json({ error: "Choose a date range of 366 calendar days or less (one year ahead)." }, 400);
+    const days = Math.round((Date.parse(endDate + "T00:00:00Z") -
+      Date.parse(startDate + "T00:00:00Z")) / 86400000) + 1;
+    if (days > 366) {
+      return json({ error: "Choose a date range of 366 calendar days or less (one year ahead)." }, 400);
+    }
 
+    // Provider requests are centralised here, behind the scheduled ingest token.
     if (ingestMode) {
       const durable = await searchDurableGigSources(userQuery, genre, startDate, endDate, location, true);
       const persistable = durable.events.filter(event =>
@@ -3386,291 +3380,36 @@ Deno.serve(async (request: Request) => {
       });
     }
 
-    const searchCacheKey = makeSearchResultCacheKey(userQuery, location, genre, startDate, endDate, requestedPage);
+    // All normal users search a shared result cache and the central database.
+    // No provider API is contacted from a visitor's search request.
+    const searchCacheKey = makeSearchResultCacheKey(
+      userQuery, location, genre, startDate, endDate, requestedPage
+    );
     const cachedSearchResult = await readSearchResultCache(searchCacheKey);
     if (cachedSearchResult) {
-      return json({ ...cachedSearchResult, searchCache: { hit: true, shared: true, ttlHours: 6 } });
+      return json({ ...cachedSearchResult, searchCache: { hit: true, shared: true } });
     }
 
     const centralCatalogueResponse = await searchCentralEventCatalogue(
       userQuery, location, genre, startDate, endDate, requestedPage
     );
-    if (centralCatalogueResponse) {
-      const centralPayload = await centralCatalogueResponse.clone().json();
-      const scopedLocation = location.toLowerCase() !== "anywhere" ? location : "";
-      if (scopedLocation) {
-        const allEventsDiagnostic: Record<string, unknown> = {
-          name: "AllEvents 200M+ event discovery catalogue",
-          mode: "query-time city search only; no permanent event copying"
-        };
-        const centralAllEventsApiKey = Deno.env.get("AE_API_KEY")?.trim() || "";
-        if (centralAllEventsApiKey) {
-          try {
-            const allEventsResult = await searchAllEventsCity(
-              userQuery, location, genre, startDate, endDate, requestedPage,
-              centralAllEventsApiKey, allEventsDiagnostic
-            );
-            const combinedEvents = dedupeGigmateEvents([
-              ...(Array.isArray(centralPayload.events) ? centralPayload.events : []),
-              ...allEventsResult.events
-            ]);
-            centralPayload.events = combinedEvents.slice(0, 100);
-            centralPayload.pagination = {
-              ...(centralPayload.pagination || {}),
-              total: Math.max(
-                Number(centralPayload.pagination?.total || 0),
-                Number(allEventsResult.pagination.total || 0),
-                combinedEvents.length
-              ),
-              numberOfPages: Math.max(
-                Number(centralPayload.pagination?.numberOfPages || 1),
-                Math.ceil(Math.max(
-                  Number(centralPayload.pagination?.total || 0),
-                  Number(allEventsResult.pagination.total || 0),
-                  combinedEvents.length
-                ) / 100)
-              ),
-              hasMore: Boolean(centralPayload.pagination?.hasMore) || Boolean(allEventsResult.pagination.hasMore)
-            };
-            allEventsDiagnostic.eventsReturned = allEventsResult.events.length;
-            allEventsDiagnostic.hasMore = Boolean(allEventsResult.pagination.hasMore);
-          } catch (error) {
-            allEventsDiagnostic.error = String((error as Error)?.message || error);
-          }
-        } else {
-          allEventsDiagnostic.skipped = "Add the free-trial API key as the Supabase Edge Function secret AE_API_KEY to enable AllEvents city search.";
-          allEventsDiagnostic.setupRequired = "AE_API_KEY";
-        }
-        centralPayload.providerDiagnostics = [
-          ...(Array.isArray(centralPayload.providerDiagnostics) ? centralPayload.providerDiagnostics : []),
-          allEventsDiagnostic
-        ];
-      }
-      await writeSearchResultCache(searchCacheKey, userQuery, location, genre, startDate, endDate, centralPayload);
-      return json({ ...centralPayload, searchCache: { hit: false, saved: true, shared: true, ttlHours: 6 } });
-    }
-
-    const apiKey = Deno.env.get("TICKETS_DEV_API_KEY")?.trim() || "";
-    // AllEvents is a city-search supplement, not a permanent catalogue feed.
-    // Its Enterprise batch-sync endpoint is not used by this query integration.
-    const allEventsApiKey = Deno.env.get("AE_API_KEY")?.trim() || "";
-    const scopedLocation = location.toLowerCase() !== "anywhere" ? location : "";
-    // Search an artist by name and filter the resolved city separately.
-    // Combining the artist and city in a single Tickets.dev keyword can
-    // suppress legitimate matches before Gigmate checks the venue location.
-    // An unfiltered Anywhere search must browse the provider's global catalogue.
-    // Injecting the word "concert" silently excluded festivals, club nights,
-    // DJ events and listings that do not use that keyword.
-    const apiQuery = userQuery || scopedLocation || genre;
-    const diagnostics: Record<string, unknown>[] = [];
-    let pagination: Record<string, unknown> = {};
-    let events: GigmateEvent[] = [];
-    const ticketsEventsToPersist: GigmateEvent[] = [];
-    const allEventsEvents: GigmateEvent[] = [];
-    let allEventsTotal = 0;
-    let catalogueTotal = 0;
-    let catalogueScanned = 0;
-    let scanTruncated = false;
-    try {
-      try {
-      if (scopedLocation) {
-        const allEventsDiagnostic: Record<string, unknown> = {
-          name: "AllEvents 200M+ event discovery catalogue",
-          mode: "query-time city search only; no permanent event copying"
-        };
-        if (allEventsApiKey) {
-          try {
-            const result = await searchAllEventsCity(
-              userQuery, location, genre, startDate, endDate, requestedPage,
-              allEventsApiKey, allEventsDiagnostic
-            );
-            allEventsEvents.push(...result.events);
-            allEventsTotal = Number(result.pagination.total || result.events.length);
-            allEventsDiagnostic.hasMore = Boolean(result.pagination.hasMore);
-            allEventsDiagnostic.eventsReturned = result.events.length;
-          } catch (error) {
-            const message = String((error as Error)?.message || error);
-            console.warn("Gigmate AllEvents provider unavailable for this search: " + message);
-            allEventsDiagnostic.error = message;
-          }
-        } else {
-          allEventsDiagnostic.skipped = "Add the free-trial API key as the Supabase Edge Function secret AE_API_KEY to enable AllEvents city search.";
-          allEventsDiagnostic.setupRequired = "AE_API_KEY";
-        }
-        diagnostics.push(allEventsDiagnostic);
-      }
-
-      if (apiKey) {
-        // Tickets.dev has no structured genre field. For a band+city query,
-        // search by the band name only and then filter the venue city locally.
-        // Never combine the artist and city into one provider keyword: that
-        // produces false zero results even when the artist has events.
-        const scanCatalogue = Boolean(genre) || Boolean(userQuery);
-        if (scanCatalogue) {
-          // Global artist searches must scan past page one even for Anywhere.
-          // Every provider page is shared-cached for all future users/cities.
-          const maxScanPages = 20;
-          const firstDiagnostic: Record<string, unknown> = {};
-          const firstPage = await searchGlobalCatalogue(apiQuery, startDate, endDate, 1, apiKey, firstDiagnostic);
-          catalogueTotal = Number(firstPage.pagination.total || 0);
-          const providerPages = Math.max(1, Number(firstPage.pagination.numberOfPages || 1));
-          const pagesToScan = Math.min(providerPages, maxScanPages);
-          const seen = new Set<string>();
-          let quotaLimited = false;
-          for (let page = 1; page <= pagesToScan; page++) {
-            let result: { events: GigmateEvent[]; pagination: Record<string, unknown> };
-            try {
-              result = page === 1
-                ? firstPage
-                : await searchGlobalCatalogue(apiQuery, startDate, endDate, page, apiKey, {});
-            } catch (error) {
-              const message = String((error as Error)?.message || error);
-              if (/TICKETS_DAILY_LIMIT|Daily catalog limit reached|rate_limited|HTTP 429/i.test(message)) {
-                quotaLimited = true;
-                scanTruncated = true;
-                console.warn("Gigmate filtered scan stopped at page " + page + " because the daily catalogue allowance is exhausted.");
-                break;
-              }
-              throw error;
-            }
-            for (const event of result.events) {
-              const key = event.id || [event.title, event.date, event.city].join("|");
-              if (seen.has(key)) continue;
-              seen.add(key);
-              catalogueScanned++;
-              // Save the full artist/keyword result pages, not only this
-              // visitor's selected city, so later Anywhere searches can reuse them.
-              if (event.source === "ticketsdev") ticketsEventsToPersist.push(event);
-              if (matchesLocation(event, location) && (!genre || matchesGenre(event, genre))) {
-                events.push(event);
-              }
-            }
-          }
-          scanTruncated = scanTruncated || providerPages > pagesToScan;
-          events.sort((a,b) => a.date.localeCompare(b.date) || String(a.time || "").localeCompare(String(b.time || "")));
-          const matchedTotal = events.length;
-          const startIndex = (requestedPage - 1) * 100;
-          events = events.slice(startIndex, startIndex + 100);
-          pagination = {
-            mode: genre ? "genre-filtered" : (scopedLocation ? "artist-location-filtered" : "artist-global"),
-            page: requestedPage,
-            pageSize: 100,
-            total: matchedTotal,
-            numberOfPages: Math.max(1, Math.ceil(matchedTotal / 100)),
-            hasMore: !quotaLimited && (startIndex + 100 < matchedTotal),
-            catalogueTotal,
-            catalogueScanned,
-            scanTruncated,
-            quotaLimited
-          };
-          firstDiagnostic.matchedCount = matchedTotal;
-          firstDiagnostic.genre = genre || undefined;
-          firstDiagnostic.artistQuery = userQuery || undefined;
-          firstDiagnostic.catalogueScanned = catalogueScanned;
-          firstDiagnostic.scanTruncated = scanTruncated;
-          diagnostics.push(firstDiagnostic);
-        } else {
-          const primaryDiagnostic: Record<string, unknown> = {};
-          const primaryPage = await searchGlobalCatalogue(apiQuery, startDate, endDate, requestedPage, apiKey, primaryDiagnostic);
-          ticketsEventsToPersist.push(...primaryPage.events.filter(event => event.source === "ticketsdev"));
-          events = primaryPage.events.filter(event =>
-            matchesLocation(event, location) && (!genre || matchesGenre(event, genre))
-          );
-          primaryDiagnostic.matchedCount = events.length;
-          diagnostics.push(primaryDiagnostic);
-          pagination = primaryPage.pagination;
-        }
-      } else if (!apiKey) {
-        diagnostics.push({
-          name: "Tickets.dev global event catalogue",
-          error: "No Tickets.dev key is configured; continuing with public supplemental feeds."
-        });
-        pagination = { mode: "multi-source", page: requestedPage, pageSize: 100, total: 0, numberOfPages: 1, hasMore: false };
-      }
-      } catch (primaryError) {
-        const primaryMessage = String((primaryError as Error)?.message || primaryError);
-        const primaryRateLimited = /TICKETS_DAILY_LIMIT|Daily catalog limit reached|rate_limited|HTTP 429/i.test(primaryMessage);
-        diagnostics.push({ name: "Tickets.dev global event catalogue", error: primaryMessage });
-        pagination = {
-          mode: "multi-source",
-          page: requestedPage,
-          pageSize: 100,
-          total: events.length,
-          numberOfPages: 1,
-          hasMore: false,
-          quotaLimited: primaryRateLimited
-        };
-      }
-
-      // Search the free supplemental feeds even if the primary feed has no
-      // matches. Save their results into the shared catalogue for reuse.
-      const supplemental = await searchSupplementalEventSources(
-        userQuery, genre, startDate, endDate, location, requestedPage
-      );
-      diagnostics.push(...supplemental.diagnostics);
-      const mergedEvents = dedupeGigmateEvents([...events, ...allEventsEvents, ...supplemental.events]);
-      const mergedTotal = mergedEvents.length;
-      const supplementalTotal = supplemental.diagnostics.reduce((maximum: number, item: any) =>
-        Math.max(maximum, Number(item.totalAvailable || 0)), 0);
-      events = mergedEvents.slice(0, 100);
-      pagination = {
-        ...pagination,
-        page: requestedPage,
-        pageSize: 100,
-        total: Math.max(Number(pagination.total || 0), allEventsTotal, supplementalTotal, mergedTotal),
-        numberOfPages: Math.max(1, Math.ceil(Math.max(Number(pagination.total || 0), allEventsTotal, supplementalTotal, mergedTotal) / 100)),
-        hasMore: Boolean(pagination.hasMore) || Boolean(diagnostics.find(item => item?.name === "AllEvents 200M+ event discovery catalogue" && item.hasMore)) || mergedTotal > 100 ||
-          supplemental.diagnostics.some((diagnostic: any) => Boolean(diagnostic.hasMore))
-      };
-
-      const catalogueSaved = await persistGigmateCatalogueEvents([...ticketsEventsToPersist, ...supplemental.events.filter((event: GigmateEvent) => ["malro", "livemusiclocator", "suumer", "brisbanemusic", "helsinkievents", "hongkonglcsd", "headliner", "openagenda", "goabase", "kdj"].includes(event.source))]);
-      if (catalogueSaved) {
-        diagnostics.push({
-          name: "Gigmate central event catalogue",
-          savedToDatabase: catalogueSaved,
-          storage: "Persistent shared catalogue; repeat searches can be served without another provider read."
-        });
-      }
-
-      const unfilteredMatches = genre && mergedTotal === 0
-        ? await countUnfilteredCatalogueMatches(userQuery, location, startDate, endDate)
-        : 0;
-      const searchPayload = {
-        events,
-        unfilteredMatches,
-        errors: [],
-        providerDiagnostics: diagnostics,
-        pagination,
-        rateLimited: Boolean(pagination?.quotaLimited),
-        allEventsSetupRequired: false,
-        setupRequired: [],
-        coverageNote: "Gigmate searches its shared worldwide catalogue plus Tickets.dev, AllEvents city music listings (when AE_API_KEY is configured; query-time only), TicketSea and Ticket Fairy query-time results, Headliner.guide venue feeds, OpenAgenda public cultural agendas (when configured), Goabase psytrance/Goa parties and Jazz Live CC BY 4.0 regional calendars in the US, Canada, UK and France. Regional public feeds add Suumer (US), Live Music Locator (Australia), Brisbane City Council, Helsinki Linked Events, Hong Kong LCSD and MALRO. Coverage varies by source and location; independent gigs may still be missing.",
-        source: { id: "gigmate-multi-source", name: "Gigmate event sources" }
-      };
-      await writeSearchResultCache(searchCacheKey, userQuery, location, genre, startDate, endDate, searchPayload);
-      return json({ ...searchPayload, searchCache: { hit: false, saved: true, shared: true, ttlHours: 6 } });
-    } catch (error) {
-      const message = String((error as Error)?.message || error);
-      const dailyLimitReached = message.includes("TICKETS_DAILY_LIMIT") ||
-        /Daily catalog limit reached|daily catalogue allowance|eventsRemainingToday/i.test(message);
-      const errorDiagnostics = diagnostics.slice();
-      errorDiagnostics.push(dailyLimitReached
-        ? { name: "Tickets.dev global event catalogue", status: "daily_allowance_exhausted" }
-        : { name: "Tickets.dev global event catalogue", status: "temporarily_unavailable" });
-      // Provider quotas are an internal fallback condition, never a public
-      // no-results message. Other connected sources have already been checked.
+    if (!centralCatalogueResponse) {
       return json({
-        events,
+        error: "Gigmate's shared event catalogue is temporarily unavailable. Please try again shortly.",
+        events: [],
         errors: [],
-        providerDiagnostics: errorDiagnostics,
-        pagination,
-        setupRequired: [],
-        rateLimited: false,
-        allEventsSetupRequired: false,
-        error: null
-      }, 200);
+        providerDiagnostics: [{ name: "Gigmate central event catalogue", status: "unavailable" }],
+        pagination: { mode: "catalogue", page: requestedPage, pageSize: 100, total: 0, hasMore: false }
+      }, 503);
     }
+    const searchPayload = await centralCatalogueResponse.json();
+    await writeSearchResultCache(
+      searchCacheKey, userQuery, location, genre, startDate, endDate, searchPayload
+    );
+    return json({ ...searchPayload, searchCache: { hit: false, saved: true, shared: true } });
   } catch (error) {
-    return json({ error: String((error as Error)?.message || error), events: [], errors: [] }, 500);
+    const message = String((error as Error)?.message || error);
+    console.error("Gigmate event request failed: " + message);
+    return json({ error: "Gigmate could not complete this request.", events: [], errors: [] }, 500);
   }
 });
