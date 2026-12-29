@@ -939,16 +939,6 @@ Deno.serve(async (request: Request) => {
     // AllEvents' global search endpoints are not part of the free trial.
     const allEventsApiKey = "";
     const scopedLocation = location.toLowerCase() !== "anywhere" ? location : "";
-    if (!apiKey && !(allEventsApiKey && scopedLocation)) {
-      return json({
-        events: [],
-        errors: [],
-        providerDiagnostics: [],
-        setupRequired: ["TICKETS_DEV_API_KEY"],
-        error: "Gigmate needs TICKETS_DEV_API_KEY for global/Anywhere search, or ALL_EVENTS_API_KEY for city-specific search. Add the relevant key as a Supabase Edge Function secret."
-      });
-    }
-
     // Search an artist by name and filter the resolved city separately.
     // Combining the artist and city in a single Tickets.dev keyword can
     // suppress legitimate matches before Gigmate checks the venue location.
@@ -961,6 +951,7 @@ Deno.serve(async (request: Request) => {
     let catalogueScanned = 0;
     let scanTruncated = false;
     try {
+      try {
       let usedAllEvents = false;
 
       if (allEventsApiKey && scopedLocation) {
@@ -988,7 +979,7 @@ Deno.serve(async (request: Request) => {
         }
       }
 
-      if (!usedAllEvents) {
+      if (!usedAllEvents && apiKey) {
         // Tickets.dev has no structured genre field. For a band+city query,
         // search by the band name only and then filter the venue city locally.
         // Never combine the artist and city into one provider keyword: that
@@ -1066,8 +1057,27 @@ Deno.serve(async (request: Request) => {
           diagnostics.push(primaryDiagnostic);
           pagination = primaryPage.pagination;
         }
+      } else if (!apiKey) {
+        diagnostics.push({
+          name: "Tickets.dev global event catalogue",
+          error: "No Tickets.dev key is configured; continuing with public supplemental feeds."
+        });
+        pagination = { mode: "multi-source", page: requestedPage, pageSize: 100, total: 0, numberOfPages: 1, hasMore: false };
       }
-
+      } catch (primaryError) {
+        const primaryMessage = String((primaryError as Error)?.message || primaryError);
+        const primaryRateLimited = /TICKETS_DAILY_LIMIT|Daily catalog limit reached|rate_limited|HTTP 429/i.test(primaryMessage);
+        diagnostics.push({ name: "Tickets.dev global event catalogue", error: primaryMessage });
+        pagination = {
+          mode: "multi-source",
+          page: requestedPage,
+          pageSize: 100,
+          total: events.length,
+          numberOfPages: 1,
+          hasMore: false,
+          quotaLimited: primaryRateLimited
+        };
+      }
 
       // Search the free supplemental feeds even if the primary feed has no
       // matches. Save their results into the shared catalogue for reuse.
