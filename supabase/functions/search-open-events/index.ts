@@ -6,7 +6,7 @@ const corsHeaders = {
 
 type GigmateEvent = {
   id: string;
-  source: "ticketsdev" | "allevents" | "ticketfairy" | "livemusiclocator" | "ticketsea";
+  source: "ticketsdev" | "allevents" | "ticketfairy" | "livemusiclocator" | "ticketsea" | "suumer";
   title: string;
   artist?: string;
   genre?: string;
@@ -18,6 +18,7 @@ type GigmateEvent = {
   time?: string;
   price?: string;
   url?: string;
+  sourceUrl?: string;
   description?: string;
   image?: string;
 };
@@ -311,7 +312,8 @@ async function persistGigmateCatalogueEvents(events: GigmateEvent[]): Promise<nu
       region: event.region ? clean(event.region, 120) : null,
       country: event.country ? clean(event.country, 120) : null,
       event_date: event.date, local_time: event.time || null, price_text: event.price || null,
-      event_url: event.url || null, ticket_url: event.url || null,
+      event_url: event.source === "suumer" ? (event.sourceUrl || event.url || null) : (event.url || null),
+      ticket_url: event.url || null,
       description: event.description ? clean(event.description, 2000) : null,
       image_url: event.image || null, is_music: true, status: "active", last_seen_at: now
     };
@@ -937,6 +939,196 @@ async function searchTicketSea(
   return results;
 }
 
+const SUUMER_STATE_CODES: Record<string, string> = {
+  alabama:"AL",al:"AL",alaska:"AK",ak:"AK",arizona:"AZ",az:"AZ",arkansas:"AR",ar:"AR",
+  california:"CA",ca:"CA",colorado:"CO",co:"CO",connecticut:"CT",ct:"CT",delaware:"DE",de:"DE",
+  florida:"FL",fl:"FL",georgia:"GA",ga:"GA",hawaii:"HI",hi:"HI",idaho:"ID",id:"ID",
+  illinois:"IL",il:"IL",indiana:"IN",in:"IN",iowa:"IA",ia:"IA",kansas:"KS",ks:"KS",
+  kentucky:"KY",ky:"KY",louisiana:"LA",la:"LA",maine:"ME",me:"ME",maryland:"MD",md:"MD",
+  massachusetts:"MA",ma:"MA",michigan:"MI",mi:"MI",minnesota:"MN",mn:"MN",
+  mississippi:"MS",ms:"MS",missouri:"MO",mo:"MO",montana:"MT",mt:"MT",
+  nebraska:"NE",ne:"NE",nevada:"NV",nv:"NV","new hampshire":"NH",nh:"NH",
+  "new jersey":"NJ",nj:"NJ","new mexico":"NM",nm:"NM","new york":"NY",ny:"NY",
+  "north carolina":"NC",nc:"NC","north dakota":"ND",nd:"ND",ohio:"OH",oh:"OH",
+  oklahoma:"OK",ok:"OK",oregon:"OR",or:"OR",pennsylvania:"PA",pa:"PA",
+  "rhode island":"RI",ri:"RI","south carolina":"SC",sc:"SC","south dakota":"SD",sd:"SD",
+  tennessee:"TN",tn:"TN",texas:"TX",tx:"TX",utah:"UT",ut:"UT",vermont:"VT",vt:"VT",
+  virginia:"VA",va:"VA",washington:"WA",wa:"WA","west virginia":"WV",wv:"WV",
+  wisconsin:"WI",wi:"WI",wyoming:"WY",wy:"WY","district of columbia":"DC",dc:"DC"
+};
+
+const SUUMER_CITY_STATES: Record<string, string> = {
+  atlanta:"GA",austin:"TX",baltimore:"MD",boston:"MA",charlotte:"NC",chicago:"IL",
+  cincinnati:"OH",cleveland:"OH",columbus:"OH",dallas:"TX",denver:"CO",detroit:"MI",
+  honolulu:"HI",houston:"TX",indianapolis:"IN",jacksonville:"FL","kansas city":"MO",
+  "las vegas":"NV","los angeles":"CA",louisville:"KY",memphis:"TN",miami:"FL",
+  milwaukee:"WI",minneapolis:"MN",nashville:"TN","new orleans":"LA",
+  "new york":"NY","new york city":"NY",nyc:"NY","oklahoma city":"OK",orlando:"FL",
+  philadelphia:"PA",phoenix:"AZ",pittsburgh:"PA",portland:"OR",raleigh:"NC",
+  richmond:"VA",sacramento:"CA","salt lake city":"UT","san antonio":"TX",
+  "san diego":"CA","san francisco":"CA","san jose":"CA",seattle:"WA",tampa:"FL",
+  tucson:"AZ",tulsa:"OK","washington dc":"DC","washington, dc":"DC",
+  "fort worth":"TX","san bernardino":"CA","long beach":"CA","oakland":"CA",
+  "st louis":"MO","saint louis":"MO","newark":"NJ","jersey city":"NJ",
+  "fort lauderdale":"FL","boca raton":"FL","palm springs":"CA","savannah":"GA",
+  "asbury park":"NJ","cleveland heights":"OH","ann arbor":"MI","madison":"WI",
+  "boulder":"CO","providence":"RI","buffalo":"NY","rochester":"NY","albany":"NY",
+  "knoxville":"TN","chattanooga":"TN","palm beach":"FL","west palm beach":"FL",
+  "san diego":"CA","santa monica":"CA","brooklyn":"NY","queens":"NY","bronx":"NY",
+  "manhattan":"NY","st petersburg":"FL","saint petersburg":"FL","pittsburgh":"PA",
+  "birmingham":"AL","little rock":"AR","boise":"ID","des moines":"IA",
+  "omaha":"NE","wichita":"KS","lexington":"KY","baton rouge":"LA","jackson":"MS",
+  "billings":"MT","lincoln":"NE","reno":"NV","manchester":"NH","camden":"NJ",
+  "santa fe":"NM","fargo":"ND","akron":"OH","eugene":"OR","allentown":"PA",
+  "charleston":"SC","sioux falls":"SD","austin":"TX","provo":"UT","norfolk":"VA",
+  "bellingham":"WA","green bay":"WI","cheyenne":"WY"
+};
+
+function resolveSuumerTown(location: string): { town: string; city: string; state: string } | null {
+  let input = String(location || "").trim();
+  if (!input || normalText(input) === "anywhere") return null;
+  input = input.replace(/,\s*(usa|us|united states|united states of america)$/i, "").trim();
+  let city = "";
+  let state = "";
+  const parts = input.split(",").map(part => part.trim()).filter(Boolean);
+  if (parts.length >= 2) {
+    city = parts[0];
+    for (const part of parts.slice(1).reverse()) {
+      const code = SUUMER_STATE_CODES[normalText(part)];
+      if (code) { state = code; break; }
+    }
+  }
+  if (!state) {
+    const match = input.match(/^(.*?)[,\s]+([A-Za-z]{2})$/);
+    if (match) {
+      const maybeState = SUUMER_STATE_CODES[normalText(match[2])];
+      if (maybeState) { city = match[1].trim(); state = maybeState; }
+    }
+  }
+  if (!city) city = parts[0] || input;
+  if (!state) state = SUUMER_CITY_STATES[normalText(city)] || "";
+  if (!state) return null;
+  return { town: city + ", " + state, city, state };
+}
+
+const SUUMER_MUSIC_CATEGORY_KEYS = new Set([
+  "live_music","dj_set","local_band","singer_songwriter","music_jam","drum_circle",
+  "percussion_playground","family_concert","choral_music","classical_music",
+  "chamber_orchestra","symphony_orchestra","chamber_music","film_concert"
+]);
+
+function normaliseSuumerEvent(item: any): GigmateEvent | null {
+  const eventDate = dateOnly(item?.start?.date);
+  const title = String(item?.title || "").trim();
+  const categoryKey = String(item?.category?.key || "");
+  if (!eventDate || !title || item?.status === "cancelled" || item?.status === "postponed") return null;
+  if (!SUUMER_MUSIC_CATEGORY_KEYS.has(categoryKey)) return null;
+  const venue = item?.venue || {};
+  const address = venue?.address || {};
+  const suumerUrl = String(item?.links?.suumer || ("https://suumer.com/e/" + String(item?.id || "")));
+  const originalSourceUrl = typeof item?.links?.source === "string" ? item.links.source : undefined;
+  return {
+    id: "suumer-" + String(item?.id || [title, eventDate, address?.city, venue?.name].join("-")),
+    source: "suumer",
+    title,
+    genre: String(item?.category?.label || categoryKey.replace(/_/g, " ")) || undefined,
+    venue: String(venue?.name || "") || undefined,
+    city: String(address?.city || "") || undefined,
+    region: String(address?.region || "") || undefined,
+    country: String(address?.country || "US").toUpperCase() === "US" ? "United States" : String(address?.country || ""),
+    date: eventDate,
+    time: String(item?.start?.time || "") || undefined,
+    price: String(item?.admission?.label || "") || undefined,
+    url: suumerUrl,
+    sourceUrl: originalSourceUrl,
+    image: undefined
+  };
+}
+
+async function searchSuumer(
+  query: string,
+  genre: string,
+  startDate: string,
+  endDate: string,
+  location: string,
+  diagnostic: Record<string, unknown>
+): Promise<GigmateEvent[]> {
+  diagnostic.name = "Suumer US local music events";
+  const resolved = resolveSuumerTown(location);
+  if (!resolved) {
+    diagnostic.matchedCount = 0;
+    diagnostic.skipped = "Suumer covers US towns; location did not resolve to a US town and state.";
+    return [];
+  }
+  const matchingEvents: GigmateEvent[] = [];
+  const windows: Array<{ from: string; to: string }> = [];
+  for (let cursorDate = startDate; cursorDate <= endDate; cursorDate = addDays(cursorDate, 62)) {
+    const windowEnd = endDate < addDays(cursorDate, 61) ? endDate : addDays(cursorDate, 61);
+    windows.push({ from: cursorDate, to: windowEnd });
+  }
+  let rawCount = 0;
+  let pagesFetched = 0;
+  let hasMore = false;
+  for (const window of windows) {
+    let cursor: string | null = null;
+    for (let page = 0; page < 2; page++) {
+      const cursorKey = cursor || "first";
+      const cacheKey = [
+        "suumer-v1", normalText(resolved.town), window.from, window.to, "music", cursorKey
+      ].join(":");
+      const payload = await fetchSharedPayload(cacheKey, async () => {
+        const url = new URL("https://suumer.com/api/v1/events");
+        url.searchParams.set("town", resolved.town);
+        url.searchParams.set("from", window.from);
+        url.searchParams.set("to", window.to);
+        url.searchParams.set("category", "music");
+        url.searchParams.set("limit", "50");
+        if (cursor) url.searchParams.set("cursor", cursor);
+        const response = await fetch(url, {
+          headers: {
+            "Accept": "application/json",
+            "User-Agent": "Gigmate/1.0 (https://passitonapp-code.github.io/gigmate/)"
+          },
+          signal: AbortSignal.timeout(18000)
+        });
+        if (!response.ok) {
+          const detail = await response.text();
+          throw new Error("Suumer HTTP " + response.status + ": " + detail.slice(0, 250));
+        }
+        return await response.json();
+      }, "Suumer US local music events", 6 * 60 * 60 * 1000);
+      const rows = Array.isArray(payload?.events) ? payload.events : [];
+      rawCount += rows.length;
+      pagesFetched++;
+      for (const item of rows) {
+        const event = normaliseSuumerEvent(item);
+        if (!event || event.date < window.from || event.date > window.to) continue;
+        if (query && !normalText([event.title, event.venue || ""].join(" ")).includes(normalText(query).trim())) continue;
+        if (genre && !matchesGenre(event, genre)) continue;
+        matchingEvents.push(event);
+      }
+      const next = String(payload?.nextCursor || "");
+      if (!next) break;
+      hasMore = true;
+      if (page === 1) break;
+      cursor = next;
+    }
+  }
+  const unique = dedupeGigmateEvents(matchingEvents);
+  diagnostic.rawCount = rawCount;
+  diagnostic.matchedCount = unique.length;
+  diagnostic.dateWindows = windows.length;
+  diagnostic.pagesFetched = pagesFetched;
+  diagnostic.hasMore = hasMore;
+  diagnostic.town = resolved.town;
+  diagnostic.category = "music (gig and performance subcategories; unrelated music trivia/bingo filtered)";
+  diagnostic.cached = true;
+  diagnostic.cacheWindow = "6 hours shared across Gigmate visitors";
+  diagnostic.terms = "Free feed permits display in paid or free apps; cite Suumer and preserve each event's Suumer and original-source links.";
+  diagnostic.limits = "US towns only; 62-day maximum per request; default 60-mile radius; 50 events per page; results checked against original public pages.";
+  return unique;
+}
+
 function dedupeGigmateEvents(events: GigmateEvent[]): GigmateEvent[] {
   const unique = new Map<string, GigmateEvent>();
   for (const event of events) {
@@ -962,16 +1154,18 @@ async function searchSupplementalEventSources(
   const ticketFairyDiagnostic: Record<string, unknown> = {};
   const lmlDiagnostic: Record<string, unknown> = {};
   const ticketSeaDiagnostic: Record<string, unknown> = {};
+  const suumerDiagnostic: Record<string, unknown> = {};
   const results = await Promise.allSettled([
     searchTicketFairy(query, genre, startDate, endDate, location, page, ticketFairyDiagnostic),
     searchLiveMusicLocator(query, genre, startDate, endDate, location, lmlDiagnostic),
-    searchTicketSea(query, genre, startDate, endDate, location, page, ticketSeaDiagnostic)
+    searchTicketSea(query, genre, startDate, endDate, location, page, ticketSeaDiagnostic),
+    searchSuumer(query, genre, startDate, endDate, location, suumerDiagnostic)
   ]);
   const events: GigmateEvent[] = [];
   const diagnostics: Record<string, unknown>[] = [];
-  const labels = ["Ticket Fairy public event API", "Live Music Locator Australian gig API", "TicketSea worldwide music event API"];
+  const labels = ["Ticket Fairy public event API", "Live Music Locator Australian gig API", "TicketSea worldwide music event API", "Suumer US local music events"];
   results.forEach((result, index) => {
-    const diagnostic = index === 0 ? ticketFairyDiagnostic : index === 1 ? lmlDiagnostic : ticketSeaDiagnostic;
+    const diagnostic = index === 0 ? ticketFairyDiagnostic : index === 1 ? lmlDiagnostic : index === 2 ? ticketSeaDiagnostic : suumerDiagnostic;
     if (result.status === "fulfilled") {
       events.push(...result.value);
       if (!diagnostic.name) diagnostic.name = labels[index];
