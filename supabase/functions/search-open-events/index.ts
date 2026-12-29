@@ -3021,9 +3021,13 @@ async function searchSupplementalEventSources(
 }
 
 function makeSearchResultCacheKey(query: string, location: string, genre: string, startDate: string, endDate: string, page: number): string {
-  const parts = [query, location || "anywhere", genre, startDate, endDate, String(page)]
+  const providerState = [
+    Deno.env.get("AE_API_KEY")?.trim() ? "ae-on" : "ae-off",
+    Deno.env.get("OPENAGENDA_PUBLIC_API_KEY")?.trim() ? "oa-on" : "oa-off"
+  ];
+  const parts = [...providerState, query, location || "anywhere", genre, startDate, endDate, String(page)]
     .map(value => normalText(value).replace(/\\s+/g, " ").trim());
-  return "gigmate-search-v11:" + parts.map(value => encodeURIComponent(value)).join("|");
+  return "gigmate-search-v12:" + parts.map(value => encodeURIComponent(value)).join("|");
 }
 
 async function readSearchResultCache(searchKey: string): Promise<any | null> {
@@ -3393,6 +3397,55 @@ Deno.serve(async (request: Request) => {
     );
     if (centralCatalogueResponse) {
       const centralPayload = await centralCatalogueResponse.clone().json();
+      const scopedLocation = location.toLowerCase() !== "anywhere" ? location : "";
+      if (scopedLocation) {
+        const allEventsDiagnostic: Record<string, unknown> = {
+          name: "AllEvents 200M+ event discovery catalogue",
+          mode: "query-time city search only; no permanent event copying"
+        };
+        const centralAllEventsApiKey = Deno.env.get("AE_API_KEY")?.trim() || "";
+        if (centralAllEventsApiKey) {
+          try {
+            const allEventsResult = await searchAllEventsCity(
+              userQuery, location, genre, startDate, endDate, requestedPage,
+              centralAllEventsApiKey, allEventsDiagnostic
+            );
+            const combinedEvents = dedupeGigmateEvents([
+              ...(Array.isArray(centralPayload.events) ? centralPayload.events : []),
+              ...allEventsResult.events
+            ]);
+            centralPayload.events = combinedEvents.slice(0, 100);
+            centralPayload.pagination = {
+              ...(centralPayload.pagination || {}),
+              total: Math.max(
+                Number(centralPayload.pagination?.total || 0),
+                Number(allEventsResult.pagination.total || 0),
+                combinedEvents.length
+              ),
+              numberOfPages: Math.max(
+                Number(centralPayload.pagination?.numberOfPages || 1),
+                Math.ceil(Math.max(
+                  Number(centralPayload.pagination?.total || 0),
+                  Number(allEventsResult.pagination.total || 0),
+                  combinedEvents.length
+                ) / 100)
+              ),
+              hasMore: Boolean(centralPayload.pagination?.hasMore) || Boolean(allEventsResult.pagination.hasMore)
+            };
+            allEventsDiagnostic.eventsReturned = allEventsResult.events.length;
+            allEventsDiagnostic.hasMore = Boolean(allEventsResult.pagination.hasMore);
+          } catch (error) {
+            allEventsDiagnostic.error = String((error as Error)?.message || error);
+          }
+        } else {
+          allEventsDiagnostic.skipped = "Add the free-trial API key as the Supabase Edge Function secret AE_API_KEY to enable AllEvents city search.";
+          allEventsDiagnostic.setupRequired = "AE_API_KEY";
+        }
+        centralPayload.providerDiagnostics = [
+          ...(Array.isArray(centralPayload.providerDiagnostics) ? centralPayload.providerDiagnostics : []),
+          allEventsDiagnostic
+        ];
+      }
       await writeSearchResultCache(searchCacheKey, userQuery, location, genre, startDate, endDate, centralPayload);
       return json({ ...centralPayload, searchCache: { hit: false, saved: true, shared: true, ttlHours: 6 } });
     }
