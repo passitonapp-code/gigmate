@@ -1570,9 +1570,87 @@ async function searchHongKongLcsd(
     }
   }
 
+
+  // URBTIX publishes a separate daily XML batch of events on sale. It
+  // includes individual performance dates, venue details and official links.
+  let urbtixRawCount = 0;
+  let urbtixMusicCount = 0;
+  let urbtixPerformanceCount = 0;
+  const publishDates = [0, 1, 2].map(back =>
+    addDays(new Date().toISOString().slice(0, 10), -back).replace(/-/g, "")
+  );
+  for (const publishDate of publishDates) {
+    try {
+      const batchXml = await fetchSharedPayload(
+        "hongkong-urbtix-v1:" + publishDate,
+        async () => {
+          const url = "https://fs-open-1304240968.cos.ap-hongkong.myqcloud.com/prod/gprd/URBTIX_eventBatch_" + publishDate + ".xml";
+          const response = await fetch(url, {
+            headers: { "Accept": "application/xml,text/xml,*/*", "User-Agent": "Gigmate/1.0 (DATA.GOV.HK URBTIX open event feed)" },
+            signal: AbortSignal.timeout(18000)
+          });
+          if (!response.ok) throw new Error("URBTIX HTTP " + response.status + " for " + publishDate);
+          return await response.text();
+        },
+        "Hong Kong URBTIX daily on-sale music events",
+        ttl
+      );
+      const eventRows = [...String(batchXml).matchAll(/<EVENT\b[^>]*>([\s\S]*?)<\/EVENT>/gi)];
+      if (!eventRows.length) continue;
+      urbtixRawCount = eventRows.length;
+      for (const row of eventRows) {
+        const block = row[1];
+        const mainCategory = xmlTextValue(block, "MAIN_CAT").toLowerCase();
+        if (!mainCategory.includes("music")) continue;
+        urbtixMusicCount++;
+        const eventCode = xmlTextValue(block, "EVENT_CODE") || xmlTextValue(block, "EVENT_EG");
+        const eventTitle = xmlTextValue(block, "EVENT_EG") || xmlTextValue(block, "EVENT_TC");
+        const venue = xmlTextValue(block, "VENUE_EG") || xmlTextValue(block, "VENUE_TC");
+        const region = xmlTextValue(block, "REGION_EG") || xmlTextValue(block, "REGION_TC");
+        const eventUrl = xmlTextValue(block, "REFERENCE_LINK");
+        const subCategory = xmlTextValue(block, "SUB_CAT");
+        const performances = [...block.matchAll(/<PERFORMANCE\b[^>]*>([\s\S]*?)<\/PERFORMANCE>/gi)];
+        for (const performanceRow of performances) {
+          const performance = performanceRow[1];
+          const startsAt = xmlTextValue(performance, "PERFORMANCE_DATETIME");
+          const eventDate = dateOnly(startsAt);
+          if (!eventDate || eventDate < startDate || eventDate > endDate) continue;
+          const title = xmlTextValue(performance, "TITLE_EG") ||
+            xmlTextValue(performance, "TITLE_TC") || eventTitle;
+          const performanceUrl = xmlTextValue(performance, "REFERENCE_LINK") || eventUrl;
+          const performanceRef = xmlTextValue(performance, "REF_NO");
+          if (!title) continue;
+          urbtixPerformanceCount++;
+          events.push({
+            id: "hongkonglcsd-urbtix-" + String(eventCode || eventTitle).replace(/\s+/g, "-") +
+              "-" + String(performanceRef || eventDate) + "-" + eventDate,
+            source: "hongkonglcsd",
+            title,
+            genre: subCategory || "Music",
+            venue: venue || undefined,
+            city: "Hong Kong",
+            region: region || "Hong Kong",
+            country: "Hong Kong",
+            date: eventDate,
+            time: startsAt.includes(" ") ? startsAt.slice(11, 16) : undefined,
+            url: performanceUrl || eventUrl || "https://www.urbtix.hk/",
+            sourceUrl: "https://data.gov.hk/en-data/dataset/hk-lcsd-event-urbtix-event",
+            image: undefined
+          });
+        }
+      }
+      break;
+    } catch (error) {
+      diagnostic.urbtixError = String(error || "URBTIX feed unavailable").slice(0, 500);
+    }
+  }
   const result = dedupeGigmateEvents(events);
-  diagnostic.rawCount = rows.length;
+  diagnostic.rawCount = rows.length + urbtixRawCount;
   diagnostic.musicProgrammes = musicProgrammes;
+  diagnostic.urbtixRawCount = urbtixRawCount;
+  diagnostic.urbtixMusicCount = urbtixMusicCount;
+  diagnostic.urbtixPerformanceCount = urbtixPerformanceCount;
+  diagnostic.urbtixLicence = "DATA.GOV.HK open-data reuse; no resale of source data";
   diagnostic.dateRecords = dateRows.length;
   diagnostic.matchedCount = result.length;
   diagnostic.totalAvailable = result.length;
