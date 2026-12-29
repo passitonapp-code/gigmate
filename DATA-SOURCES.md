@@ -204,3 +204,18 @@ Gigmate does not use JamBase, a paid AllEvents enterprise feed, Ticketmaster, or
 - Live probe on 29 December 2026: 1,919 feed records were returned; 733 passed Gigmate's music-event normalisation filter; 711 matched a 14-day global search and were saved in the shared catalogue.
 - Location metadata is incomplete in the upstream feed. At the last check, 56 of those 711 records had a parsed city, 25 had a country label, and those labels covered 27 cities across three countries. Gigmate leaves unknown locations blank rather than inventing them. The feed still contributes to global/Anywhere searches, but city-filtered coverage is lower.
 - The feed currently exposes a short upcoming window (the live probe covered 29 December 2026 to 12 January 2027). Gigmate does not claim that this source provides a complete long-range tour calendar.
+
+
+### Jazz Live — regional CC BY 4.0 music feeds (new, no API key)
+- Developer documentation: https://clubgre2jazz.com/us/developers/
+- Public JSON endpoints:
+  - US: `https://clubgre2jazz.com/us/api/v1/events.json`
+  - Canada: `https://clubgre2jazz.com/ca/api/v1/events.json`
+  - UK: `https://clubgre2jazz.com/uk/api/v1/events.json`
+  - France: `https://clubgre2jazz.com/fr/api/v1/events.json`
+- All four live probes returned the documented `CC-BY-4.0` licence. Commercial reuse is permitted with attribution to the relevant Jazz Live regional feed.
+- Gigmate uses a query-time read-through integration only. Each regional feed response is shared-cached in Supabase for 12 hours, so all Gigmate visitors share the same four upstream reads. The four responses are not bulk-copied into `gigmate_event_catalogue`.
+- Each returned event retains its Jazz Live show-page URL, artist, title, venue, city, event date, and source style where supplied. Event cards show the Jazz Live regional attribution and CC BY 4.0 licence.
+- Gigmate intentionally excludes photos, direct ticket URLs, ticket prices and third-party event descriptions from the feed response.
+- Live probe on 29 December 2026: the four feeds contained 7,254 records; 6,637 were upcoming. A Jazz search for 29 December 2026 to 28 February 2027 matched 3,155 events across the four regional feeds. The combined first search page included 93 Jazz Live results alongside other providers.
+- Coverage is limited to the four regions above. This is a specialist jazz/live-music source, not a worldwide general rock/pop/metal feed. The provider's documentation distinguishes normal cached API access from bulk imports or higher-volume integrations; Gigmate therefore keeps this as a 12-hour shared read-through source and does not bulk-import it.
