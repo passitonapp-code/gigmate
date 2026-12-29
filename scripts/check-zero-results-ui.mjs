@@ -16,7 +16,7 @@ assert.ok(app.includes('card.className = "empty-state"'));
 assert.ok(app.includes('"No gigs found for these filters"'));
 assert.ok(app.includes('"No gigs found — search may be incomplete"'));
 assert.ok(app.includes('"Gigmate couldn\'t complete this search"'));
-assert.ok(app.includes('button.textContent = "Search without the genre filter"'));
+assert.match(app, /button\.textContent = broaderCount > 0 \? "Show " \+ broaderCount \+ " gigs without genre filter" : "Search without the genre filter";/);
 assert.ok(app.includes("Unavailable sources: "));
 assert.ok(app.includes("OPENAGENDA_PUBLIC_API_KEY"));
 assert.ok(app.includes("oa_pk_"));
