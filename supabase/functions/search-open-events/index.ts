@@ -1978,35 +1978,36 @@ async function searchSupplementalEventSources(
   query: string, genre: string, startDate: string, endDate: string,
   location: string, page: number
 ): Promise<{ events: GigmateEvent[]; diagnostics: Record<string, unknown>[] }> {
-  const ticketFairyDiagnostic: Record<string, unknown> = {};
-  const ticketSeaDiagnostic: Record<string, unknown> = {};
-  const lmlDiagnostic: Record<string, unknown> = {};
-  const ticketSeaDiagnostic: Record<string, unknown> = {};
-  const suumerDiagnostic: Record<string, unknown> = {};
-  const malroDiagnostic: Record<string, unknown> = {};
-  const brisbaneDiagnostic: Record<string, unknown> = {};
-  const helsinkiDiagnostic: Record<string, unknown> = {};
-  const hongkongDiagnostic: Record<string, unknown> = {};
+  const commusic: Record<string, unknown> = {};
+  const nextkt: Record<string, unknown> = {};
+  const ticketFairy: Record<string, unknown> = {};
+  const lml: Record<string, unknown> = {};
+  const ticketSea: Record<string, unknown> = {};
+  const suumer: Record<string, unknown> = {};
+  const malro: Record<string, unknown> = {};
+  const brisbane: Record<string, unknown> = {};
+  const helsinki: Record<string, unknown> = {};
+  const hongkong: Record<string, unknown> = {};
   const results = await Promise.allSettled([
-    searchTicketFairy(query, genre, startDate, endDate, location, page, ticketFairyDiagnostic),
-    searchLiveMusicLocator(query, genre, startDate, endDate, location, lmlDiagnostic),
-    searchTicketSea(query, genre, startDate, endDate, location, page, ticketSeaDiagnostic),
-    searchSuumer(query, genre, startDate, endDate, location, suumerDiagnostic),
-    // MALRO's public SQL endpoint still returns HTTP 400 for our documented
-    // read query. Keep it out of the live fan-out until a minimal SQL probe
-    // succeeds; this avoids spending a request on every search/ingest cycle.
+    searchCommusicEvents(query, genre, startDate, endDate, location, commusic),
+    searchNextktEvents(query, genre, startDate, endDate, location, page, nextkt),
+    searchTicketFairy(query, genre, startDate, endDate, location, page, ticketFairy),
+    searchLiveMusicLocator(query, genre, startDate, endDate, location, lml),
+    searchTicketSea(query, genre, startDate, endDate, location, page, ticketSea),
+    searchSuumer(query, genre, startDate, endDate, location, suumer),
     Promise.resolve([] as GigmateEvent[]).then(events => {
-      malroDiagnostic.name = "MALRO open cultural event database";
-      malroDiagnostic.skipped = "Temporarily disabled: public SQL read probe returns HTTP 400; not counted as coverage.";
+      malro.name = "MALRO open cultural event database";
+      malro.skipped = "Temporarily disabled: public SQL read probe returns HTTP 400; not counted as coverage.";
       return events;
     }),
-    searchBrisbaneCouncilMusic(query, genre, startDate, endDate, location, page, brisbaneDiagnostic),
-    searchHelsinkiLinkedEvents(query, genre, startDate, endDate, location, page, helsinkiDiagnostic),
-    searchHongKongLcsd(query, genre, startDate, endDate, location, hongkongDiagnostic)
+    searchBrisbaneCouncilMusic(query, genre, startDate, endDate, location, page, brisbane),
+    searchHelsinkiLinkedEvents(query, genre, startDate, endDate, location, page, helsinki),
+    searchHongKongLcsd(query, genre, startDate, endDate, location, page, hongkong)
   ]);
-  const events: GigmateEvent[] = [];
-  const diagnostics: Record<string, unknown>[] = [];
+  const records = [commusic, nextkt, ticketFairy, lml, ticketSea, suumer, malro, brisbane, helsinki, hongkong];
   const labels = [
+    "Commusic Center global music dataset",
+    "Nextkt marketplace and artist directory",
     "Ticket Fairy public event API",
     "Live Music Locator Australian gig API",
     "TicketSea worldwide music event API",
@@ -2016,11 +2017,10 @@ async function searchSupplementalEventSources(
     "Helsinki Linked Events open music API",
     "Hong Kong LCSD official music programmes"
   ];
+  const events: GigmateEvent[] = [];
+  const diagnostics: Record<string, unknown>[] = [];
   results.forEach((result, index) => {
-    const diagnostic = [
-      ticketFairyDiagnostic, lmlDiagnostic, ticketSeaDiagnostic, suumerDiagnostic,
-      malroDiagnostic, brisbaneDiagnostic, helsinkiDiagnostic, hongkongDiagnostic
-    ][index];
+    const diagnostic = records[index];
     if (result.status === "fulfilled") {
       events.push(...result.value);
       if (!diagnostic.name) diagnostic.name = labels[index];
@@ -2036,7 +2036,7 @@ async function searchSupplementalEventSources(
 function makeSearchResultCacheKey(query: string, location: string, genre: string, startDate: string, endDate: string, page: number): string {
   const parts = [query, location || "anywhere", genre, startDate, endDate, String(page)]
     .map(value => normalText(value).replace(/\\s+/g, " ").trim());
-  return "gigmate-search-v1:" + parts.map(value => encodeURIComponent(value)).join("|");
+  return "gigmate-search-v2:" + parts.map(value => encodeURIComponent(value)).join("|");
 }
 
 async function readSearchResultCache(searchKey: string): Promise<any | null> {
@@ -2174,11 +2174,13 @@ async function searchCentralEventCatalogue(
     const apiKey = Deno.env.get("TICKETS_DEV_API_KEY")?.trim() || "";
     const primarySearchAlreadyCached = !apiKey ||
       await hasFreshSharedPayload(primaryCacheKey, 12 * 60 * 60 * 1000);
-    if (events.length === 0 || !catalogueFresh || !primarySearchAlreadyCached) return null;
+    // A fresh DB hit can be a tribute act or an incomplete first provider page.
+    // Named artists must still walk the provider's shared page cache below.
+    if (events.length === 0 || !catalogueFresh || !primarySearchAlreadyCached || Boolean(query)) return null;
 
     const supplemental = await searchSupplementalEventSources(query, genre, startDate, endDate, location, page);
     const mergedEvents = dedupeGigmateEvents([...events, ...supplemental.events]).slice(0, 100);
-    const savedSupplemental = await persistGigmateCatalogueEvents(supplemental.events.filter((event: GigmateEvent) => ["ticketfairy", "ticketsea", "livemusiclocator", "suumer", "brisbanemusic", "helsinkievents", "hongkonglcsd"].includes(event.source)));
+    const savedSupplemental = await persistGigmateCatalogueEvents(supplemental.events.filter((event: GigmateEvent) => ["commusicenter", "ticketfairy", "ticketsea", "livemusiclocator", "suumer", "brisbanemusic", "helsinkievents", "hongkonglcsd"].includes(event.source)));
     const supplementalTotal = supplemental.diagnostics.reduce((maximum: number, item: any) =>
       Math.max(maximum, Number(item.totalAvailable || 0)), 0);
     const combinedTotal = Math.max(total, supplementalTotal, mergedEvents.length);
@@ -2275,6 +2277,9 @@ async function updateGigmateIngestLocation(
 async function searchDurableGigSources(
   query: string, genre: string, startDate: string, endDate: string, location: string
 ): Promise<{ events: GigmateEvent[]; diagnostics: Record<string, unknown>[] }> {
+  const commusic: Record<string, unknown> = {};
+  const ticketFairy: Record<string, unknown> = {};
+  const ticketSea: Record<string, unknown> = {};
   const lml: Record<string, unknown> = {};
   const suumer: Record<string, unknown> = {};
   const malro: Record<string, unknown> = {};
@@ -2282,12 +2287,11 @@ async function searchDurableGigSources(
   const helsinki: Record<string, unknown> = {};
   const hongkong: Record<string, unknown> = {};
   const results = await Promise.allSettled([
-    searchTicketFairy(query, genre, startDate, endDate, location, 1, ticketFairyDiagnostic),
-    searchTicketSea(query, genre, startDate, endDate, location, 1, ticketSeaDiagnostic),
+    searchCommusicEvents(query, genre, startDate, endDate, location, commusic),
+    searchTicketFairy(query, genre, startDate, endDate, location, 1, ticketFairy),
+    searchTicketSea(query, genre, startDate, endDate, location, 1, ticketSea),
     searchLiveMusicLocator(query, genre, startDate, endDate, location, lml),
     searchSuumer(query, genre, startDate, endDate, location, suumer),
-    // Keep the background worker aligned with interactive search: MALRO
-    // remains paused until its public SQL endpoint passes a live read probe.
     Promise.resolve([] as GigmateEvent[]).then(events => {
       malro.name = "MALRO";
       malro.skipped = "Temporarily disabled: public SQL read probe returns HTTP 400.";
@@ -2298,18 +2302,19 @@ async function searchDurableGigSources(
     searchHongKongLcsd(query, genre, startDate, endDate, location, hongkong)
   ]);
   const names = [
-    "Ticket Fairy", "TicketSea", "Live Music Locator", "Suumer", "MALRO",
-    "Brisbane City Council", "Helsinki Linked Events", "Hong Kong LCSD"
+    "Commusic Center", "Ticket Fairy", "TicketSea", "Live Music Locator",
+    "Suumer", "MALRO", "Brisbane City Council", "Helsinki Linked Events", "Hong Kong LCSD"
   ];
-  const records = [ticketFairyDiagnostic, ticketSeaDiagnostic, lml, suumer, malro, brisbane, helsinki, hongkong];
+  const records = [commusic, ticketFairy, ticketSea, lml, suumer, malro, brisbane, helsinki, hongkong];
   const events: GigmateEvent[] = [];
   const diagnostics: Record<string, unknown>[] = [];
   results.forEach((result, index) => {
+    const diagnostic = records[index];
     if (result.status === "fulfilled") {
       events.push(...result.value);
-      if (!records[index].name) records[index].name = names[index];
-      if (records[index].matchedCount == null) records[index].matchedCount = result.value.length;
-      diagnostics.push(records[index]);
+      if (!diagnostic.name) diagnostic.name = names[index];
+      if (diagnostic.matchedCount == null) diagnostic.matchedCount = result.value.length;
+      diagnostics.push(diagnostic);
     } else {
       diagnostics.push({ name: names[index], error: String(result.reason || "Source unavailable") });
     }
@@ -2345,7 +2350,7 @@ Deno.serve(async (request: Request) => {
     if (ingestMode) {
       const durable = await searchDurableGigSources(userQuery, genre, startDate, endDate, location);
       const persistable = durable.events.filter(event =>
-        ["ticketfairy", "ticketsea", "livemusiclocator", "suumer", "brisbanemusic", "helsinkievents", "hongkonglcsd"].includes(event.source)
+        ["commusicenter", "ticketfairy", "ticketsea", "livemusiclocator", "suumer", "brisbanemusic", "helsinkievents", "hongkonglcsd"].includes(event.source)
       );
       const saved = await persistGigmateCatalogueEvents(persistable);
       const sourceErrors = durable.diagnostics
@@ -2430,9 +2435,11 @@ Deno.serve(async (request: Request) => {
         // search by the band name only and then filter the venue city locally.
         // Never combine the artist and city into one provider keyword: that
         // produces false zero results even when the artist has events.
-        const scanCatalogue = Boolean(genre) || Boolean(userQuery && scopedLocation);
+        const scanCatalogue = Boolean(genre) || Boolean(userQuery);
         if (scanCatalogue) {
-          const maxScanPages = 3;
+          // Global artist searches must scan past page one even for Anywhere.
+          // Every provider page is shared-cached for all future users/cities.
+          const maxScanPages = 20;
           const firstDiagnostic: Record<string, unknown> = {};
           const firstPage = await searchGlobalCatalogue(apiQuery, startDate, endDate, 1, apiKey, firstDiagnostic);
           catalogueTotal = Number(firstPage.pagination.total || 0);
@@ -2475,7 +2482,7 @@ Deno.serve(async (request: Request) => {
           const startIndex = (requestedPage - 1) * 100;
           events = events.slice(startIndex, startIndex + 100);
           pagination = {
-            mode: genre ? "genre-filtered" : "artist-location-filtered",
+            mode: genre ? "genre-filtered" : (scopedLocation ? "artist-location-filtered" : "artist-global"),
             page: requestedPage,
             pageSize: 100,
             total: matchedTotal,
@@ -2546,7 +2553,7 @@ Deno.serve(async (request: Request) => {
           supplemental.diagnostics.some((diagnostic: any) => Boolean(diagnostic.hasMore))
       };
 
-      const catalogueSaved = await persistGigmateCatalogueEvents([...ticketsEventsToPersist, ...supplemental.events.filter((event: GigmateEvent) => ["ticketfairy", "ticketsea", "livemusiclocator", "suumer", "brisbanemusic", "helsinkievents", "hongkonglcsd"].includes(event.source))]);
+      const catalogueSaved = await persistGigmateCatalogueEvents([...ticketsEventsToPersist, ...supplemental.events.filter((event: GigmateEvent) => ["commusicenter", "ticketfairy", "ticketsea", "livemusiclocator", "suumer", "brisbanemusic", "helsinkievents", "hongkonglcsd"].includes(event.source))]);
       if (catalogueSaved) {
         diagnostics.push({
           name: "Gigmate central event catalogue",
