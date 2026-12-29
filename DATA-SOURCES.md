@@ -1,82 +1,76 @@
-# Gigmate event data, coverage and caching
+# Gigmate event data, sources and caching
 
-## The live event-search model
+## How search works
 
-Gigmate uses the **free Tickets.dev event catalogue** as its external event-discovery source. It does not call JamBase, does not use the paid AllEvents search endpoints, and does not call Tickets.dev's paid ticket-capture endpoints.
+Gigmate uses a shared event catalogue in Supabase. Visitors search Gigmate's database first; they do not each receive a separate set of paid API requests. When the database has fresh matching rows, Gigmate returns those rows and checks the supplemental public feeds through a shared six-hour cache. When the catalogue has no fresh match, it also queries the primary ticket-event provider.
 
-The live search flow is:
+Results from supported sources are normalised into \`public.gigmate_event_catalogue\`, deduplicated, and reused by future searches. Provider query pages are shared in \`public.gigmate_public_feed_cache\`. This reduces repeated upstream requests, but it does not create a complete worldwide inventory or guarantee one-million-user capacity.
 
-1. Search the indexed rows in `public.gigmate_event_catalogue`.
-2. If matching gigs are already stored, return them directly from Supabase. No upstream event-catalogue request is needed for that search.
-3. If Gigmate has no matching saved events, search Tickets.dev's free `GET /v1/events` catalogue.
-4. Filter the returned records by Gigmate's selected city/location, genre and date range.
-5. Save matching music results into `gigmate_event_catalogue` using the provider event ID. Matching saved searches use Gigmate's database for 12 hours, then the next search refreshes the results from the free catalogue.
-6. The raw provider query pages are also shared in `gigmate_public_feed_cache` for 12 hours, so visitors making the same new search reuse the same result page.
+## Event sources currently connected
 
-This is a growing on-demand catalogue. It is not a full bulk import of every event in the world. The first search for a band may need a provider lookup; matching saved searches use Gigmate's database for 12 hours, then refresh from the free catalogue.
+### 1. Tickets.dev — global ticket-event catalogue
 
-## Tickets.dev — current source and cost
+- Public API: https://tickets.dev/events-api
+- API endpoint: \`GET https://api.tickets.dev/v1/events\`
+- Credential: the existing \`TICKETS_DEV_API_KEY\` is stored only as a Supabase Edge Function Secret.
+- Gigmate uses the free event-catalogue read endpoint and checks the account's current usage allowance before uncached searches.
+- Gigmate does not call the paid ticket-capture endpoints.
+- Query pages are shared for 12 hours and matching event records are saved to Gigmate's catalogue.
 
-Official event catalogue documentation: https://tickets.dev/events-api
-Official API reference: https://tickets.dev/docs
-Pricing: https://tickets.dev/pricing
+Coverage is based on events indexed from the ticketing marketplaces supported by the provider. It can miss free pub gigs, informal gigs, independent venues and events that are not listed by those marketplaces.
 
-The `GET /v1/events` endpoint is documented as **free**. It searches events by performer, event name, venue or marketplace URL and returns event names, dates, performers, venues and links across the ticket marketplaces that index each show. Catalogue reads do not consume paid capture credits.
+### 2. Ticket Fairy — public event listings
 
-Gigmate only calls:
-- `GET https://api.tickets.dev/v1/events` — free event catalogue search.
-- `GET https://api.tickets.dev/v1/usage` — free usage/allowance status, where available.
+- Public API: https://www.ticketfairy.com/developers
+- API endpoint: \`GET https://www.ticketfairy.com/api/v1/events/listing\`
+- No account, API key or payment is required for public event reads.
+- The documented rate limit is 120 requests per minute per caller address.
+- Gigmate searches filtered upcoming listings, not the full catalogue, and shares query results for six hours.
+- Matching music-event results are saved in Gigmate's central catalogue.
 
-Gigmate does **not** call:
-- `/v1/capture`
-- `/v1/capture/{source}`
+Coverage is limited to public events published through Ticket Fairy. It is a supplementary source, not a complete worldwide gig database. Ticket Fairy's public documentation describes unauthenticated reads and rate limits; it does not clearly spell out a commercial third-party redistribution licence. That uncertainty should be reviewed before treating it as a permanent high-volume commercial feed.
 
-Those are the paid live inventory/price-capture endpoints. Do not buy a capture plan for Gigmate's current event-discovery feature.
+### 3. Live Music Locator — Australian local gigs
 
-The Tickets.dev documentation currently describes a catalogue of more than one million upcoming ticket events and lists support for major primary and resale marketplaces. Marketplace coverage can change; check its live documentation rather than treating that number as a guarantee of every gig in every country.
+- API documentation: https://www.livemusiclocator.com.au/docs
+- API endpoint: \`GET https://api.lml.live/gigs/query\`
+- The query API is public and does not require authentication for its normal public feed.
+- The unauthenticated date window is limited to seven days from \`date_from\`.
+- Supported gig-guide areas include Melbourne, Geelong and the Bellarine, Goldfields, Great Ocean Road, High Country, Murray, Grampians, Gippsland, Phillip Island, Daylesford/Macedon Ranges, Mornington Peninsula and Yarra Valley/Dandenong Ranges.
+- The special \`anywhere\` location returns locations published in the guide, not necessarily every location held by the source.
+- Gigmate requests the first seven days of the user's selected date range, even when the search form is set to one year.
+- Results are shared for six hours and matching gigs are saved in Gigmate's central catalogue.
+- The source asks users of the dataset to acknowledge it. Gigmate shows the credit beneath Discover: “Australian local listings courtesy of Live Music Locator.”
 
-### Important coverage limitation
+Coverage is strongest in the listed Victorian areas. It is not a nationwide Australian feed.
 
-This source is a ticket-marketplace event catalogue, not a complete live-music directory. It is useful for ticketed tours and larger shows indexed by supported marketplaces. It can miss:
-- small pub, bar and club gigs;
-- independent/local bands that sell tickets directly or do not use an indexed marketplace;
-- free events and informal shows;
-- newly announced events that have not reached the provider's index.
+## Caching and storage
 
-Gigmate's Host submissions and venue/promoter-published events remain important for these missing local shows. No one feed can truthfully promise every gig worldwide.
+- Tickets.dev query pages: shared 12-hour cache.
+- Ticket Fairy and Live Music Locator query results: shared six-hour cache.
+- Normalised event records: saved to \`public.gigmate_event_catalogue\` with provider IDs and deduplication keys.
+- Repeated searches use the central catalogue while matching records are fresh; supplemental public feeds are refreshed through the shared cache.
+- Events are date-filtered in Gigmate and provider event IDs prevent repeat inserts.
 
-### API key and limits
+Only the server-side Supabase Edge Function reads provider credentials. The website does not contain the Tickets.dev secret.
 
-The existing `TICKETS_DEV_API_KEY` belongs in Supabase **Edge Function Secrets** only. It must never be placed in `app.js`, `index.html`, `supabase-config.js` or any public GitHub file.
+## Cost and scale limits
 
-The event catalogue is free, but it still has request-rate and daily read limits. Gigmate shares cached query pages and stores matching events centrally to reduce repeat reads. If the provider returns a rate-limit response, Gigmate should keep serving saved/cached results and retry new external lookups after the provider's limit resets. The precise allowance is account-dependent and should be read from the live usage response, not hard-coded as a permanent 2,500-event limit.
+The Ticket Fairy and Live Music Locator public read endpoints do not require provider accounts or keys for the access described above. Tickets.dev remains subject to the account's current free allowance. These feeds have different geographic and event coverage and their public rate limits still apply.
 
-## Central database
-
-- `public.gigmate_event_catalogue`: normalized event rows and provider IDs.
-- `public.gigmate_search_event_catalogue`: indexed search by artist/event, venue, city, genre and date.
-- `public.gigmate_public_feed_cache`: shared cache of provider result pages.
-- `search-open-events`: central-database-first search and free Tickets.dev fallback.
-
-The database uses full-text and trigram indexes, and stores a deduplication key so later sources can be combined without showing the same listing repeatedly.
-
-## Scaling and one million users
-
-This architecture means visitors do not each call the event provider for every search. Once an event/search result has been stored, matching searches are served from Supabase. The first search for a previously unseen artist or event can still require one external catalogue lookup, subject to shared cache and provider rate limits.
-
-This is the low-cost starting point, not a one-million-user capacity guarantee. Supabase compute, database connections, query throughput, Edge Function concurrency and cache hit rate have not been load-tested at that scale. Measure real usage before scaling infrastructure.
-
-## Other event coverage
-
-Gigmate's own public Host submissions can cover independent gigs that are not in the ticket catalogue. A future free/open-data feed can be added only where its licence permits commercial reuse and Gigmate can preserve required source attribution. No provider emails, partnership applications or paid data agreements are part of the current setup.
+This architecture is designed to avoid one upstream API call per visitor. It is not a guarantee that one million simultaneous users can be handled by the current Supabase plan. Database compute, query throughput, edge concurrency, cache hit rates and real-world provider limits still need load testing.
 
 ## Food and drink specials
 
-Gigmate's Community specials search uses Happy Hour Almanac:
+Food and drink specials are a separate Gigmate section, not part of Community. The source-verified specials search uses Happy Hour Almanac:
 - City registry: https://happyhouralmanac.com/api/cities
 - Venue/offer endpoint: https://happyhouralmanac.com/api/cities/{country_code}/{city_slug}/venues
-- Edge Function: `search-nearby-specials`.
+- Supabase Edge Function: \`search-nearby-specials\`
 
 ## Member-created events
 
 Members can publish public, private or invite-only events. Invite-only events require a valid invitation code. Exact private addresses are stored separately and protected by Row Level Security.
+
+## Sources deliberately not used
+
+Gigmate does not use JamBase, a paid AllEvents enterprise feed, Ticketmaster, or paid ticket-capture APIs. No provider emails or paid data agreements are part of the current implementation.
