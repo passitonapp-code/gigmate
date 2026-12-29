@@ -2834,7 +2834,15 @@ async function writeSearchResultCache(searchKey: string, query: string, location
   if (!credentials) return;
   try {
     const now = new Date();
-    const expiresAt = new Date(now.getTime() + 6 * 60 * 60 * 1000);
+    const eventCount = Array.isArray(payload?.events) ? payload.events.length : 0;
+    const diagnostics = Array.isArray(payload?.providerDiagnostics) ? payload.providerDiagnostics : [];
+    const incomplete = Boolean(payload?.rateLimited || payload?.pagination?.quotaLimited ||
+      payload?.pagination?.scanTruncated || diagnostics.some((item: any) => item?.error || item?.setupRequired));
+    // Positive results are shared for 30 minutes. Empty or partial responses
+    // expire quickly so new ingestion and recovered providers are visible.
+    const ttlMs = eventCount === 0 ? (incomplete ? 60 * 1000 : 5 * 60 * 1000)
+      : (incomplete ? 5 * 60 * 1000 : 30 * 60 * 1000);
+    const expiresAt = new Date(now.getTime() + ttlMs);
     const response = await fetch(credentials.url + "/rest/v1/gigmate_search_result_cache?on_conflict=search_key", {
       method: "POST",
       headers: {
@@ -2886,6 +2894,40 @@ async function hasFreshSharedPayload(cacheKey: string, ttlMs: number): Promise<b
   }
 }
 
+async function countUnfilteredCatalogueMatches(
+  query: string, location: string, startDate: string, endDate: string
+): Promise<number> {
+  const credentials = sharedCacheCredentials();
+  if (!credentials) return 0;
+  try {
+    const response = await fetch(credentials.url + "/rest/v1/rpc/gigmate_search_event_catalogue", {
+      method: "POST",
+      headers: {
+        "apikey": credentials.key,
+        "Authorization": "Bearer " + credentials.key,
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      body: JSON.stringify({
+        p_query: query,
+        p_location: location,
+        p_genre: "",
+        p_start_date: startDate,
+        p_end_date: endDate,
+        p_limit: 1,
+        p_offset: 0
+      }),
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!response.ok) return 0;
+    const result = await response.json();
+    return Math.max(0, Number(result?.total || 0));
+  } catch (error) {
+    console.warn("Gigmate broader-match count failed: " + String(error));
+    return 0;
+  }
+}
+
 async function searchCentralEventCatalogue(
   query: string,
   location: string,
@@ -2927,24 +2969,11 @@ async function searchCentralEventCatalogue(
     const newestSeenAt = Date.parse(String(result.newestSeenAt || ""));
     const catalogueFresh = Number.isFinite(newestSeenAt) &&
       Date.now() - newestSeenAt < 12 * 60 * 60 * 1000;
-    // A matching database row is not proof that this exact artist search has
-    // already been completed. For example, "Battery - Masters of Metallica"
-    // must not suppress a fresh search for Metallica's actual tour dates.
-    // Only short-circuit the primary provider when its exact shared query page
-    // is already cached in Supabase. Repeated searches then reuse that cache
-    // instead of spending another upstream request.
-    const scopedLocation = location.toLowerCase() !== "anywhere" ? location : "";
-    const apiQuery = query || scopedLocation || genre;
-    const normalQuery = normalText(apiQuery).replace(/\s+/g, " ").trim() || "__global_browse__";
-    const primaryCacheKey = page === 1
-      ? "ticketsdev:global-query:" + normalQuery
-      : "ticketsdev:global-query:" + normalQuery + ":page:" + page;
-    const apiKey = Deno.env.get("TICKETS_DEV_API_KEY")?.trim() || "";
-    const primarySearchAlreadyCached = !apiKey ||
-      await hasFreshSharedPayload(primaryCacheKey, 12 * 60 * 60 * 1000);
-    // A fresh DB hit can be a tribute act or an incomplete first provider page.
-    // Named artists must still walk the provider's shared page cache below.
-    if (events.length === 0 || !catalogueFresh || !primarySearchAlreadyCached || Boolean(query)) return null;
+    // The shared catalogue is Gigmate's durable search database, not merely
+    // an optional optimisation. Serve its matching events even when an
+    // upstream provider cache is cold or Tickets.dev has exhausted its quota.
+    // Searches with no saved matches still continue to live/supplemental feeds.
+    if (events.length === 0) return null;
 
     const supplemental = await searchSupplementalEventSources(query, genre, startDate, endDate, location, page);
     const mergedEvents = dedupeGigmateEvents([...events, ...supplemental.events]).slice(0, 100);
@@ -3336,8 +3365,12 @@ Deno.serve(async (request: Request) => {
         });
       }
 
+      const unfilteredMatches = genre && mergedTotal === 0
+        ? await countUnfilteredCatalogueMatches(userQuery, location, startDate, endDate)
+        : 0;
       const searchPayload = {
         events,
+        unfilteredMatches,
         errors: [],
         providerDiagnostics: diagnostics,
         pagination,
