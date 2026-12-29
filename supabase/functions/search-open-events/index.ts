@@ -3274,7 +3274,7 @@ async function searchSupplementalEventSources(
 function makeSearchResultCacheKey(query: string, location: string, genre: string, startDate: string, endDate: string, page: number): string {
   const parts = [query, location || "anywhere", genre, startDate, endDate, String(page)]
     .map(value => normalText(value).replace(/\\s+/g, " ").trim());
-  return "gigmate-search-v13:" + parts.map(value => encodeURIComponent(value)).join("|");
+  return "gigmate-search-v14:" + parts.map(value => encodeURIComponent(value)).join("|");
 }
 
 async function readSearchResultCache(searchKey: string): Promise<any | null> {
