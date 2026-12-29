@@ -330,8 +330,13 @@ assert(edgeCode.includes("api.tickets.dev/v1/events") && edgeCode.includes("TICK
 assert(!app.includes("Tickets.dev event catalogue") && !app.includes("escapeHtml(sourceName)") && !app.includes("sourceTag"),
   "A provider catalogue label is still rendered in the public gig UI");
 assert(app.includes('$("result-summary").hidden = true') &&
-  app.includes('if (all.length)') && html.includes('id="result-summary" class="result-summary" hidden'),
-  "Search summary text is not hidden when no gig results are returned");
+  app.includes('$("source-note").hidden = true') &&
+  app.includes('$("source-note").hidden = false') &&
+  app.includes('if (all.length)') &&
+  html.includes('id="result-summary" class="result-summary" hidden') &&
+  html.includes('id="source-note" class="source-note" hidden') &&
+  css.includes(".source-note[hidden]{display:none!important}"),
+  "No-results UI must hide every text/status line beneath the search bar");
 const communityStart = html.indexOf('<section id="community"');
 const specialsStart = html.indexOf('<section id="specials"');
 const messagesStart = html.indexOf('<section id="messages"');
