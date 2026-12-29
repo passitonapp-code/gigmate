@@ -1328,7 +1328,9 @@ function normaliseMalroEvent(item: any): GigmateEvent | null {
   const date = dateOnly(start);
   if (!title || !date) return null;
   const typeRows = parseMalroJson(item?.type);
-  const typeText = Array.isArray(typeRows) ? typeRows.join(", ") : String(typeRows || "");
+  // MALRO genre values use separators such as hard_rock and hip_hop.
+  const typeText = (Array.isArray(typeRows) ? typeRows.join(", ") : String(typeRows || ""))
+    .replace(/[_+]+/g, " ").replace(/\s+/g, " ").trim();
   const featuring = parseMalroJson(item?.featuring);
   const artist = Array.isArray(featuring)
     ? featuring.map((person: any) => [person?.firstname, person?.lastname].filter(Boolean).join(" ") || person?.name || "").filter(Boolean).join(", ")
@@ -1352,6 +1354,12 @@ function normaliseMalroEvent(item: any): GigmateEvent | null {
     time: start.includes("T") ? start.slice(11, 16) : undefined,
     price: item?.currency ? String(item.currency) : undefined,
     url: url || undefined,
+    sourceName: "MALRO",
+    sourceInfoUrl: "https://malro.org",
+    attributionName: "MALRO",
+    attributionUrl: "https://malro.org",
+    licenceName: "CC BY 4.0 unless an individual event specifies otherwise",
+    licenceUrl: "https://creativecommons.org/licenses/by/4.0/",
     description: String(desc?.content || desc?.detail || "")
   };
 }
@@ -1796,8 +1804,22 @@ async function searchMalro(
   const cityFilter = first && normalText(location) !== "anywhere"
     ? " AND lower(coalesce(events.city,'')) LIKE '%" + escapeSql(normalText(first)) + "%'"
     : "";
+  // MALRO stores ISO-3166 alpha-2 country codes, not country names.
+  const countryCodes: Record<string, string> = {
+    australia: "au", au: "au", "united states": "us", usa: "us", us: "us",
+    "united kingdom": "gb", uk: "gb", gb: "gb", "great britain": "gb",
+    "new zealand": "nz", nz: "nz", canada: "ca", ca: "ca",
+    france: "fr", fr: "fr", germany: "de", de: "de", ireland: "ie", ie: "ie",
+    spain: "es", es: "es", italy: "it", it: "it", netherlands: "nl", nl: "nl",
+    belgium: "be", be: "be", switzerland: "ch", ch: "ch", finland: "fi", fi: "fi",
+    sweden: "se", se: "se", norway: "no", no: "no", denmark: "dk", dk: "dk",
+    japan: "jp", jp: "jp", singapore: "sg", sg: "sg", "hong kong": "hk", hk: "hk",
+    brazil: "br", br: "br", mexico: "mx", mx: "mx", "south africa": "za", za: "za"
+  };
+  const countryKey = normalText(country);
+  const countryCode = countryCodes[countryKey] || countryKey;
   const countryFilter = country
-    ? " AND lower(coalesce(events.country,'')) LIKE '%" + escapeSql(normalText(country)) + "%'"
+    ? " AND lower(coalesce(events.country,'')) LIKE '%" + escapeSql(countryCode) + "%'"
     : "";
   const artistFilter = query
     ? " AND (lower(coalesce(events.description,'')) LIKE '%" + escapeSql(normalText(query)) +
@@ -1811,9 +1833,30 @@ async function searchMalro(
     const sql = "SELECT * FROM events WHERE status='published' " +
       "AND (calendar LIKE '%' || strftime('%Y','now') || '-%' " +
       "OR calendar LIKE '%' || CAST(CAST(strftime('%Y','now') AS INTEGER) + 1 AS TEXT) || '-%') " +
-      "AND (lower(coalesce(type,'')) LIKE '%concert%' OR lower(coalesce(type,'')) LIKE '%music%' " +
-      "OR lower(coalesce(type,'')) LIKE '%opera%' OR lower(coalesce(type,'')) LIKE '%orchestra%' " +
-      "OR lower(coalesce(type,'')) LIKE '%festival%')" +
+      "AND (" +
+      "lower(coalesce(type,'')) LIKE '%concert%' OR " +
+      "lower(coalesce(type,'')) LIKE '%opera%' OR " +
+      "lower(coalesce(type,'')) LIKE '%orchestra%' OR " +
+      "lower(coalesce(type,'')) LIKE '%festival%' OR " +
+      "lower(coalesce(type,'')) LIKE '%hard_rock%' OR " +
+      "lower(coalesce(type,'')) LIKE '%rock%' OR " +
+      "lower(coalesce(type,'')) LIKE '%metal%' OR " +
+      "lower(coalesce(type,'')) LIKE '%punk%' OR " +
+      "lower(coalesce(type,'')) LIKE '%blues%' OR " +
+      "lower(coalesce(type,'')) LIKE '%jazz%' OR " +
+      "lower(coalesce(type,'')) LIKE '%folk%' OR " +
+      "lower(coalesce(type,'')) LIKE '%rap%' OR " +
+      "lower(coalesce(type,'')) LIKE '%hip_hop%' OR " +
+      "lower(coalesce(type,'')) LIKE '%rnb%' OR " +
+      "lower(coalesce(type,'')) LIKE '%reggae%' OR " +
+      "lower(coalesce(type,'')) LIKE '%country%' OR " +
+      "lower(coalesce(type,'')) LIKE '%soul%' OR " +
+      "lower(coalesce(type,'')) LIKE '%funk%' OR " +
+      "lower(coalesce(type,'')) LIKE '%pop%' OR " +
+      "lower(coalesce(type,'')) LIKE '%electro%' OR " +
+      "lower(coalesce(type,'')) LIKE '%world_music%' OR " +
+      "lower(coalesce(type,'')) LIKE '%songs+varieties%' OR " +
+      "lower(coalesce(type,'')) LIKE '%lyrical_singing%')" +
       cityFilter + countryFilter + artistFilter +
       " LIMIT 75";
     // Current MALRO API: /sql/query?format=json&query=<encoded SELECT>.
@@ -2661,10 +2704,15 @@ function normaliseOpenAgendaEvent(item: any, agenda: any): GigmateEvent[] {
   const description = clean(openAgendaText(item.description || item.longDescription || ""), 1800);
   const keywords = openAgendaTerms(item);
   const artists = openAgendaText(item.performers || item.artists || item.featuring || "");
-  const musicText = normalText([title, description, keywords, artists].join(" "));
-  if (!/\b(music|musical|concert|gig|live|band|orchestra|opera|dj|festival|rock|metal|punk|jazz|blues|folk|rap|hip.?hop|r&b|reggae|electronic|dance|singer.?songwriter|open mic)\b/.test(musicText)) return [];
-
   const origin = item.origin && typeof item.origin === "object" ? item.origin : agenda;
+  // Some agenda feeds describe a local band gig only in agenda metadata;
+  // include that context so indie/alternative line-ups are not discarded.
+  const musicText = normalText([
+    title, description, keywords, artists,
+    origin?.title || "", origin?.description || ""
+  ].join(" "));
+  if (!/\b(music|musical|concert|gig|live|band|orchestra|opera|dj|festival|rock|indie|alternative|metal|punk|hardcore|grunge|post.?rock|jazz|blues|folk|rap|hip.?hop|r&b|reggae|ska|electronic|dance|country|soul|singer.?songwriter|open mic|tribute|bluegrass|funk)\b/.test(musicText)) return [];
+
   const rights = item.rights || {};
   const license = rights.license || {};
   const licensor = rights.licensor || rights.publisher || {};
@@ -2959,7 +3007,7 @@ async function searchSupplementalEventSources(
 function makeSearchResultCacheKey(query: string, location: string, genre: string, startDate: string, endDate: string, page: number): string {
   const parts = [query, location || "anywhere", genre, startDate, endDate, String(page)]
     .map(value => normalText(value).replace(/\\s+/g, " ").trim());
-  return "gigmate-search-v9:" + parts.map(value => encodeURIComponent(value)).join("|");
+  return "gigmate-search-v10:" + parts.map(value => encodeURIComponent(value)).join("|");
 }
 
 async function readSearchResultCache(searchKey: string): Promise<any | null> {
