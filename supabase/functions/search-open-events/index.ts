@@ -1776,12 +1776,114 @@ async function searchCentralEventCatalogue(
   }
 }
 
+
+async function validateGigmateIngestToken(token: string): Promise<boolean> {
+  if (!token) return false;
+  const credentials = sharedCacheCredentials();
+  if (!credentials) return false;
+  try {
+    const response = await fetch(credentials.url + "/rest/v1/rpc/gigmate_validate_ingest_token", {
+      method: "POST",
+      headers: {
+        "apikey": credentials.key,
+        "Authorization": "Bearer " + credentials.key,
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      body: JSON.stringify({ p_token: token }),
+      signal: AbortSignal.timeout(5000)
+    });
+    if (!response.ok) {
+      console.warn("Gigmate ingest-token validation returned HTTP " + response.status);
+      return false;
+    }
+    return (await response.json()) === true;
+  } catch (error) {
+    console.warn("Gigmate ingest-token validation failed: " + String(error));
+    return false;
+  }
+}
+
+async function updateGigmateIngestLocation(
+  location: string, saved: number, errors: string[]
+): Promise<void> {
+  const credentials = sharedCacheCredentials();
+  if (!credentials) return;
+  try {
+    const url = new URL(credentials.url + "/rest/v1/gigmate_catalogue_ingest_locations");
+    url.searchParams.set("location", "eq." + location);
+    const response = await fetch(url, {
+      method: "PATCH",
+      headers: {
+        "apikey": credentials.key,
+        "Authorization": "Bearer " + credentials.key,
+        "Content-Type": "application/json",
+        "Prefer": "return=minimal"
+      },
+      body: JSON.stringify({
+        last_success_at: new Date().toISOString(),
+        last_saved_count: saved,
+        last_error: errors.length ? errors.join(" | ").slice(0, 1500) : null,
+        updated_at: new Date().toISOString()
+      }),
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!response.ok) console.warn("Gigmate ingest state update returned HTTP " + response.status);
+  } catch (error) {
+    console.warn("Gigmate ingest state update failed: " + String(error));
+  }
+}
+
+async function searchDurableGigSources(
+  query: string, genre: string, startDate: string, endDate: string, location: string
+): Promise<{ events: GigmateEvent[]; diagnostics: Record<string, unknown>[] }> {
+  const lml: Record<string, unknown> = {};
+  const suumer: Record<string, unknown> = {};
+  const malro: Record<string, unknown> = {};
+  const brisbane: Record<string, unknown> = {};
+  const helsinki: Record<string, unknown> = {};
+  const hongkong: Record<string, unknown> = {};
+  const results = await Promise.allSettled([
+    searchLiveMusicLocator(query, genre, startDate, endDate, location, lml),
+    searchSuumer(query, genre, startDate, endDate, location, suumer),
+    searchMalro(query, genre, startDate, endDate, location, malro),
+    searchBrisbaneCouncilMusic(query, genre, startDate, endDate, location, 1, brisbane),
+    searchHelsinkiLinkedEvents(query, genre, startDate, endDate, location, 1, helsinki),
+    searchHongKongLcsd(query, genre, startDate, endDate, location, hongkong)
+  ]);
+  const names = [
+    "Live Music Locator", "Suumer", "MALRO", "Brisbane City Council",
+    "Helsinki Linked Events", "Hong Kong LCSD"
+  ];
+  const records = [lml, suumer, malro, brisbane, helsinki, hongkong];
+  const events: GigmateEvent[] = [];
+  const diagnostics: Record<string, unknown>[] = [];
+  results.forEach((result, index) => {
+    if (result.status === "fulfilled") {
+      events.push(...result.value);
+      if (!records[index].name) records[index].name = names[index];
+      if (records[index].matchedCount == null) records[index].matchedCount = result.value.length;
+      diagnostics.push(records[index]);
+    } else {
+      diagnostics.push({ name: names[index], error: String(result.reason || "Source unavailable") });
+    }
+  });
+  return { events: dedupeGigmateEvents(events), diagnostics };
+}
+
 Deno.serve(async (request: Request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (request.method !== "POST") return json({ error: "Use POST." }, 405);
 
   try {
     const input = await request.json();
+    const ingestMode = input?.ingestMode === true;
+    if (ingestMode) {
+      const token = request.headers.get("x-gigmate-ingest-token") || "";
+      if (!(await validateGigmateIngestToken(token))) {
+        return json({ error: "Unauthorized catalogue ingestion request." }, 401);
+      }
+    }
     const userQuery = clean(input.query);
     const location = clean(input.location || "anywhere", 100);
     const genre = clean(input.genre, 60);
@@ -1793,6 +1895,26 @@ Deno.serve(async (request: Request) => {
     if (endDate < startDate) [startDate, endDate] = [endDate, startDate];
     const days = Math.round((Date.parse(endDate + "T00:00:00Z") - Date.parse(startDate + "T00:00:00Z")) / 86400000) + 1;
     if (days > 366) return json({ error: "Choose a date range of 366 calendar days or less (one year ahead)." }, 400);
+
+    if (ingestMode) {
+      const durable = await searchDurableGigSources(userQuery, genre, startDate, endDate, location);
+      const persistable = durable.events.filter(event =>
+        ["livemusiclocator", "suumer", "malro", "brisbanemusic", "helsinkievents", "hongkonglcsd"].includes(event.source)
+      );
+      const saved = await persistGigmateCatalogueEvents(persistable);
+      const sourceErrors = durable.diagnostics
+        .filter(item => item.error)
+        .map(item => String(item.name || "Source") + ": " + String(item.error));
+      await updateGigmateIngestLocation(location, saved, sourceErrors);
+      return json({
+        ok: true,
+        ingest: true,
+        location,
+        eventsFound: durable.events.length,
+        recordsSaved: saved,
+        providerDiagnostics: durable.diagnostics
+      });
+    }
 
     const centralCatalogueResponse = await searchCentralEventCatalogue(
       userQuery, location, genre, startDate, endDate, requestedPage
