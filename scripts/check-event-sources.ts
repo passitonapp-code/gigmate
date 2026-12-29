@@ -19,6 +19,33 @@ async function readJson(response: Response, label: string): Promise<any> {
 }
 
 console.log("Public event-source API probes");
+console.log("\nCommusic Center open music API probes");
+for (const city of ["melbourne", "london", ""]) {
+  const url = new URL("https://commusicenter.com/api/v1/events");
+  if (city) url.searchParams.set("city", city);
+  url.searchParams.set("limit", "50");
+  url.searchParams.set("offset", "0");
+  try {
+    const response = await fetch(url, {
+      headers: { "Accept": "application/json" },
+      signal: AbortSignal.timeout(30000)
+    });
+    const body = await response.text();
+    let payload: any;
+    try { payload = JSON.parse(body); }
+    catch { throw new Error("Non-JSON HTTP " + response.status + ": " + body.slice(0, 300)); }
+    const events = Array.isArray(payload) ? payload :
+      Array.isArray(payload?.events) ? payload.events :
+      Array.isArray(payload?.data?.events) ? payload.data.events : [];
+    console.log("Commusic " + (city || "global") + ": HTTP " + response.status +
+      " · events=" + events.length + " · rootKeys=" + JSON.stringify(Object.keys(payload || {})) +
+      " · sample=" + JSON.stringify(events[0] || null).slice(0, 1200));
+    assert(response.ok, "Commusic " + (city || "global") + " returned HTTP " + response.status);
+  } catch (error) {
+    console.log("Commusic " + (city || "global") + " probe unavailable: " + String(error).slice(0, 500));
+  }
+}
+
 
 // Ticket Fairy public listing: no API key, filtered search, and documented JSON shape.
 const ticketFairyUrl = new URL("https://www.ticketfairy.com/api/v1/events/listing");
