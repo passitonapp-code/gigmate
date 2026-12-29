@@ -366,6 +366,13 @@ const gigmateLondon = await searchGigmateLive("", "London", "");
 const gigmateNashville = await searchGigmateLive("", "Nashville, TN", "", 61);
 assert(gigmateNashville.events.some((event: any) => event.source === "suumer"),
   "Suumer did not add US live-music events to Gigmate's Nashville search");
+
+const gigmateBrisbane = await searchGigmateLive("", "Brisbane", "", 61);
+assert(gigmateBrisbane.events.some((event: any) => event.source === "brisbanemusic"),
+  "Brisbane City Council music dataset did not return a live gig for Brisbane");
+const gigmateHelsinki = await searchGigmateLive("", "Helsinki", "", 61);
+console.log("Helsinki music-source result count=" +
+  gigmateHelsinki.events.filter((event: any) => event.source === "helsinkievents").length);
 const gigmateAnywhere = await searchGigmateLive("Metallica", "Anywhere", "");
 
 console.log("Provider diagnostics: " + diagnostics.map((item: any) =>
@@ -434,6 +441,20 @@ assert(edgeCode.includes("https://malro.org/sql/query") &&
   edgeCode.includes("CC BY 4.0") &&
   edgeCode.includes("MALRO open cultural event database"),
   "MALRO open, no-auth event database integration is missing");
+assert(edgeCode.includes("data.brisbane.qld.gov.au/api/explore/v2.1/catalog/datasets/") &&
+  edgeCode.includes("async function searchBrisbaneCouncilMusic") &&
+  edgeCode.includes('primaryeventtype = "Music"') &&
+  edgeCode.includes('brisbanemusic: "brisbanemusic-"') &&
+  edgeCode.includes("brisbane-powerhouse-events"),
+  "Brisbane City Council CC BY 4.0 music feed is missing or not persisted");
+assert(edgeCode.includes("api.hel.fi/linkedevents/v1/event/") &&
+  edgeCode.includes("async function searchHelsinkiLinkedEvents") &&
+  edgeCode.includes('url.searchParams.set("keyword", "yso:p1808")') &&
+  edgeCode.includes('helsinkievents: "helsinkievents-"'),
+  "Helsinki Linked Events music source is missing or not persisted");
+assert(html.includes("Brisbane City Council (CC BY 4.0)") &&
+  html.includes("Helsinki Linked Events (CC BY 4.0)"),
+  "Regional open-data source attributions are missing from Discover");
 assert(edgeCode.includes("https://suumer.com/api/v1/events") &&
   edgeCode.includes("async function searchSuumer") &&
   edgeCode.includes('url.searchParams.set("category", category)') && edgeCode.includes('"live_music", "local_band", "dj_set"') &&
@@ -493,7 +514,7 @@ assert(html.slice(specialsStart, messagesStart).includes("Food & drink specials"
 assert(html.includes('href="#specials"'), "Specials navigation links are missing");
 assert(html.includes("lml.live"), "Required Live Music Locator credit is missing from Discover");
 assert(css.includes("grid-template-columns:repeat(6,minmax(0,1fr))"), "Mobile navigation is not sized for six tabs");
-assert(worker.includes("gigmate-shell-v20"), "Service worker cache was not bumped for this release");
+assert(worker.includes("gigmate-shell-v21"), "Service worker cache was not bumped for this release");
 assert(app.includes('functions.invoke("search-nearby-specials"'), "Food and drink specials search is not wired");
 assert(specialsCode.includes("https://happyhouralmanac.com/api"), "Specials data source integration is missing");
 assert(!specialsCode.includes("google.com/search?q="), "Specials still generate non-source search links");
