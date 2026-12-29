@@ -74,6 +74,20 @@ This architecture is designed to avoid one upstream API call per visitor. It is 
 - Gigmate does not permanently copy TicketSea data into its central event catalogue. Its public guidance recommends brief reuse of recent snapshots, and the underlying listing/artist/venue material remains subject to original provider rights.
 - TicketSea does not guarantee complete worldwide coverage or live ticket inventory. Country coverage and listing freshness vary.
 
+### 5. Suumer — licensed US local-music and live-event feed
+
+- API documentation: https://suumer.com/api
+- OpenAPI: https://suumer.com/openapi.json
+- Endpoint: `GET https://suumer.com/api/v1/events`
+- No API key, account or fee is required.
+- Suumer's data terms expressly permit showing listings in free or paid apps and keeping a copy for as long as it is needed for display. Attribution is required: name and link Suumer, link each event's own Suumer page, and preserve the original page checked by Suumer.
+- Coverage is US towns only. Gigmate resolves common US city/state inputs and uses the `town` parameter.
+- The API permits date ranges of up to 62 days, so Gigmate splits a one-year search into six cached windows.
+- Gigmate uses the `music` category umbrella, then keeps performance categories such as live music, local bands, DJs, singer-songwriters, jams, orchestras and concerts; music bingo/trivia and unrelated listings are excluded.
+- Each event card links to the Suumer event page and separately links the original publisher page.
+- Results are cached for six hours and are also saved in Gigmate's central event catalogue under the Suumer provider ID. Suumer allows copies to be retained for display.
+- The API uses a default 60-mile search radius around the requested town; it is not a nationwide US browse feed and it does not cover countries outside the United States.
+
 ## Food and drink specials
 
 Food and drink specials are a separate Gigmate section, not part of Community. The source-verified specials search uses Happy Hour Almanac:
