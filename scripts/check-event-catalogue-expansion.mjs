@@ -28,7 +28,7 @@ assert.ok(musickStart >= 0 && musickEnd > musickStart,
 const musick = source.slice(musickStart, musickEnd);
 assert.match(musick, /MUSICK_RAPIDAPI_KEY/, "Musick API key must be read only from server-side Edge Function secrets.");
 assert.match(musick, /MUSICK_RAPIDAPI_HOST/, "Musick RapidAPI host must be configurable from a server-side secret.");
-assert.match(musick, /"tsn\\.p\\.rapidapi\\.com"/, "Musick must default to the host derived from its TSN RapidAPI API slug.");
+assert.match(musick, /"tsn\.p\.rapidapi\.com"/, "Musick must default to the host derived from its TSN RapidAPI API slug.");
 assert.match(musick, /\/v1\/gigs/, "Musick must use its documented gigs endpoint.");
 assert.match(musick, /searchParams\.set\("from"/, "Musick snapshot must set its start date.");
 assert.match(musick, /searchParams\.set\("to"/, "Musick snapshot must set its end date.");
