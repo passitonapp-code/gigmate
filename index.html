@@ -262,6 +262,14 @@
     <section class="closing-band home-only active"><span class="closing-star">✳</span><p>GO OUT. FIND YOUR PEOPLE.<br><strong>MAKE SOME NOISE.</strong></p><a href="#discover" class="button button-light">Find a gig ↗</a></section>
   </main>
   <footer><a class="brand footer-brand" href="#home"><span class="brand-mark">G</span><span>gig<span class="brand-light">mate</span></span></a><p>Built for the live music community.</p><div><a href="./privacy.html">Privacy</a><a href="./terms.html">Terms</a><a href="./DATA-SOURCES.md">Data sources</a></div></footer>
+  <div id="member-profile-modal" class="member-profile-modal" hidden aria-hidden="true">
+    <div id="member-profile-backdrop" class="member-profile-backdrop"></div>
+    <section class="member-profile-dialog" role="dialog" aria-modal="true" aria-labelledby="member-profile-name">
+      <button type="button" id="member-profile-close" class="member-profile-close" aria-label="Close profile">×</button>
+      <div id="member-profile-content" class="member-profile-content"></div>
+      <div id="member-profile-actions" class="member-profile-actions"></div>
+    </section>
+  </div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 </body>
 </html>
