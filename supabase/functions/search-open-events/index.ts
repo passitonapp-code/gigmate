@@ -1207,7 +1207,13 @@ function normaliseMalroEvent(item: any): GigmateEvent | null {
   const descriptionRows = parseMalroJson(item?.description);
   const desc = Array.isArray(descriptionRows) ? (descriptionRows.find((x: any) => x?.lang === "en") || descriptionRows[0] || {}) : {};
   const title = String(desc?.title || item?.title || item?.name || "").trim();
-  const start = String(item?.next_start || item?.start || item?.calendar?.[0]?.start || "");
+  const calendarRows = parseMalroJson(item?.calendar);
+  const today = new Date().toISOString().slice(0, 10);
+  const nextOccurrence = Array.isArray(calendarRows)
+    ? calendarRows.filter((occurrence: any) => dateOnly(occurrence?.start) >= today)
+      .sort((a: any, b: any) => String(a?.start || "").localeCompare(String(b?.start || "")))[0]
+    : null;
+  const start = String(item?.next_start || item?.start || nextOccurrence?.start || "");
   const date = dateOnly(start);
   if (!title || !date) return null;
   const typeRows = parseMalroJson(item?.type);
@@ -1688,18 +1694,17 @@ async function searchMalro(
     : "";
   const cacheKey = ["malro-v1", normalText(first), normalText(country), normalText(query), normalText(genre), startDate, endDate].join(":");
   const payload = await fetchSharedPayload(cacheKey, async () => {
-    // MALRO stores calendar occurrences as a JSON array on events.calendar.
-    // Expand that array with SQLite json_each(), filter at source, and keep
-    // the explicit LIMIT required by MALRO's public SQL endpoint.
-    const sql = "SELECT events.*, MIN(json_extract(calendar_occurrence.value, '$.start')) AS next_start " +
-      "FROM events, json_each(events.calendar) AS calendar_occurrence " +
-      "WHERE events.status='published' " +
-      "AND json_extract(calendar_occurrence.value, '$.start') >= strftime('%Y-%m-%dT%H:%M','now') " +
-      "AND (lower(coalesce(events.type,'')) LIKE '%concert%' OR " +
-      "lower(coalesce(events.type,'')) LIKE '%music%' OR lower(coalesce(events.type,'')) LIKE '%opera%' OR " +
-      "lower(coalesce(events.type,'')) LIKE '%orchestra%' OR lower(coalesce(events.type,'')) LIKE '%festival%')" +
+    // MALRO stores calendar occurrences as JSON text on events.calendar.
+    // Filter by current/next year and the verified event columns; the JSON
+    // calendar is parsed into its next occurrence after the response arrives.
+    const sql = "SELECT * FROM events WHERE status='published' " +
+      "AND (calendar LIKE '%' || strftime('%Y','now') || '-%' " +
+      "OR calendar LIKE '%' || CAST(CAST(strftime('%Y','now') AS INTEGER) + 1 AS TEXT) || '-%') " +
+      "AND (lower(coalesce(type,'')) LIKE '%concert%' OR lower(coalesce(type,'')) LIKE '%music%' " +
+      "OR lower(coalesce(type,'')) LIKE '%opera%' OR lower(coalesce(type,'')) LIKE '%orchestra%' " +
+      "OR lower(coalesce(type,'')) LIKE '%festival%')" +
       cityFilter + countryFilter + artistFilter +
-      " GROUP BY events.id ORDER BY next_start LIMIT 75";
+      " LIMIT 75";
     // MALRO routes SQL through /sql/:sql, so encode it as one path segment.
     const url = "https://malro.org/sql/" + encodeURIComponent(sql) + "?format=json";
     const response = await fetch(url, {
