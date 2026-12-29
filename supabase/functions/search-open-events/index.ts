@@ -1775,7 +1775,7 @@ async function searchCentralEventCatalogue(
     // instead of spending another upstream request.
     const scopedLocation = location.toLowerCase() !== "anywhere" ? location : "";
     const apiQuery = query || scopedLocation || genre;
-    const normalQuery = normalText(apiQuery).replace(/\\s+/g, " ").trim() || "__global_browse__";
+    const normalQuery = normalText(apiQuery).replace(/\s+/g, " ").trim() || "__global_browse__";
     const primaryCacheKey = page === 1
       ? "ticketsdev:global-query:" + normalQuery
       : "ticketsdev:global-query:" + normalQuery + ":page:" + page;
