@@ -6,7 +6,7 @@ const corsHeaders = {
 
 type GigmateEvent = {
   id: string;
-  source: "ticketsdev" | "allevents" | "ticketfairy" | "livemusiclocator" | "ticketsea" | "suumer";
+  source: "ticketsdev" | "allevents" | "ticketfairy" | "livemusiclocator" | "ticketsea" | "suumer" | "malro";
   title: string;
   artist?: string;
   genre?: string;
