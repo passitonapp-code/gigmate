@@ -1673,7 +1673,10 @@ Deno.serve(async (request: Request) => {
     // Search an artist by name and filter the resolved city separately.
     // Combining the artist and city in a single Tickets.dev keyword can
     // suppress legitimate matches before Gigmate checks the venue location.
-    const apiQuery = userQuery || scopedLocation || genre || "concert";
+    // An unfiltered Anywhere search must browse the provider's global catalogue.
+    // Injecting the word "concert" silently excluded festivals, club nights,
+    // DJ events and listings that do not use that keyword.
+    const apiQuery = userQuery || scopedLocation || genre;
     const diagnostics: Record<string, unknown>[] = [];
     let pagination: Record<string, unknown> = {};
     let events: GigmateEvent[] = [];
