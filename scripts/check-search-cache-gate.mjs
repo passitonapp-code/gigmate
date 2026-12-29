@@ -24,7 +24,7 @@ assert.ok(edge.includes("const ttlMs = eventCount === 0"),
   "empty/partial result caches must use shorter TTLs than successful results");
 assert.ok(edge.includes("countUnfilteredCatalogueMatches"),
   "genre-only zero results must report broader catalogue matches");
-assert.ok(edge.includes("gigmate-search-v11:"),
+assert.ok(edge.includes("gigmate-search-v12:"),
   "changed provider semantics must invalidate older search-result cache entries");
 
 const fanoutStart = edge.indexOf("async function searchSupplementalEventSources");
