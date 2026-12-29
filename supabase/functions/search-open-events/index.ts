@@ -2219,7 +2219,7 @@ async function searchHeadlinerEvents(
   let totalAvailable = 0;
   let pagesFetched = 0;
   for (let page = 1; page <= 10; page++) {
-    const cacheKey = ["headliner-v1", slug, apiStart, apiEnd, page].join(":");
+    const cacheKey = ["headliner-v2", slug, apiStart, apiEnd, page].join(":");
     const payload = await fetchSharedPayload(cacheKey, async () => {
       const url = new URL("https://headliner.guide/api/feeds/v1/headliner-" + slug + "/events.json");
       url.searchParams.set("type", "Music");
@@ -3222,6 +3222,46 @@ async function searchCentralEventCatalogue(
   }
 }
 
+
+async function retireMissingHeadlinerEvents(
+  location: string,
+  diagnostic: Record<string, unknown>
+): Promise<number> {
+  const credentials = sharedCacheCredentials();
+  const feedSlug = String(diagnostic.feedSlug || "");
+  if (!credentials || !feedSlug || diagnostic.error || diagnostic.hasMore ||
+      Number(diagnostic.pagesFetched || 0) < 1) return 0;
+  const city = clean(location.split(",")[0] || "", 100);
+  if (!city) return 0;
+  try {
+    const url = new URL(credentials.url + "/rest/v1/gigmate_event_catalogue");
+    url.searchParams.set("provider", "eq.headliner");
+    url.searchParams.set("city", "eq." + city);
+    url.searchParams.set("event_date", "gte." + new Date().toISOString().slice(0, 10));
+    url.searchParams.set("last_seen_at", "lt." + new Date(Date.now() - 60 * 1000).toISOString());
+    const response = await fetch(url, {
+      method: "PATCH",
+      headers: {
+        "apikey": credentials.key,
+        "Authorization": "Bearer " + credentials.key,
+        "Content-Type": "application/json",
+        "Prefer": "return=representation"
+      },
+      body: JSON.stringify({ status: "inactive", updated_at: new Date().toISOString() }),
+      signal: AbortSignal.timeout(10000)
+    });
+    if (!response.ok) {
+      console.warn("Headliner stale-event cleanup returned HTTP " + response.status);
+      return 0;
+    }
+    const rows = await response.json().catch(() => []);
+    return Array.isArray(rows) ? rows.length : 0;
+  } catch (error) {
+    console.warn("Headliner stale-event cleanup failed: " + String(error));
+    return 0;
+  }
+}
+
 async function validateGigmateIngestToken(token: string): Promise<boolean> {
   if (!token) return false;
   const credentials = sharedCacheCredentials();
@@ -3366,6 +3406,12 @@ Deno.serve(async (request: Request) => {
         ["malro", "livemusiclocator", "suumer", "brisbanemusic", "helsinkievents", "hongkonglcsd", "headliner", "openagenda", "goabase", "kdj"].includes(event.source)
       );
       const saved = await persistGigmateCatalogueEvents(persistable);
+      const headlinerDiagnostic = durable.diagnostics.find(item =>
+        item.name === "Headliner.guide venue music feeds"
+      );
+      const headlinerRetired = headlinerDiagnostic
+        ? await retireMissingHeadlinerEvents(location, headlinerDiagnostic)
+        : 0;
       const sourceErrors = durable.diagnostics
         .filter(item => item.error)
         .map(item => String(item.name || "Source") + ": " + String(item.error));
@@ -3376,6 +3422,7 @@ Deno.serve(async (request: Request) => {
         location,
         eventsFound: durable.events.length,
         recordsSaved: saved,
+        headlinerRemovedFromFeed: headlinerRetired,
         providerDiagnostics: durable.diagnostics
       });
     }
