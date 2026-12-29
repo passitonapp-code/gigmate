@@ -2,21 +2,25 @@
 
 ## How search works
 
-Gigmate searches the shared Supabase event catalogue first. Exact provider query pages are saved in `public.gigmate_public_feed_cache`, shared across visitors. A partial catalogue hit does not suppress a fresh exact artist search: the primary provider is skipped only when the exact query page is already fresh in the shared cache.
+Normal Gigmate searches now read only the shared Supabase catalogue and its shared search-result cache. A visitor search does not call Tickets.dev, TicketSea, Ticket Fairy, AllEvents, MALRO, Headliner or the other provider APIs. The catalogue importer is the only component that contacts event sources.
 
-Eligible licensed event records are normalised, deduplicated and upserted into `public.gigmate_event_catalogue`. TicketSea and Ticket Fairy listings remain in the shared query cache only and are not permanently mirrored. Provider pages have source-specific freshness windows, so a repeated search reuses its database cache while fresh; the first search after expiry may make an upstream request to refresh changed listings.
+Eligible source data is normalised and upserted into `public.gigmate_event_catalogue`. Multiple provider records for the same gig are grouped by a deduplication key; the search RPC returns one event with a `sourceRefs` array containing the active alternative provider pages, ticket links and licence/attribution details. TicketSea and Ticket Fairy are not part of permanent scheduled imports because their permanent redistribution rights have not been established.
 
-This architecture reduces duplicate upstream API calls, but it does not create a complete worldwide inventory or guarantee one-million-user capacity.
+This reduces upstream API spend as users grow. It does not yet certify the app for one million concurrent users; database compute, Edge concurrency, egress, indexing and cache-hit rates still require staged load tests.
 
 ## Scheduled catalogue ingestion
 
-Supabase Cron runs `public.gigmate_dispatch_catalogue_ingest()` every minute. Each run handles one location from `public.gigmate_catalogue_ingest_locations`. The current queue contains 237 city/metro targets. The live database check on 29 December 2026 showed 124 attempted and 122 successful. The queue is still heavily US-weighted (176 US targets, 21 UK, 18 Australian, 13 Canadian, 4 Irish, 3 New Zealand, 1 Hong Kong and 1 Finnish target). At one target per minute, a full pass takes about 3 hours 57 minutes; the next geographic expansion needs more cities across continental Europe, Asia and South America. The rotation uses free/public or licensed feeds; it does not call paid ticket-capture endpoints.
+Supabase Cron runs `public.gigmate_dispatch_catalogue_ingest()` every minute. Each run handles one location from `public.gigmate_catalogue_ingest_locations`; the queue now has 289 global city/metro targets plus an `Anywhere, Worldwide` pass for global sources. A full location cycle takes about 4 hours 49 minutes. The current queue spans Australia, New Zealand, North America, the UK, Europe, Asia, South America and Africa.
 
-Eligible records are saved in `public.gigmate_event_catalogue`. The location table records each target's last attempt, last success, saved row count and source errors.
+A second independent Cron job runs `public.gigmate_dispatch_malro_bulk()` every minute while its initial or daily snapshot is in progress. It imports MALRO's worldwide open event database in 250-source-record pages using a stable event-ID cursor, expands recurring calendars into separate dated gig occurrences and stores its progress in `public.gigmate_event_sync_state`. It makes one MALRO page request per minute, and after a complete pass it waits at least 23 hours before starting the next daily refresh. This avoids hammering the free source.
+
+Eligible records are saved in `public.gigmate_event_catalogue`. The location table records each target's last attempt, last success, saved row count and source errors; the MALRO sync row records its cursor, pages imported, last completion and errors.
 
 ## Capacity status
 
-The shared database/cache design avoids one upstream API call per visitor for the same fresh query. It is not yet certified for one million concurrent users; no one-million-user load test has been performed. Supabase compute, database connections, Edge Function concurrency, database throughput and cache hit rates still need staged load testing.
+The current live catalogue count is measured in Supabase rather than inferred from provider totals. The 30,000 upcoming-unique-gig target is not yet verified as reached. Headliner feed expansion and the worldwide MALRO importer are intended to grow the catalogue, but source coverage and licences limit what can be collected. OpenAgenda remains disabled until its free public `oa_pk_` key is added as the `OPENAGENDA_PUBLIC_API_KEY` Edge Function secret.
+
+The shared database/cache design avoids one upstream API call per visitor. It is not yet certified for one million concurrent users; no one-million-user load test has been performed. Supabase compute, database connections, Edge Function concurrency, database throughput and cache hit rates still need staged load testing.
 
 ## Event sources currently connected
 
@@ -58,13 +62,16 @@ Coverage is strongest in the listed Victorian areas. It is not a nationwide Aust
 
 ## Caching and storage
 
-- Tickets.dev query pages: shared 12-hour cache.
+- Tickets.dev query pages: shared 12-hour cache (legacy cached pages remain available; user searches do not trigger new provider reads).
 - Ticket Fairy and Live Music Locator query results: shared six-hour cache.
-- Normalised event records: saved to \`public.gigmate_event_catalogue\` with provider IDs and deduplication keys.
-- Repeated searches use the central catalogue while matching records are fresh; supplemental public feeds are refreshed through the shared cache.
-- Events are date-filtered in Gigmate and provider event IDs prevent repeat inserts.
+- Normalised event records: saved to `public.gigmate_event_catalogue` with provider IDs and deduplication keys.
+- User search results are shared in `public.gigmate_search_result_cache`; visitor requests do not fan out to provider APIs.
+- Multiple source records for one gig are returned as one search result with additional source/ticket/attribution links.
+- Descriptions are capped at 280 characters and event images are stored only as external HTTP(S) URLs, never copied image files or base64 payloads.
+- A daily cleanup job deletes catalogue rows more than 30 days past, public feed cache rows older than 35 days and search-cache rows expired for more than one day.
+- Provider-specific refresh jobs deactivate source listings removed upstream.
 
-Only the server-side Supabase Edge Function reads provider credentials. The website does not contain the Tickets.dev secret.
+Only the server-side Supabase Edge Function reads provider credentials. The website does not contain provider secrets.
 
 ## Cost and scale limits
 
@@ -126,14 +133,16 @@ Members can publish public, private or invite-only events. Invite-only events re
 Gigmate does not use JamBase, a paid AllEvents enterprise feed, Ticketmaster, or paid ticket-capture APIs. No provider emails or paid data agreements are part of the current implementation.
 
 
-### MALRO — worldwide open cultural and music-event database (re-enabled)
+### MALRO — worldwide open cultural and music-event database (bulk import and city feed)
+
 - Project/source: https://malro.org and https://github.com/charnould/malro
-- Public read-only API: `GET https://malro.org/sql/<URL-encoded SQLite SELECT>?format=json`; no API key is required. The implementation follows MALRO's `controllers/GET.sql.ts`, which reads SQL from the `sql` URL path parameter.
-- Gigmate now uses the documented `/sql/query` route (the previous `/sql/<query>` path was returning HTTP 400), requests a bounded result set, and shares each city/date/genre query for 30 minutes.
-- The query filters upcoming calendar occurrences and includes MALRO's structured concert, opera, orchestra, festival, rock, hard-rock, metal, punk, blues, jazz, folk, hip-hop, country, reggae, soul, pop and other music types. The normaliser converts MALRO's `hard_rock` and `hip_hop` labels into searchable genre text.
-- Country filtering maps names such as Australia and United States to MALRO's ISO-3166 alpha-2 values.
-- MALRO's open data is CC BY 4.0 unless an individual event says otherwise. Gigmate links back to MALRO and displays MALRO attribution; records are deduplicated by MALRO's event ID.
-- MALRO is included in scheduled catalogue ingestion and on-demand searches. Actual volume depends on how many current, licensed music events the source returns for each location.
+- Public read-only API: `GET https://malro.org/sql/<encodeURI-encoded SQLite SELECT>?format=json`; no API key is required. MALRO explicitly asks API consumers to include a `LIMIT` and paginate rather than overload the free database.
+- The worldwide bulk importer reads published upcoming music records in 250-source-record pages, using `ORDER BY id` plus a stable ID cursor. One page is requested per scheduled minute and its progress is stored in `gigmate_event_sync_state`. A complete snapshot is refreshed daily.
+- Each MALRO event calendar is expanded into separate dated Gigmate gig listings (up to 52 future occurrences per source event in the rolling year). The first occurrence reuses the existing MALRO provider ID to avoid duplicating prior city imports.
+- The filters include concerts, opera, orchestra, festivals, rock, hard rock, metal, punk, blues, jazz, folk, hip-hop, country, reggae, soul, pop and other musical types.
+- MALRO stores country using ISO-3166 alpha-2 values. Gigmate normalises these for location search.
+- MALRO's general open-data licence is CC BY 4.0 unless an individual event says otherwise. Gigmate retains MALRO attribution and original organiser/booking links.
+- Events removed from a completed MALRO snapshot are marked inactive rather than being served indefinitely. Visitors search the shared Gigmate database and never query MALRO directly.
 
 ### 6. Brisbane City Council — public music-event datasets
 
@@ -235,3 +244,14 @@ Gigmate does not use JamBase, a paid AllEvents enterprise feed, Ticketmaster, or
 - Gigmate intentionally excludes photos, direct ticket URLs, ticket prices and third-party event descriptions from the feed response.
 - Live probe on 29 December 2026: the four feeds contained 7,254 records; 6,637 were upcoming. A Jazz search for 29 December 2026 to 28 February 2027 matched 3,155 events across the four regional feeds. The combined first search page included 93 Jazz Live results alongside other providers.
 - Coverage is limited to the four regions above. This is a specialist jazz/live-music source, not a worldwide general rock/pop/metal feed. The provider's documentation distinguishes normal cached API access from bulk imports or higher-volume integrations; Gigmate therefore keeps this as a 12-hour shared read-through source and does not bulk-import it.
+
+
+## Event deduplication and retention
+
+The database keeps provider-specific source rows so refreshes can update or withdraw the correct listing. Search results collapse rows sharing the same normalised artist/title, venue, city and date key. The returned gig includes active provider references, so a user can still reach an alternative official event or ticket page without seeing multiple copies of the same gig.
+
+The scheduled `public.gigmate_cleanup_event_storage()` task runs daily. It removes catalogue gigs more than 30 days in the past, feed-cache snapshots older than 35 days and expired search-cache rows after a one-day grace period. It also trims old descriptions and removes invalid/non-HTTP image references. It does not delete user-created private/member events.
+
+## Current volume objective
+
+Gigmate's first target is at least 30,000 unique upcoming gigs, followed by a larger global inventory. Measure it using distinct active upcoming deduplicated search results, not by adding provider totals (which can include the same gig multiple times). A source's reported total, recurring event count or historical listing count is not automatically a unique upcoming Gigmate gig.
