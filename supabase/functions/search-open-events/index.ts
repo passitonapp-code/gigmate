@@ -1224,7 +1224,7 @@ async function searchCentralEventCatalogue(
     if (events.length === 0 || !catalogueFresh) return null;
     const supplemental = await searchSupplementalEventSources(query, genre, startDate, endDate, location, page);
     const mergedEvents = dedupeGigmateEvents([...events, ...supplemental.events]).slice(0, 100);
-    const savedSupplemental = await persistGigmateCatalogueEvents(supplemental.events.filter((event: GigmateEvent) => event.source === "livemusiclocator"));
+    const savedSupplemental = await persistGigmateCatalogueEvents(supplemental.events.filter((event: GigmateEvent) => event.source === "livemusiclocator" || event.source === "suumer"));
     const supplementalTotal = supplemental.diagnostics.reduce((maximum: number, item: any) =>
       Math.max(maximum, Number(item.totalAvailable || 0)), 0);
     const combinedTotal = Math.max(total, supplementalTotal, mergedEvents.length);
@@ -1449,7 +1449,7 @@ Deno.serve(async (request: Request) => {
           supplemental.diagnostics.some((diagnostic: any) => Boolean(diagnostic.hasMore))
       };
 
-      const catalogueSaved = await persistGigmateCatalogueEvents([...ticketsEventsToPersist, ...supplemental.events.filter((event: GigmateEvent) => event.source === "livemusiclocator")]);
+      const catalogueSaved = await persistGigmateCatalogueEvents([...ticketsEventsToPersist, ...supplemental.events.filter((event: GigmateEvent) => event.source === "livemusiclocator" || event.source === "suumer")]);
       if (catalogueSaved) {
         diagnostics.push({
           name: "Gigmate central event catalogue",
