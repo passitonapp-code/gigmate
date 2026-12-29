@@ -37,6 +37,9 @@ jobs:
           deno check supabase/functions/search-nearby-specials/index.ts
       - name: Verify empty-search UI regression
         run: node scripts/check-zero-results-ui.mjs
+      - name: Probe additional licensed open event feeds
+        continue-on-error: true
+        run: deno run --allow-net scripts/probe-open-data-feeds.ts
       - name: Probe public event feeds
         continue-on-error: true
         run: deno run --allow-net --allow-read --allow-write scripts/check-event-sources.ts
