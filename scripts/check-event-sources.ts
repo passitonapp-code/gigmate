@@ -130,7 +130,7 @@ async function probeSuumer(label: string, town: string, category: string): Promi
   url.searchParams.set("limit", "20");
   const response = await fetch(url, {
     headers: { "Accept": "application/json", "User-Agent": "Gigmate/1.0 (https://passitonapp-code.github.io/gigmate/)" },
-    signal: AbortSignal.timeout(30000)
+    signal: AbortSignal.timeout(12000)
   });
   const payload = await readJson(response, "Suumer " + label);
   assert(response.ok, "Suumer " + label + " returned HTTP " + response.status);
@@ -143,15 +143,18 @@ async function probeSuumer(label: string, town: string, category: string): Promi
     " · sample=" + JSON.stringify(rows.slice(0, 2)).slice(0, 2400));
   return payload;
 }
-for (const town of ["Nashville, TN", "New York, NY", "Los Angeles, CA", "Chicago, IL"]) {
-  for (const category of ["live_music", "local_band", "open_mic"]) {
-    try {
-      await probeSuumer(town + " / " + category, town, category);
-    } catch (error) {
-      console.log("Suumer unavailable " + town + " / " + category + ": " + String(error).slice(0, 500));
-    }
+for (const [town, category] of [
+  ["Nashville, TN", "live_music"],
+  ["New York, NY", "live_music"],
+  ["Los Angeles, CA", "open_mic"]
+] as Array<[string, string]>) {
+  try {
+    await probeSuumer(town + " / " + category, town, category);
+  } catch (error) {
+    console.log("Suumer unavailable " + town + " / " + category + ": " + String(error).slice(0, 500));
   }
 }
+
 console.log("\nMALRO public CC BY 4.0 open event API probe");
 async function queryMalro(sql: string): Promise<any> {
   const url = "https://malro.org/sql/" + encodeURI(sql) + "?format=json";
