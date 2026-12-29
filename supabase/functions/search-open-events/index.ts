@@ -3573,8 +3573,7 @@ async function searchDurableGigSources(
 ): Promise<{ events: GigmateEvent[]; diagnostics: Record<string, unknown>[] }> {
   const lml: Record<string, unknown> = {};
   const suumer: Record<string, unknown> = {};
-  const malro: Record<string, unknown> = {};
-  const brisbane: Record<string, unknown> = {};
+   const brisbane: Record<string, unknown> = {};
   const helsinki: Record<string, unknown> = {};
   const hongkong: Record<string, unknown> = {};
   const headliner: Record<string, unknown> = {};
@@ -3584,8 +3583,7 @@ async function searchDurableGigSources(
   const results = await Promise.allSettled([
     searchLiveMusicLocator(query, genre, startDate, endDate, location, lml),
     searchSuumer(query, genre, startDate, endDate, location, suumer),
-    searchMalro(query, genre, startDate, endDate, location, malro),
-    searchBrisbaneCouncilMusic(query, genre, startDate, endDate, location, 1, brisbane),
+     searchBrisbaneCouncilMusic(query, genre, startDate, endDate, location, 1, brisbane),
     searchHelsinkiLinkedEvents(query, genre, startDate, endDate, location, 1, helsinki),
     searchHongKongLcsd(query, genre, startDate, endDate, location, hongkong),
     searchHeadlinerEvents(query, genre, startDate, endDate, location, headliner),
@@ -3594,11 +3592,11 @@ async function searchDurableGigSources(
     searchKdjEvents(query, genre, startDate, endDate, location, kdj)
   ]);
   const names = [
-    "Live Music Locator", "Suumer", "MALRO",
+    "Live Music Locator", "Suumer",
     "Brisbane City Council", "Helsinki Linked Events", "Hong Kong LCSD",
     "Headliner.guide", "OpenAgenda", "Goabase", "K-DJ.jp"
   ];
-  const records = [lml, suumer, malro, brisbane, helsinki, hongkong, headliner, openagenda, goabase, kdj];
+  const records = [lml, suumer, brisbane, helsinki, hongkong, headliner, openagenda, goabase, kdj];
   const events: GigmateEvent[] = [];
   const diagnostics: Record<string, unknown>[] = [];
   results.forEach((result, index) => {
