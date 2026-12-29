@@ -1092,9 +1092,11 @@ async function searchSuumer(
   let pagesFetched = 0;
   let hasMore = false;
 
-  // Bound concurrency below Suumer's published 120-requests/minute limit.
-  for (let offset = 0; offset < tasks.length; offset += 6) {
-    const batch = tasks.slice(offset, offset + 6);
+  // A full-year search is at most 42 category/window requests. Run 14 at a time
+  // (under Suumer's published 120 requests/minute cap) so the search cannot
+  // spend seven serial network waves waiting on the slowest category.
+  for (let offset = 0; offset < tasks.length; offset += 14) {
+    const batch = tasks.slice(offset, offset + 14);
     const results = await Promise.allSettled(batch.map(async ({ category, window }) => {
       const cacheKey = [
         "suumer-v2", normalText(resolved.town), window.from, window.to, category, "first"
@@ -1111,7 +1113,7 @@ async function searchSuumer(
             "Accept": "application/json",
             "User-Agent": "Gigmate/1.0 (https://passitonapp-code.github.io/gigmate/)"
           },
-          signal: AbortSignal.timeout(18000)
+          signal: AbortSignal.timeout(10000)
         });
         if (!response.ok) {
           const detail = await response.text();
@@ -1507,23 +1509,21 @@ Deno.serve(async (request: Request) => {
       const message = String((error as Error)?.message || error);
       const dailyLimitReached = message.includes("TICKETS_DAILY_LIMIT") ||
         /Daily catalog limit reached|daily catalogue allowance|eventsRemainingToday/i.test(message);
-      const userMessage = dailyLimitReached
-        ? "Today's free Tickets.dev event-search allowance has been used. Gigmate will keep showing cached results; new catalogue results return after 00:00 UTC."
-        : message;
       const errorDiagnostics = diagnostics.slice();
-      errorDiagnostics.push({
-        name: "Tickets.dev global event catalogue",
-        error: message
-      });
+      errorDiagnostics.push(dailyLimitReached
+        ? { name: "Tickets.dev global event catalogue", status: "daily_allowance_exhausted" }
+        : { name: "Tickets.dev global event catalogue", status: "temporarily_unavailable" });
+      // Provider quotas are an internal fallback condition, never a public
+      // no-results message. Other connected sources have already been checked.
       return json({
         events,
-        errors: [userMessage],
+        errors: [],
         providerDiagnostics: errorDiagnostics,
         pagination,
         setupRequired: [],
-        rateLimited: dailyLimitReached || Boolean(pagination?.quotaLimited),
+        rateLimited: false,
         allEventsSetupRequired: false,
-        error: userMessage
+        error: null
       }, 200);
     }
   } catch (error) {
