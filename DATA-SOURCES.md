@@ -118,7 +118,7 @@ Gigmate does not use JamBase, a paid AllEvents enterprise feed, Ticketmaster, or
 
 ### MALRO — worldwide open cultural and music-event database (re-enabled)
 - Project/source: https://malro.org and https://github.com/charnould/malro
-- Public read-only API: `GET https://malro.org/sql/query?format=json&query=<URL-encoded SQLite SELECT>`; no API key is required.
+- Public read-only API: `GET https://malro.org/sql/<URL-encoded SQLite SELECT>?format=json`; no API key is required. The implementation follows MALRO's `controllers/GET.sql.ts`, which reads SQL from the `sql` URL path parameter.
 - Gigmate now uses the documented `/sql/query` route (the previous `/sql/<query>` path was returning HTTP 400), requests a bounded result set, and shares each city/date/genre query for 30 minutes.
 - The query filters upcoming calendar occurrences and includes MALRO's structured concert, opera, orchestra, festival, rock, hard-rock, metal, punk, blues, jazz, folk, hip-hop, country, reggae, soul, pop and other music types. The normaliser converts MALRO's `hard_rock` and `hip_hop` labels into searchable genre text.
 - Country filtering maps names such as Australia and United States to MALRO's ISO-3166 alpha-2 values.
