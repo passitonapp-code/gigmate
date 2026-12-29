@@ -211,6 +211,11 @@
     $("profile-form").addEventListener("submit", saveProfile);
     $("profile-avatar-file").addEventListener("change", handleAvatarUpload);
     $("community-search-form").addEventListener("submit", (e) => { e.preventDefault(); loadCommunity(); });
+    $("member-profile-close").addEventListener("click", closeMemberProfile);
+    $("member-profile-backdrop").addEventListener("click", closeMemberProfile);
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !$("member-profile-modal").hidden) closeMemberProfile();
+    });
     $("dm-form").addEventListener("submit", sendPrivateMessage);
     $("event-form").addEventListener("submit", saveEvent);
     $("invite-password-form").addEventListener("submit", (e) => { e.preventDefault(); redeemInviteFromUrl(); });
@@ -340,10 +345,16 @@
         ? '<img class="community-avatar" src="' + escapeHtml(safeUrl(person.avatar_url)) + '" alt="">'
         : '<div class="community-avatar community-avatar-empty" aria-hidden="true">G</div>';
       card.innerHTML = '<div class="community-card-head">' + avatar + '<div><h3>' + escapeHtml(person.display_name || "Gigmate member") + (isYou ? ' <span class="you-label">YOU</span>' : '') + '</h3><p class="community-bio">' + escapeHtml(person.bio || (isYou ? "This is your public Gigmate profile." : "Here for the live music.")) + '</p></div></div>';
+      const actions = document.createElement("div"); actions.className = "community-card-actions";
+      const view = document.createElement("button"); view.type = "button";
+      view.className = "button button-outline small";
+      view.textContent = "View profile";
+      view.addEventListener("click", () => openMemberProfile(person));
+      actions.append(view);
       if (isYou) {
-        const own = document.createElement("a"); own.href = "#account"; own.className = "button button-outline small"; own.textContent = "Edit your profile"; card.append(own);
+        const own = document.createElement("a"); own.href = "#account"; own.className = "button button-quiet small";
+        own.textContent = "Edit your profile"; actions.append(own);
       } else {
-        const actions = document.createElement("div"); actions.className = "community-card-actions";
         const follow = document.createElement("button"); follow.type = "button";
         follow.className = "button " + (followed.has(person.id) ? "button-outline" : "button-primary") + " small";
         follow.textContent = session ? (followed.has(person.id) ? "Following ✓" : "Follow +") : "Sign in to follow";
@@ -352,11 +363,102 @@
         const message = document.createElement("button"); message.type = "button"; message.className = "button button-quiet small";
         message.textContent = "Message"; message.disabled = !session;
         message.addEventListener("click", () => startConversation(person));
-        actions.append(follow, message); card.append(actions);
+        actions.append(follow, message);
       }
+      card.append(actions);
       root.append(card);
     });
   }
+
+  function openMemberProfile(person) {
+    const modal = $("member-profile-modal");
+    const content = $("member-profile-content");
+    const actions = $("member-profile-actions");
+    if (!modal || !content || !actions || !person) return;
+
+    const isYou = !!session && person.id === session.user.id;
+    content.innerHTML = "";
+    actions.innerHTML = "";
+
+    const heading = document.createElement("div");
+    heading.className = "member-profile-heading";
+    const avatarUrl = safeUrl(person.avatar_url);
+    if (avatarUrl) {
+      const image = document.createElement("img");
+      image.className = "member-profile-avatar";
+      image.src = avatarUrl;
+      image.alt = "";
+      heading.append(image);
+    } else {
+      const fallback = document.createElement("div");
+      fallback.className = "member-profile-avatar member-profile-avatar-empty";
+      fallback.setAttribute("aria-hidden", "true");
+      fallback.textContent = "G";
+      heading.append(fallback);
+    }
+
+    const identity = document.createElement("div");
+    identity.className = "member-profile-identity";
+    const name = document.createElement("h3");
+    name.id = "member-profile-name";
+    name.textContent = person.display_name || "Gigmate member";
+    identity.append(name);
+    if (person.username) {
+      const handle = document.createElement("p");
+      handle.className = "member-profile-handle";
+      handle.textContent = "@" + String(person.username).replace(/^@+/, "");
+      identity.append(handle);
+    }
+    heading.append(identity);
+    content.append(heading);
+
+    const bio = document.createElement("p");
+    bio.className = "member-profile-bio";
+    bio.textContent = String(person.bio || "").trim() || "This member hasn't added a bio yet.";
+    content.append(bio);
+
+    const place = [person.home_city, person.country].map(value => String(value || "").trim()).filter(Boolean).join(", ");
+    if (place) {
+      const location = document.createElement("p");
+      location.className = "member-profile-location";
+      location.textContent = "♫ " + place;
+      content.append(location);
+    }
+
+    if (isYou) {
+      const edit = document.createElement("a");
+      edit.href = "#account";
+      edit.className = "button button-primary";
+      edit.textContent = "Edit your profile";
+      edit.addEventListener("click", closeMemberProfile);
+      actions.append(edit);
+    } else {
+      const message = document.createElement("button");
+      message.type = "button";
+      message.className = "button button-primary";
+      message.textContent = session ? "Send a message" : "Sign in to message";
+      message.disabled = !session;
+      message.addEventListener("click", () => {
+        closeMemberProfile();
+        startConversation(person);
+      });
+      actions.append(message);
+    }
+
+    modal.hidden = false;
+    modal.setAttribute("aria-hidden", "false");
+    document.body.classList.add("member-profile-open");
+    $("member-profile-close")?.focus();
+  }
+
+  function closeMemberProfile() {
+    const modal = $("member-profile-modal");
+    if (!modal) return;
+    modal.hidden = true;
+    modal.setAttribute("aria-hidden", "true");
+    document.body.classList.remove("member-profile-open");
+  }
+
   async function loadCommunityEvents(term = "") {
     const root = $("community-events");
     if (!root || !supabase) return;
