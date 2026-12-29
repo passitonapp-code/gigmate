@@ -73,79 +73,45 @@ for (const city of ["melbourne", "london", ""]) {
 }
 
 
-// Ticket Fairy public listing: no API key, filtered search, and documented JSON shape.
-const ticketFairyUrl = new URL("https://www.ticketfairy.com/api/v1/events/listing");
-ticketFairyUrl.searchParams.set("search", "music");
-ticketFairyUrl.searchParams.set("section_type", "upcoming");
-ticketFairyUrl.searchParams.set("sort", "start_date");
-ticketFairyUrl.searchParams.set("order", "asc");
-ticketFairyUrl.searchParams.set("from", today);
-ticketFairyUrl.searchParams.set("to", oneYear);
-ticketFairyUrl.searchParams.set("size", "20");
-const ticketFairyResponse = await fetch(ticketFairyUrl, {
-  headers: { "Accept": "application/json" },
-  signal: AbortSignal.timeout(30000)
-});
-const ticketFairyPayload = await readJson(ticketFairyResponse, "Ticket Fairy public listing");
-assert(ticketFairyResponse.ok, "Ticket Fairy listing returned HTTP " + ticketFairyResponse.status);
-assert(Array.isArray(ticketFairyPayload?.data?.events), "Ticket Fairy response is missing data.events[]");
-assert(ticketFairyPayload?.success === true, "Ticket Fairy did not report success");
-console.log("Ticket Fairy public API: HTTP " + ticketFairyResponse.status +
-  " · events=" + ticketFairyPayload.data.events.length +
-  " · total=" + String(ticketFairyPayload.data.pagination?.totalCount ?? "unknown"));
-const ticketFairySample = ticketFairyPayload.data.events[0];
-console.log("Ticket Fairy sample fields: " + JSON.stringify({
-  keys: ticketFairySample ? Object.keys(ticketFairySample) : [],
-  sample: ticketFairySample ? {
-    id: ticketFairySample.id, eventId: ticketFairySample.eventId,
-    displayName: ticketFairySample.displayName, name: ticketFairySample.name,
-    startDate: ticketFairySample.startDate, start_date: ticketFairySample.start_date,
-    venue: ticketFairySample.venue, country: ticketFairySample.country,
-    genre: ticketFairySample.genre, category: ticketFairySample.category,
-    url: ticketFairySample.url
-  } : null
-}));
-const ticketFairyRockUrl = new URL("https://www.ticketfairy.com/api/v1/events/listing");
-ticketFairyRockUrl.searchParams.set("search", "rock");
-ticketFairyRockUrl.searchParams.set("country", "AU");
-ticketFairyRockUrl.searchParams.set("state", "Victoria");
-ticketFairyRockUrl.searchParams.set("section_type", "upcoming");
-ticketFairyRockUrl.searchParams.set("sort", "start_date");
-ticketFairyRockUrl.searchParams.set("order", "asc");
-ticketFairyRockUrl.searchParams.set("from", today);
-ticketFairyRockUrl.searchParams.set("to", oneYear);
-ticketFairyRockUrl.searchParams.set("timezone", "Australia/Melbourne");
-ticketFairyRockUrl.searchParams.set("size", "100");
-const ticketFairyRockResponse = await fetch(ticketFairyRockUrl, {
-  headers: { "Accept": "application/json" },
-  signal: AbortSignal.timeout(30000)
-});
-const ticketFairyRockPayload = await readJson(ticketFairyRockResponse, "Ticket Fairy Australian rock listing");
-const ticketFairyRockEvents = Array.isArray(ticketFairyRockPayload?.data?.events)
-  ? ticketFairyRockPayload.data.events : [];
-const ticketFairyRockCurrent = ticketFairyRockEvents.filter((event: any) =>
-  String(event?.startDate || "") >= today && String(event?.startDate || "") < addDays(oneYear, 1)
-);
-console.log("Ticket Fairy AU/Victoria rock: HTTP " + ticketFairyRockResponse.status +
-  " · raw=" + ticketFairyRockEvents.length + " · within selected year=" + ticketFairyRockCurrent.length +
-  " · sample=" + JSON.stringify(ticketFairyRockCurrent.slice(0, 5)).slice(0, 2500));
-assert(ticketFairyRockResponse.ok, "Ticket Fairy AU/Victoria rock query returned HTTP " + ticketFairyRockResponse.status);
-
-
-console.log("\nTicket Fairy NLWeb natural-language event search");
-for (const city of ["Melbourne", "London"]) {
-  const askUrl = new URL("https://www.ticketfairy.com/ask");
-  askUrl.searchParams.set("query", "rock gigs in " + city);
-  const response = await fetch(askUrl, {
-    headers: { "Accept": "application/json" },
+// Ticket Fairy public listing: the from/to filter only works with section_type=none.
+async function probeTicketFairy(label: string, search: string, city: string, country: string): Promise<any> {
+  const url = new URL("https://www.ticketfairy.com/api/v1/events/listing");
+  if (search) url.searchParams.set("search", search);
+  if (country) url.searchParams.set("country", country);
+  url.searchParams.set("section_type", "none");
+  url.searchParams.set("sort", "start_date");
+  url.searchParams.set("order", "asc");
+  url.searchParams.set("from", today);
+  url.searchParams.set("to", oneYear);
+  url.searchParams.set("page", "1");
+  url.searchParams.set("size", "100");
+  const response = await fetch(url, {
+    headers: { "Accept": "application/json", "User-Agent": "Gigmate/1.0 (public event discovery)" },
     signal: AbortSignal.timeout(30000)
   });
-  const payload = await readJson(response, "Ticket Fairy NLWeb " + city);
-  const results = Array.isArray(payload?.results) ? payload.results : [];
-  console.log("Ticket Fairy Ask " + city + ": HTTP " + response.status +
-    " · results=" + results.length + " · sample=" + JSON.stringify(results[0] || null).slice(0, 1400));
-  assert(response.ok, "Ticket Fairy Ask " + city + " returned HTTP " + response.status);
+  const payload = await readJson(response, "Ticket Fairy " + label);
+  assert(response.ok && payload?.success === true, "Ticket Fairy " + label + " returned HTTP " + response.status);
+  const rows = Array.isArray(payload?.data?.events) ? payload.data.events : [];
+  const current = rows.filter((event: any) => {
+    const date = String(event?.startDate || "").slice(0, 10);
+    const venueCity = String(event?.venue?.city || "").toLowerCase();
+    return date >= today && date <= oneYear && (!city || venueCity.includes(city.toLowerCase()));
+  });
+  console.log("Ticket Fairy " + label + ": HTTP " + response.status +
+    " · raw=" + rows.length +
+    " · matching current events=" + current.length +
+    " · total=" + String(payload?.data?.pagination?.totalCount ?? "unknown") +
+    " · first=" + JSON.stringify(current.slice(0, 3).map((event: any) => ({
+      title: event.displayName, startDate: event.startDate,
+      city: event.venue?.city, country: event.venue?.country, url: event.url
+    }))).slice(0, 1400));
+  return { payload, rows, current };
 }
+const tfDarwin = await probeTicketFairy("Darwin city search", "Darwin", "Darwin", "");
+const tfLondon = await probeTicketFairy("London city search", "London", "London", "");
+const tfMelbourne = await probeTicketFairy("Melbourne city search", "Melbourne", "Melbourne", "");
+const tfMetallica = await probeTicketFairy("Metallica Anywhere search", "Metallica", "", "");
+const tfAny = await probeTicketFairy("Anywhere all-events search", "", "", "");
 
 // Live Music Locator public feed: no key, and a maximum seven-day window.
 const lmlUrl = new URL("https://api.lml.live/gigs/query");
