@@ -872,12 +872,9 @@
       activeSearchHasMore = false;
     }
 
-    $("result-summary").textContent = append
-      ? "Loading the next catalogue page…"
-      : "Searching gig listings and community events…";
-    if (!append) {
-      $("results").innerHTML = '<div class="empty-state"><h3>Looking for good noise…</h3><p>Searching the selected dates and location.</p></div>';
-    }
+    $("result-summary").hidden = true;
+    $("result-summary").textContent = "";
+    if (!append) $("results").innerHTML = "";
 
     const openPromise = supabase.functions.invoke("search-open-events", {
       body: { query, location: locationName, genre: genreName, startDate: start, endDate: end, page }
@@ -923,74 +920,34 @@
     const pagination = openResult.data?.pagination || {};
     activeSearchPage = Number(pagination.page || page);
     activeSearchHasMore = Boolean(pagination.hasMore);
-    renderResults(all, {
-      query, location: locationName, start, end,
-      page: activeSearchPage,
-      hasMore: activeSearchHasMore,
-      pagination,
-      partialScan: Boolean(pagination.quotaLimited || pagination.scanTruncated),
-      rateLimited: Boolean(openResult.data?.rateLimited),
-      allEventsSetupRequired: Boolean(openResult.data?.allEventsSetupRequired),
-      needsKey: (openResult.data?.setupRequired || []).includes("TICKETS_DEV_API_KEY")
-    });
+    if (all.length) {
+      renderResults(all, {
+        query, location: locationName, start, end,
+        page: activeSearchPage,
+        hasMore: activeSearchHasMore,
+        pagination,
+        partialScan: Boolean(pagination.quotaLimited || pagination.scanTruncated),
+        rateLimited: Boolean(openResult.data?.rateLimited),
+        allEventsSetupRequired: Boolean(openResult.data?.allEventsSetupRequired),
+        needsKey: (openResult.data?.setupRequired || []).includes("TICKETS_DEV_API_KEY")
+      });
+    } else {
+      $("results").innerHTML = "";
+    }
 
-    const setupRequired = openResult.data?.setupRequired || [];
-    const requestError = openResult.error
-      ? await invokeErrorMessage(openResult.error)
-      : String(openResult.data?.error || "");
-    const diagnostics = openResult.data?.providerDiagnostics || [];
-    const activeFilters = [locationName.toLowerCase() !== "anywhere" ? locationName : "", genreName, query].filter(Boolean);
-    let msg = all.length
-      ? all.length + " results shown"
-      : setupRequired.includes("TICKETS_DEV_API_KEY")
-        ? "The free event-search connection needs configuration."
-        : openResult.data?.rateLimited
-          ? "Today's free event-search allowance has been reached. Cached searches remain available; new provider searches resume after the daily reset."
-          : requestError
-            ? "Global event search couldn't complete: " + requestError
-            : "No matching gig listings were returned for these filters and dates.";
-    if (openResult.data?.allEventsSetupRequired) {
-      msg += " City-specific search needs the AllEvents free-trial key ALL_EVENTS_API_KEY in Supabase Edge Function Secrets; The other free event sources are also searched where they have coverage.";
+    if (all.length) {
+      const diagnostics = openResult.data?.providerDiagnostics || [];
+      let msg = all.length + " results shown";
+      if (pagination.total != null) msg += " · " + String(pagination.total) + " matching gigs";
+      if (activeSearchHasMore) msg += " · Load more for additional listings";
+      const summary = $("result-summary");
+      summary.textContent = msg;
+      summary.hidden = false;
+    } else {
+      $("result-summary").textContent = "";
+      $("result-summary").hidden = true;
+      $("results").innerHTML = "";
     }
-    if (pagination.mode === "genre-filtered") {
-      if (pagination.quotaLimited) {
-        msg += " · partial " + genreName + " scan: checked " +
-          String(pagination.catalogueScanned || 0) + " of " +
-          String(pagination.catalogueTotal || 0) +
-          " catalogue records before the free-source daily allowance was reached. Any matches shown are partial; other sources may still have results.";
-      } else {
-        msg += " · " + String(pagination.total || 0) + " " + genreName +
-          " matches after checking " + String(pagination.catalogueScanned || 0) +
-          " of " + String(pagination.catalogueTotal || 0) + " catalogue events.";
-      }
-      if (pagination.scanTruncated && !pagination.quotaLimited) msg += " One provider scan reached its 2,000-event scan limit.";
-      if (!pagination.total && !requestError && !pagination.quotaLimited) {
-        msg = "No " + genreName + " matches found after checking " +
-          String(pagination.catalogueScanned || 0) + " events for " + locationName +
-          ". Some event sources have no official genre field, so Gigmate checks event and artist text.";
-      }
-    } else if (pagination.mode === "artist-location-filtered" || pagination.mode === "allevents-filtered") {
-      const filterName = genreName || query || "music";
-      msg += " · " + String(pagination.total || 0) + " matching " + filterName +
-        " listings for " + locationName + " in this search batch, from " +
-        String(pagination.catalogueScanned || 0) + " checked event records.";
-      if (pagination.scanTruncated) msg += " More catalogue pages are available; use Load 100 more listings to continue.";
-    } else if (pagination.mode === "allevents-city") {
-      msg += " · AllEvents city music results, page " + activeSearchPage +
-        " (" + String(pagination.total || 0) + " events returned on this page).";
-    } else if (pagination.total != null) {
-      msg += " · " + "Multiple event sources" + " page " + activeSearchPage +
-        " of " + String(pagination.numberOfPages || 1) +
-        " (" + String(pagination.total) + " catalogue events in this result set).";
-    }
-    if (activeSearchHasMore) msg += " Use Load 100 more listings to continue.";
-    if (activeFilters.length) msg += " Filters: " + activeFilters.join(" · ") + ".";
-    if (genreName && pagination.mode !== "genre-filtered") msg += " Genre matching is based on available event and artist text; the provider has no official genre field.";
-    if (communityError) msg += " Community listings couldn't be loaded: " + communityError + ".";
-    const diagnostic = diagnostics[0];
-    if (diagnostic?.cached) msg += " Shared results reused from cache.";
-    else if (diagnostic?.error) msg += " The global catalogue is temporarily unavailable.";
-    $("result-summary").textContent = msg;
   }
   function renderResults(events, context = {}) {
     const root = $("results"); root.innerHTML = "";
