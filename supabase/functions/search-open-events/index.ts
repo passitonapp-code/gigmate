@@ -680,14 +680,15 @@ async function searchTicketFairy(
   // artist first, otherwise by the selected city, then genre. Do not invent
   // the word "music": it removes valid listings that simply omit that word.
   const searchTerm = query || cityTerm || genre || "";
+  const requestCountryCode = query ? "" : countryCode;
   const cacheKey = [
-    "ticketfairy-v2", searchTerm || "*", countryCode, startDate, endDate, page
+    "ticketfairy-v2", searchTerm || "*", requestCountryCode, startDate, endDate, page
   ].join(":").toLowerCase();
 
   const payload = await fetchSharedPayload(cacheKey, async () => {
     const url = new URL("https://www.ticketfairy.com/api/v1/events/listing");
     if (searchTerm) url.searchParams.set("search", searchTerm);
-    if (countryCode) url.searchParams.set("country", countryCode);
+    if (requestCountryCode) url.searchParams.set("country", requestCountryCode);
     if (locationParts.some(part => part.toLowerCase() === "victoria" || part.toLowerCase() === "vic")) {
       url.searchParams.set("state", "Victoria");
     }
@@ -957,16 +958,18 @@ async function searchTicketSea(
   const searchTerm = query || genre || "";
   const pageSize = 50;
   const offset = Math.min(1000, Math.max(0, (page - 1) * pageSize));
+  const requestCity = query ? "" : city;
+  const requestCountryCode = query ? "" : countryCode;
   const cacheKey = [
-    "ticketsea-v1", searchTerm || "*", city, countryCode,
+    "ticketsea-v1", searchTerm || "*", requestCity, requestCountryCode,
     startDate, endDate, offset
   ].join(":").toLowerCase();
 
   const payload = await fetchSharedPayload(cacheKey, async () => {
     const url = new URL("https://ticketsea.com/api/v1/events");
     if (searchTerm) url.searchParams.set("query", searchTerm);
-    if (city) url.searchParams.set("city", city);
-    if (countryCode) url.searchParams.set("country", countryCode);
+    if (requestCity) url.searchParams.set("city", requestCity);
+    if (requestCountryCode) url.searchParams.set("country", requestCountryCode);
     url.searchParams.set("kind", "music");
     url.searchParams.set("from", startDate);
     url.searchParams.set("to", endDate);
@@ -1800,6 +1803,174 @@ async function searchMalro(
   diagnostic.cacheWindow = "30 minutes shared query cache";
   diagnostic.licence = "CC BY 4.0 except where an individual event says otherwise";
   diagnostic.attribution = "MALRO";
+  return results;
+}
+
+function normaliseNextktEvent(item: any, artistName = ""): GigmateEvent | null {
+  const rawDate = String(item?.startsAt || item?.startAt || item?.startDate || item?.date || "");
+  const date = dateOnly(rawDate);
+  const title = String(item?.name || item?.title || "").trim();
+  if (!date || !title || /cancelled|canceled/i.test(String(item?.status || ""))) return null;
+  const artists = Array.isArray(item?.artists) ? item.artists : [];
+  const listedArtists = artists.map((value: any) => value?.artistName || value?.name || "").filter(Boolean).join(", ");
+  const venue = String(item?.venueName || item?.venue?.name || "");
+  const city = String(item?.venueCity || item?.venue?.city || "");
+  const country = String(item?.countryName || item?.country || item?.organization?.country || "");
+  const slug = String(item?.slug || item?.id || [title, date, city].join("-"));
+  return {
+    id: "nextkt-" + slug,
+    source: "nextkt",
+    title,
+    artist: artistName || listedArtists || undefined,
+    genre: String(item?.genre || item?.categoryName || item?.category?.name || "") || undefined,
+    venue: venue || undefined,
+    city: city || undefined,
+    region: String(item?.region || item?.state || "") || undefined,
+    country: country || undefined,
+    date,
+    time: rawDate.includes("T") ? rawDate.slice(11, 16) : undefined,
+    url: String(item?.externalLink || item?.eventUrl || item?.event_url || "") || undefined,
+    description: String(item?.description || item?.tagline || "") || undefined,
+    image: String(item?.posterImageUrl || item?.boxImageUrl || item?.featureImageUrl || "") || undefined
+  };
+}
+
+async function searchNextktEvents(
+  query: string, genre: string, startDate: string, endDate: string,
+  location: string, page: number, diagnostic: Record<string, unknown>
+): Promise<GigmateEvent[]> {
+  const term = normalText(query).replace(/\s+/g, " ").trim();
+  const pageSize = 200;
+  const matchingArtists = new Map<string, string>();
+  const matchingEvents: GigmateEvent[] = [];
+  let artistPagesRead = 0;
+  let eventPagesRead = 0;
+  const errors: string[] = [];
+
+  if (term) {
+    // Resolve artist IDs first because the marketplace event list only matches q against event names.
+    for (let artistPage = 1; artistPage <= 30; artistPage++) {
+      try {
+        const cacheKey = "nextkt:artists:directory:page:" + artistPage;
+        const payload = await fetchSharedPayload(cacheKey, async () => {
+          const url = new URL("https://api-partners.nextkt.com/storefront/artists");
+          url.searchParams.set("limit", String(pageSize));
+          url.searchParams.set("page", String(artistPage));
+          const response = await fetch(url, {
+            headers: { "Accept": "application/json", "User-Agent": "Gigmate/1.0 (public artist directory)" },
+            signal: AbortSignal.timeout(20000)
+          });
+          if (!response.ok) throw new Error("Nextkt artist directory HTTP " + response.status);
+          return await response.json();
+        }, "Nextkt public artist directory", 24 * 60 * 60 * 1000);
+        const artists = Array.isArray(payload?.artists) ? payload.artists : [];
+        artistPagesRead++;
+        for (const artist of artists) {
+          const name = String(artist?.name || "").trim();
+          const id = String(artist?.id || "").trim();
+          const normalName = normalText(name);
+          if (id && name && (normalName === term || normalName.includes(term) || term.includes(normalName))) {
+            matchingArtists.set(id, name);
+          }
+        }
+        if (artists.length < pageSize) break;
+      } catch (error) {
+        errors.push("Artist directory: " + String(error).slice(0, 200));
+        break;
+      }
+    }
+    for (const [artistId, artistName] of [...matchingArtists.entries()].slice(0, 10)) {
+      for (let eventPage = 1; eventPage <= 10; eventPage++) {
+        try {
+          const cacheKey = "nextkt:artist-events:" + artistId + ":page:" + eventPage;
+          const payload = await fetchSharedPayload(cacheKey, async () => {
+            const url = new URL("https://api-partners.nextkt.com/storefront/artists/" + encodeURIComponent(artistId) + "/events");
+            url.searchParams.set("limit", String(pageSize));
+            url.searchParams.set("page", String(eventPage));
+            const response = await fetch(url, {
+              headers: { "Accept": "application/json", "User-Agent": "Gigmate/1.0 (public artist events)" },
+              signal: AbortSignal.timeout(20000)
+            });
+            if (!response.ok) throw new Error("Nextkt artist events HTTP " + response.status);
+            return await response.json();
+          }, "Nextkt artist event pages", 12 * 60 * 60 * 1000);
+          const rows = Array.isArray(payload?.events) ? payload.events : [];
+          eventPagesRead++;
+          for (const item of rows) {
+            const event = normaliseNextktEvent(item, artistName);
+            if (event) matchingEvents.push(event);
+          }
+          if (rows.length < pageSize) break;
+        } catch (error) {
+          errors.push(artistName + ": " + String(error).slice(0, 200));
+          break;
+        }
+      }
+    }
+    // Event-name search catches public marketplace listings that are not linked to a directory artist.
+    try {
+      const cacheKey = "nextkt:marketplace:concert-query:" + term + ":page:" + page;
+      const payload = await fetchSharedPayload(cacheKey, async () => {
+        const url = new URL("https://api-partners.nextkt.com/storefront/events");
+        url.searchParams.set("q", query);
+        url.searchParams.set("category", "concerts");
+        url.searchParams.set("from", startDate);
+        url.searchParams.set("to", endDate);
+        url.searchParams.set("limit", String(pageSize));
+        url.searchParams.set("page", String(page));
+        const response = await fetch(url, {
+          headers: { "Accept": "application/json", "User-Agent": "Gigmate/1.0 (public concert discovery)" },
+          signal: AbortSignal.timeout(20000)
+        });
+        if (!response.ok) throw new Error("Nextkt marketplace HTTP " + response.status);
+        return await response.json();
+      }, "Nextkt public concert marketplace", 12 * 60 * 60 * 1000);
+      const rows = Array.isArray(payload?.events) ? payload.events : [];
+      eventPagesRead++;
+      for (const item of rows) {
+        const event = normaliseNextktEvent(item);
+        if (event) matchingEvents.push(event);
+      }
+    } catch (error) {
+      errors.push("Marketplace event-name search: " + String(error).slice(0, 200));
+    }
+  } else {
+    const cacheKey = "nextkt:marketplace:concerts:global:page:" + page;
+    const payload = await fetchSharedPayload(cacheKey, async () => {
+      const url = new URL("https://api-partners.nextkt.com/storefront/events");
+      url.searchParams.set("category", "concerts");
+      url.searchParams.set("from", startDate);
+      url.searchParams.set("to", endDate);
+      url.searchParams.set("limit", String(pageSize));
+      url.searchParams.set("page", String(page));
+      const response = await fetch(url, {
+        headers: { "Accept": "application/json", "User-Agent": "Gigmate/1.0 (public concert discovery)" },
+        signal: AbortSignal.timeout(20000)
+      });
+      if (!response.ok) throw new Error("Nextkt marketplace HTTP " + response.status);
+      return await response.json();
+    }, "Nextkt public concert marketplace", 12 * 60 * 60 * 1000);
+    const rows = Array.isArray(payload?.events) ? payload.events : [];
+    eventPagesRead++;
+    for (const item of rows) {
+      const event = normaliseNextktEvent(item);
+      if (event) matchingEvents.push(event);
+    }
+  }
+
+  const results = dedupeGigmateEvents(matchingEvents).filter(event =>
+    event.date >= startDate && event.date <= endDate &&
+    matchesLocation(event, location) &&
+    (!genre || matchesGenre(event, genre))
+  );
+  diagnostic.name = "Nextkt public concert marketplace + artist directory";
+  diagnostic.artistPagesRead = artistPagesRead;
+  diagnostic.matchedArtists = [...matchingArtists.values()];
+  diagnostic.eventPagesRead = eventPagesRead;
+  diagnostic.matchedCount = results.length;
+  diagnostic.cacheWindow = "Artist directory 24 hours; artist events 12 hours shared across cities";
+  diagnostic.credentials = "Public GET; no API key";
+  if (errors.length) diagnostic.errors = errors;
   return results;
 }
 
