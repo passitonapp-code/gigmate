@@ -1311,7 +1311,7 @@ async function searchBrisbaneCouncilMusic(
         event.date >= startDate && event.date <= endDate &&
         (!query || normalText([event.title, event.description || "", event.venue || ""].join(" ")).includes(normalText(query))) &&
         (!genre || matchesGenre(event, genre)) &&
-        matchesLocation(event, location)
+        (locationKey === "anywhere" || matchesLocation(event, location))
       );
     return {
       dataset, events,
@@ -1435,7 +1435,7 @@ async function searchHelsinkiLinkedEvents(
       event.date >= startDate && event.date <= endDate &&
       (!query || normalText([event.title, event.artist || "", event.description || ""].join(" ")).includes(normalText(query))) &&
       (!genre || matchesGenre(event, genre)) &&
-      matchesLocation(event, location)
+      (locationKey === "anywhere" || matchesLocation(event, location))
     );
   diagnostic.rawCount = rows.length;
   diagnostic.matchedCount = results.length;
@@ -1472,15 +1472,13 @@ async function searchMalro(
     : "";
   const cacheKey = ["malro-v1", normalText(first), normalText(country), normalText(query), normalText(genre), startDate, endDate].join(":");
   const payload = await fetchSharedPayload(cacheKey, async () => {
-    const sql = "SELECT events.*, MIN(calendar.start) AS next_start FROM calendar " +
+    // Match MALRO's documented SQLite query style. Apply artist/city/genre
+    // filters locally after retrieval to avoid unsupported SQL expressions.
+    const sql = "SELECT *, MIN(start) AS next FROM calendar " +
       "INNER JOIN events USING (id) " +
-      "WHERE events.status='published' AND calendar.start >= '" + startDate + "' " +
+      "WHERE status='published' AND calendar.start >= strftime('%Y-%m-%d','now') " +
       "AND calendar.start <= '" + endDate + "' " +
-      "AND (lower(coalesce(events.type,'')) LIKE '%concert%' OR " +
-      "lower(coalesce(events.type,'')) LIKE '%music%' OR lower(coalesce(events.type,'')) LIKE '%opera%' OR " +
-      "lower(coalesce(events.type,'')) LIKE '%orchestra%' OR lower(coalesce(events.type,'')) LIKE '%festival%')" +
-      cityFilter + countryFilter + artistFilter +
-      " GROUP BY events.id ORDER BY next_start LIMIT 75";
+      "GROUP BY id ORDER BY next LIMIT 75";
     const url = new URL("https://malro.org/sql/query");
     url.searchParams.set("query", sql);
     url.searchParams.set("format", "json");
