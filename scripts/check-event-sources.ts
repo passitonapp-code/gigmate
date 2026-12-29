@@ -164,7 +164,7 @@ for (const [town, category] of [
 
 console.log("\nMALRO public CC BY 4.0 open event API probe");
 async function queryMalro(sql: string): Promise<any> {
-  const url = "https://malro.org/sql/query?query=" + encodeURIComponent(sql) + "&format=json";
+  const url = "https://malro.org/sql/query?query=" + encodeURI(sql) + "&format=json";
   const response = await fetch(url, {
     headers: { "Accept": "application/json" },
     signal: AbortSignal.timeout(30000)
@@ -361,6 +361,30 @@ async function searchGigmateLive(query: string, location: string, genre: string,
     }))) + " · " + sourceSummary);
   return payload;
 }
+const gigmateAnywhere = await searchGigmateLive("Metallica", "Anywhere", "");
+const metallicaDiagnostics = gigmateAnywhere.providerDiagnostics || [];
+const hasPrimaryCatalogueCoverage = metallicaDiagnostics.some((item: any) =>
+  String(item.name || "").includes("Tickets.dev global event catalogue") ||
+  (String(item.name || "").includes("Gigmate central event catalogue") &&
+   (item.providers || []).includes("ticketsdev"))
+);
+assert(hasPrimaryCatalogueCoverage || gigmateAnywhere.events.some((event: any) => event.source === "ticketsdev"),
+  "A partial saved Metallica tribute match must not prevent a fresh/cached Tickets.dev artist search.");
+const metallicaListings = gigmateAnywhere.events.filter((event: any) =>
+  /metallica/i.test([event.title, event.artist, event.description].join(" ")) &&
+  !/tribute|masters of metallica|parking|suite reservation|2.day pass|cannot split/i.test(String(event.title || "")));
+const officialMetallicaShows = metallicaListings.filter((event: any) =>
+  event.source === "ticketsea" && event.city === "Las Vegas" &&
+  /sphere/i.test(String(event.venue || "")) && /life burns faster/i.test(String(event.title || "")));
+console.log("Metallica live-search verification: " +
+  JSON.stringify({ officialSphereShows: officialMetallicaShows.length,
+    examples: metallicaListings.slice(0, 8).map((event: any) => ({
+      title: event.title, artist: event.artist, date: event.date, city: event.city,
+      country: event.country, venue: event.venue, source: event.source
+    })) }));
+assert(officialMetallicaShows.some((event: any) => event.date === "2027-01-28"),
+  "Metallica's real 2027 Las Vegas Sphere performance was not returned; tribute and parking listings do not count.");
+
 const gigmateDarwin = await searchGigmateLive("", "Darwin", "");
 const gigmateLondon = await searchGigmateLive("", "London", "");
 const gigmateNashville = await searchGigmateLive("", "Nashville, TN", "", 61);
@@ -381,21 +405,6 @@ const hongKongDiagnostics = (gigmateHongKong.providerDiagnostics || []).find((it
 );
 assert(Number(hongKongDiagnostics?.urbtixPerformanceCount || 0) > 0,
   "Hong Kong URBTIX daily on-sale music feed did not add upcoming performance records");
-const gigmateAnywhere = await searchGigmateLive("Metallica", "Anywhere", "");
-const metallicaTicketsDiagnostic = (gigmateAnywhere.providerDiagnostics || [])
-  .find((item: any) => String(item.name || "").includes("Tickets.dev global event catalogue"));
-assert(metallicaTicketsDiagnostic,
-  "A partial saved Metallica tribute match must not prevent a fresh/cached Tickets.dev artist search.");
-const metallicaListings = gigmateAnywhere.events.filter((event: any) =>
-  /metallica/i.test([event.title, event.artist, event.description].join(" ")) &&
-  !/tribute|masters of metallica/i.test(String(event.title || "")));
-console.log("Metallica live-search verification: " +
-  JSON.stringify({ ticketsDev: metallicaTicketsDiagnostic, likelyOfficialMatches: metallicaListings.length,
-    examples: metallicaListings.slice(0, 8).map((event: any) => ({
-      title: event.title, artist: event.artist, date: event.date, city: event.city, country: event.country, source: event.source
-    })) }));
-
-
 console.log("Provider diagnostics: " + diagnostics.map((item: any) =>
   item.name + "=" + (item.matchedCount ?? "n/a") + (item.error ? " [error: " + item.error + "]" : "")
 ).join(" | "));
