@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 const app = readFileSync("app.js", "utf8");
 const html = readFileSync("index.html", "utf8");
 const css = readFileSync("styles.css", "utf8");
+const searchFunction = readFileSync("supabase/functions/search-open-events/index.ts", "utf8");
 
 assert.match(html, /id="results-toolbar" class="results-toolbar" hidden/);
 assert.match(html, /id="result-summary" class="result-summary" hidden/);
@@ -40,3 +41,14 @@ assert.ok(search.includes("const scanIncomplete = Boolean("));
 assert.ok(!search.includes('$("results").hidden = true;\n      $("results-toolbar").hidden = true;\n    }'));
 
 console.log("PASS: zero-result searches display the filters searched, distinguish failures/incomplete scans, and offer a one-click genre reset.");
+
+const validatorStart = searchFunction.indexOf("const validDate");
+const validator = searchFunction.slice(validatorStart, validatorStart + 500);
+assert.ok(validator.includes("/^\\d{4}-\\d{2}-\\d{2}$/"), "The date validator must accept ISO YYYY-MM-DD dates.");
+assert.ok(!validator.includes("/^\\\\d{4}-\\\\d{2}-\\\\d{2}$/"), "The date validator must not double-escape digit classes.");
+assert.ok(app.includes("function openMemberProfile(person)"), "Music People cards must open a member profile.");
+assert.ok(app.includes('view.textContent = "View profile"'), "Every Music People card must offer profile viewing.");
+assert.ok(app.includes('message.textContent = "Message"'), "Member cards must retain the private-message action.");
+assert.ok(html.includes('id="member-profile-modal"'), "The member profile dialog must exist in the page.");
+assert.ok(css.includes(".member-profile-dialog"), "The member profile dialog must be styled.");
+console.log("PASS: search accepts ISO dates; Music People profiles open and retain private messaging.");
