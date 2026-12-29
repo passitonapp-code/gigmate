@@ -161,6 +161,28 @@ assert(lmlResponse.ok, "Live Music Locator returned HTTP " + lmlResponse.status)
 assert(Array.isArray(lmlPayload), "Live Music Locator response is not an array");
 console.log("Live Music Locator API: HTTP " + lmlResponse.status +
   " · Melbourne gigs in " + today + " to " + lmlEnd + " = " + lmlPayload.length);
+const lmlSampleVenue = lmlPayload.find((gig: any) => gig?.venue?.id)?.venue;
+const lmlSampleAct = lmlPayload.flatMap((gig: any) => Array.isArray(gig?.sets) ? gig.sets : [])
+  .map((set: any) => set?.act).find((act: any) => act?.id);
+for (const sample of [
+  lmlSampleVenue ? { kind: "venue", id: lmlSampleVenue.id, url: "https://api.lml.live/venues/" + lmlSampleVenue.id } : null,
+  lmlSampleAct ? { kind: "act", id: lmlSampleAct.id, url: "https://api.lml.live/acts/" + lmlSampleAct.id } : null
+].filter(Boolean) as Array<{kind:string;id:string;url:string}>) {
+  try {
+    const response = await fetch(sample.url, {
+      headers: { "Accept": "application/json" },
+      signal: AbortSignal.timeout(30000)
+    });
+    const payload = await readJson(response, "Live Music Locator " + sample.kind);
+    const upcoming = Array.isArray(payload?.upcoming_gigs) ? payload.upcoming_gigs : [];
+    const dates = upcoming.map((gig: any) => String(gig?.date || gig?.start_timestamp || "")).filter(Boolean).sort();
+    console.log("Live Music Locator " + sample.kind + " endpoint: HTTP " + response.status +
+      " · gigs=" + upcoming.length + " · date span=" + String(dates[0] || "none") +
+      " to " + String(dates[dates.length - 1] || "none"));
+  } catch (error) {
+    console.log("Live Music Locator " + sample.kind + " endpoint unavailable: " + String(error).slice(0, 500));
+  }
+}
 
 // Keep Tickets.dev's fixture check separate from the user's live quota.
 const ticketDevUrl = new URL("https://api.tickets.dev/v1/events");
