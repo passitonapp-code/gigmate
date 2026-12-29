@@ -12,7 +12,11 @@ assert.match(source, /countryCodes: Record<string, string>/, "MALRO country name
 assert.match(source, /LIKE '%hard_rock%'/, "MALRO catalogue queries must include rock genres.");
 assert.match(source, /LIKE '%metal%'/, "MALRO catalogue queries must include metal.");
 assert.match(source, /attributionName: "MALRO"/, "MALRO records must retain attribution.");
-assert.match(durable, /searchMalro\(/, "MALRO must be included in permanent ingestion.");
+assert.doesNotMatch(durable, /searchMalro\(/, "MALRO city-by-city API calls must stay disabled while the global dataset has no upcoming music gigs.");
+assert.ok(source.includes("async function syncMalroGlobalCataloguePage(") &&
+  source.includes("await persistGigmateCatalogueEvents(expanded)") &&
+  source.includes("input?.malroBulkMode === true"),
+  "MALRO must enter the permanent catalogue through its authenticated paginated daily global importer.");
 assert.match(durable, /searchOpenAgendaEvents\([\s\S]*?ingestMode/, "OpenAgenda must be included in bounded ingestion.");
 assert.doesNotMatch(durable, /searchTicketFairy|searchTicketSea/, "Sources without explicit catalogue reuse permission must not be in permanent ingestion.");
 
