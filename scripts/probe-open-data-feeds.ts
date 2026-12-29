@@ -140,14 +140,14 @@ try {
   const venueRows = [...venuesXml.matchAll(/<venue\b([^>]*)>([\s\S]*?)<\/venue>/gi)];
   const tag = (xml: string, name: string) => {
     const m = xml.match(new RegExp("<" + name + ">([\\s\\S]*?)</" + name + ">", "i"));
-    return (m?.[1] || "").replace(/<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>/g,"$1").replace(/<[^>]*>/g,"").trim();
+    return (m?.[1] || "").replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g,"$1").replace(/<[^>]*>/g,"").trim();
   };
   const id = (attrs: string) => attrs.match(/\bid=["']([^"']+)["']/i)?.[1] || "";
-  const music = eventRows.filter(row => /<cat2>\\s*<!\\[CDATA\\[inc4sc(?:1|9)\\]\\]>/i.test(row[2]));
+  const music = eventRows.filter(row => /<cat2>\s*<!\[CDATA\[inc4sc(?:1|9)\]\]>/i.test(row[2]));
   const dateMap = new Map<string,string[]>();
   for (const row of dateRows) {
     const key = id(row[1]); if(!key) continue;
-    const dates = [...row[2].matchAll(/<indate>\\s*<!\\[CDATA\\[(\\d{8})\\]\\]>/gi)].map(m=>m[1]);
+    const dates = [...row[2].matchAll(/<indate>\s*<!\[CDATA\[(\d{8})\]\]>/gi)].map(m=>m[1]);
     dateMap.set(key,dates);
   }
   const venueMap = new Map<string,string>();
@@ -173,7 +173,7 @@ try {
     const url = "https://fs-open-1304240968.cos.ap-hongkong.myqcloud.com/prod/gprd/URBTIX_eventBatch_"+date+".xml";
     const response = await fetch(url,{headers:{...headers,"Accept":"application/xml,text/xml,*/*"},signal:AbortSignal.timeout(20000)});
     const body = await response.text();
-    console.log("URBTIX "+date+": HTTP "+response.status+" · bytes="+body.length+" · eventTags="+(body.match(/<event\\b/gi)||[]).length+" · sample="+body.slice(0,3800));
+    console.log("URBTIX "+date+": HTTP "+response.status+" · bytes="+body.length+" · eventTags="+(body.match(/<event\b/gi)||[]).length+" · sample="+body.slice(0,3800));
     if(response.ok){found=true;}
   }
 } catch(error) {
