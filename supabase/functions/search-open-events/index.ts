@@ -653,7 +653,7 @@ async function searchTicketFairy(
   const locationKey = normalText(location).replace(/\s+/g, " ").trim();
   const countryCode = TICKET_FAIRY_COUNTRIES[locationKey] || "";
   const cityTerm = locationKey !== "anywhere" && !countryCode ? location.split(",")[0].trim() : "";
-  const searchTerm = query || genre || cityTerm || "music";
+  const searchTerm = [query || genre || "music", cityTerm].filter(Boolean).join(" ");
   const cacheKey = ["ticketfairy", searchTerm, countryCode, locationKey, startDate, endDate, page]
     .join(":").toLowerCase();
   const payload = await fetchSharedPayload(cacheKey, async () => {
