@@ -1694,6 +1694,38 @@ async function searchSupplementalEventSources(
   return { events: dedupeGigmateEvents(events), diagnostics };
 }
 
+async function hasFreshSharedPayload(cacheKey: string, ttlMs: number): Promise<boolean> {
+  const memory = memoryCache.get(cacheKey);
+  if (memory && memory.expiresAt > Date.now()) return true;
+
+  const credentials = sharedCacheCredentials();
+  if (!credentials) return false;
+  try {
+    const url = new URL(credentials.url + "/rest/v1/gigmate_public_feed_cache");
+    url.searchParams.set("cache_key", "eq." + cacheKey);
+    url.searchParams.set("select", "payload,fetched_at");
+    url.searchParams.set("limit", "1");
+    const response = await fetch(url, {
+      headers: {
+        "apikey": credentials.key,
+        "Authorization": "Bearer " + credentials.key,
+        "Accept": "application/json"
+      },
+      signal: AbortSignal.timeout(5000)
+    });
+    if (!response.ok) return false;
+    const rows = await response.json();
+    const row = Array.isArray(rows) ? rows[0] : null;
+    const fetchedAt = row?.fetched_at ? Date.parse(row.fetched_at) : 0;
+    if (!row || !fetchedAt || Date.now() - fetchedAt >= ttlMs) return false;
+    memoryCache.set(cacheKey, { expiresAt: fetchedAt + ttlMs, payload: row.payload });
+    return true;
+  } catch (error) {
+    console.warn("Gigmate shared cache freshness check failed: " + String(error));
+    return false;
+  }
+}
+
 async function searchCentralEventCatalogue(
   query: string,
   location: string,
@@ -1735,9 +1767,23 @@ async function searchCentralEventCatalogue(
     const newestSeenAt = Date.parse(String(result.newestSeenAt || ""));
     const catalogueFresh = Number.isFinite(newestSeenAt) &&
       Date.now() - newestSeenAt < 12 * 60 * 60 * 1000;
-    // Use saved records while they are fresh. Once older than 12 hours, refresh
-    // from the free catalogue so newly announced/cancelled events can be reflected.
-    if (events.length === 0 || !catalogueFresh) return null;
+    // A matching database row is not proof that this exact artist search has
+    // already been completed. For example, "Battery - Masters of Metallica"
+    // must not suppress a fresh search for Metallica's actual tour dates.
+    // Only short-circuit the primary provider when its exact shared query page
+    // is already cached in Supabase. Repeated searches then reuse that cache
+    // instead of spending another upstream request.
+    const scopedLocation = location.toLowerCase() !== "anywhere" ? location : "";
+    const apiQuery = query || scopedLocation || genre;
+    const normalQuery = normalText(apiQuery).replace(/\\s+/g, " ").trim() || "__global_browse__";
+    const primaryCacheKey = page === 1
+      ? "ticketsdev:global-query:" + normalQuery
+      : "ticketsdev:global-query:" + normalQuery + ":page:" + page;
+    const apiKey = Deno.env.get("TICKETS_DEV_API_KEY")?.trim() || "";
+    const primarySearchAlreadyCached = !apiKey ||
+      await hasFreshSharedPayload(primaryCacheKey, 12 * 60 * 60 * 1000);
+    if (events.length === 0 || !catalogueFresh || !primarySearchAlreadyCached) return null;
+
     const supplemental = await searchSupplementalEventSources(query, genre, startDate, endDate, location, page);
     const mergedEvents = dedupeGigmateEvents([...events, ...supplemental.events]).slice(0, 100);
     const savedSupplemental = await persistGigmateCatalogueEvents(supplemental.events.filter((event: GigmateEvent) => event.source === "livemusiclocator" || event.source === "suumer" || event.source === "brisbanemusic" || event.source === "helsinkievents" || event.source === "hongkonglcsd"));
