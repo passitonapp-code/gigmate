@@ -2031,7 +2031,7 @@ Deno.serve(async (request: Request) => {
     if (ingestMode) {
       const durable = await searchDurableGigSources(userQuery, genre, startDate, endDate, location);
       const persistable = durable.events.filter(event =>
-        ["livemusiclocator", "suumer", "malro", "brisbanemusic", "helsinkievents", "hongkonglcsd"].includes(event.source)
+        ["livemusiclocator", "suumer", "brisbanemusic", "helsinkievents", "hongkonglcsd"].includes(event.source)
       );
       const saved = await persistGigmateCatalogueEvents(persistable);
       const sourceErrors = durable.diagnostics
