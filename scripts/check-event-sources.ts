@@ -376,6 +376,11 @@ console.log("Helsinki music-source result count=" +
 const gigmateHongKong = await searchGigmateLive("", "Hong Kong", "", 365);
 assert(gigmateHongKong.events.some((event: any) => event.source === "hongkonglcsd"),
   "Hong Kong LCSD music/pop concert feed did not return any upcoming performances");
+const hongKongDiagnostics = (gigmateHongKong.providerDiagnostics || []).find((item: any) =>
+  item.name === "Hong Kong LCSD official cultural music programmes"
+);
+assert(Number(hongKongDiagnostics?.urbtixPerformanceCount || 0) > 0,
+  "Hong Kong URBTIX daily on-sale music feed did not add upcoming performance records");
 const gigmateAnywhere = await searchGigmateLive("Metallica", "Anywhere", "");
 const metallicaTicketsDiagnostic = (gigmateAnywhere.providerDiagnostics || [])
   .find((item: any) => String(item.name || "").includes("Tickets.dev global event catalogue"));
