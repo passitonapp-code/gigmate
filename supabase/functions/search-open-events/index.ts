@@ -1214,7 +1214,7 @@ function normaliseMalroEvent(item: any): GigmateEvent | null {
     : "";
   const booking = parseMalroJson(item?.booking_medium);
   const bookingUrl = Array.isArray(booking)
-    ? booking.find((entry: any) => entry?.type === "url" && /^https?:\\/\\//i.test(String(entry?.data || "")))?.data
+    ? booking.find((entry: any) => entry?.type === "url" && (String(entry?.data || "").startsWith("https://") || String(entry?.data || "").startsWith("http://")))?.data
     : "";
   const organiserUrl = String(desc?.url || "");
   const url = String(bookingUrl || organiserUrl || "");
