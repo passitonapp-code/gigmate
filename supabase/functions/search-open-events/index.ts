@@ -1839,9 +1839,11 @@ async function searchMalro(
     // MALRO stores calendar occurrences as JSON text on events.calendar.
     // Filter by current/next year and the verified event columns; the JSON
     // calendar is parsed into its next occurrence after the response arrives.
+    const currentYear = new Date().getUTCFullYear();
+    const nextYear = currentYear + 1;
     const sql = "SELECT * FROM events WHERE status='published' " +
-      "AND (calendar LIKE '%' || strftime('%Y','now') || '-%' " +
-      "OR calendar LIKE '%' || CAST(CAST(strftime('%Y','now') AS INTEGER) + 1 AS TEXT) || '-%') " +
+      "AND (calendar LIKE '%" + currentYear + "-%' " +
+      "OR calendar LIKE '%" + nextYear + "-%') " +
       "AND (" +
       "lower(coalesce(type,'')) LIKE '%concert%' OR " +
       "lower(coalesce(type,'')) LIKE '%opera%' OR " +
@@ -1870,7 +1872,10 @@ async function searchMalro(
       " LIMIT 75";
     // MALRO routes SQL as a path parameter: /sql/<encoded SELECT>?format=json.
     // This matches controllers/GET.sql.ts, where the controller reads c.req.param("sql").
-    const url = "https://malro.org/sql/" + encodeURIComponent(sql) + "?format=json";
+    // MALRO uses decodeURI() on its route URL. encodeURI() is required here:
+    // encodeURIComponent() leaves reserved SQL punctuation escaped (%2C, %27,
+    // %28, %29), so MALRO receives those escape sequences as literal SQL.
+    const url = "https://malro.org/sql/" + encodeURI(sql) + "?format=json";
     const response = await fetch(url, {
       headers: { "Accept": "application/json", "User-Agent": "Gigmate/1.0 (open cultural event discovery)" },
       signal: AbortSignal.timeout(12000)
