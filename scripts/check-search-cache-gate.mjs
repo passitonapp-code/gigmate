@@ -49,7 +49,7 @@ for (const providerCall of [
     "normal visitor requests must not call provider API " + providerCall);
 }
 for (const providerCall of [
-  "searchMalro(", "searchHeadlinerEvents(", "searchOpenAgendaEvents(",
+  "searchHeadlinerEvents(", "searchOpenAgendaEvents(",
   "searchGoabaseEvents(", "searchKdjEvents("
 ]) {
   assert.ok(durable.includes(providerCall),
@@ -60,6 +60,10 @@ assert.ok(!durable.includes("searchTicketFairy(") && !durable.includes("searchTi
 assert.ok(durable.includes('const malro: Record<string, unknown> = {};') &&
   durable.includes('const openagenda: Record<string, unknown> = {};'),
   "scheduled ingestion must declare per-source diagnostics");
+assert.ok(!durable.includes("searchMalro("),
+  "MALRO city queries must stay disabled while its daily global dataset contains no upcoming gigs.");
+assert.ok(edge.includes("async function syncMalroGlobalCataloguePage("),
+  "MALRO's single daily global refresh must remain available for future source data.");
 assert.ok(!durable.includes("searchJazzLiveEvents("),
   "Jazz Live must remain query-time-only until bulk-import rights are confirmed");
 assert.ok(edge.includes("clean(event.description, 280)") &&
