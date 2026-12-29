@@ -178,3 +178,22 @@ Gigmate does not use JamBase, a paid AllEvents enterprise feed, Ticketmaster, or
 - Named-artist searches now scan up to 20 Tickets.dev pages (up to 2,000 results when the provider reports that many), including Anywhere searches. Daily provider quota can still stop a scan early.
 - TicketSea and Ticket Fairy artist-query cache keys no longer vary by city/country when Gigmate can filter those dimensions locally.
 - Exact Gigmate search responses are saved in `gigmate_search_result_cache` for six hours. The provider result pages are saved in `gigmate_public_feed_cache` with source-specific TTLs. This means repeat visitors reuse the saved search response, and searches for the same band in other cities reuse global artist pages where supported.
+
+
+### OpenAgenda — worldwide public cultural agendas (new, key required)
+- Documentation: https://developers.openagenda.com/en/
+- API v2: `GET https://api.openagenda.com/v2/agendas` and `GET /v2/agendas/{uid}/events`.
+- A free public read-only API key is required. Store it only in Supabase as `OPENAGENDA_PUBLIC_API_KEY`, using the public `oa_pk_` key. Gigmate rejects secret `oa_sk_` keys.
+- Agenda discovery pages are shared-cached for 24 hours; event feeds are shared-cached for 12 hours.
+- Gigmate accepts only event records with a recognised reusable open licence (for example Etalab/Open Licence, CC BY, CC BY-SA, CC0 or ODC-BY). Unknown or more restrictive event licences are excluded.
+- Each accepted event stores the licensor name and URL, licence name and URL, and the provider update timestamp. The result card displays this attribution/licence information.
+- The API documents public reads and published-event visibility, with up to 1,000 read requests per minute and 500 MB/day. Gigmate uses shared cache keys so visitors do not each call the upstream API.
+- Source coverage varies by agenda and country; it is not assumed to include every venue or independent gig.
+
+### Goabase — worldwide psytrance and Goa parties (new, no key)
+- API docs: https://www.goabase.net/en/api/party/
+- Endpoint: `GET https://www.goabase.net/api/party/json/?limit=500`.
+- Public read requires no account or API key. Goabase allows use and publishing of its event data provided the backlink to Goabase is retained.
+- Gigmate keeps each event's original Goabase event page link and displays Goabase attribution.
+- Global feed plus optional city-radius and artist/text searches are cached for 12 hours and shared across all visitors.
+- This is a specialist psytrance/Goa/psychedelic electronic-party source. It contributes to electronic/dance and Psytrance searches, not rock or metal results.
