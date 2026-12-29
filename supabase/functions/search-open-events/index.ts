@@ -1814,7 +1814,13 @@ async function searchMalro(
     belgium: "be", be: "be", switzerland: "ch", ch: "ch", finland: "fi", fi: "fi",
     sweden: "se", se: "se", norway: "no", no: "no", denmark: "dk", dk: "dk",
     japan: "jp", jp: "jp", singapore: "sg", sg: "sg", "hong kong": "hk", hk: "hk",
-    brazil: "br", br: "br", mexico: "mx", mx: "mx", "south africa": "za", za: "za"
+    brazil: "br", br: "br", mexico: "mx", mx: "mx", "south africa": "za", za: "za",
+    poland: "pl", pl: "pl", czechia: "cz", cz: "cz", hungary: "hu", hu: "hu",
+    greece: "gr", gr: "gr", turkey: "tr", tr: "tr", "south korea": "kr", kr: "kr",
+    thailand: "th", th: "th", malaysia: "my", my: "my", india: "in", in: "in",
+    indonesia: "id", id: "id", philippines: "ph", ph: "ph", taiwan: "tw", tw: "tw",
+    argentina: "ar", ar: "ar", chile: "cl", cl: "cl", colombia: "co", co: "co",
+    kenya: "ke", ke: "ke", egypt: "eg", eg: "eg"
   };
   const countryKey = normalText(country);
   // Only filter by country when the final location token is a recognised
@@ -1862,11 +1868,9 @@ async function searchMalro(
       "lower(coalesce(type,'')) LIKE '%lyrical_singing%')" +
       cityFilter + countryFilter + artistFilter +
       " LIMIT 75";
-    // Current MALRO API: /sql/query?format=json&query=<encoded SELECT>.
-    // The old /sql/<SQL> route returned HTTP 400 and had left this feed disabled.
-    const url = new URL("https://malro.org/sql/query");
-    url.searchParams.set("format", "json");
-    url.searchParams.set("query", sql);
+    // MALRO routes SQL as a path parameter: /sql/<encoded SELECT>?format=json.
+    // This matches controllers/GET.sql.ts, where the controller reads c.req.param("sql").
+    const url = "https://malro.org/sql/" + encodeURIComponent(sql) + "?format=json";
     const response = await fetch(url, {
       headers: { "Accept": "application/json", "User-Agent": "Gigmate/1.0 (open cultural event discovery)" },
       signal: AbortSignal.timeout(12000)
