@@ -170,21 +170,21 @@
       if (session) setTimeout(() => processInviteIfPresent(), 0);
     });
     await processInviteIfPresent();
-    if (location.hash === "#discover") runSearch();
+    if (location.hash === "#discover") runSearch().catch(showSearchFailure);
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("./service-worker.js").catch(() => {});
   }
   function renderConfigWarning() {
     $("results").innerHTML = '<div class="empty-state"><h3>Almost ready.</h3><p>Complete the Supabase setup in START-HERE.md to activate accounts and event search.</p></div>';
   }
   function bindUi() {
-    $("search-form").addEventListener("submit", (e) => { e.preventDefault(); runSearch(); });
+    $("search-form").addEventListener("submit", (e) => { e.preventDefault(); runSearch().catch(showSearchFailure); });
     $("search-start").addEventListener("change", syncSearchDateBounds);
     $("search-end").addEventListener("change", syncSearchDateBounds);
     document.querySelectorAll(".city-chip").forEach(button => {
       button.addEventListener("click", () => {
         $("search-location").value = button.dataset.city || "anywhere";
         navigateTo("discover");
-        runSearch();
+        runSearch().catch(showSearchFailure);
       });
     });
     document.addEventListener("click", event => {
@@ -854,7 +854,26 @@
     return error?.message || String(error || "Unknown search error.");
   }
 
-  function renderSearchEmptyState({ query, location, genre, start, end, partial, searchError, providerErrors, communityError, setupRequired }) {
+  function showSearchFailure(error) {
+    const message = String(error?.message || error || "Unexpected search error.").slice(0, 300);
+    const root = $("results");
+    if (root) {
+      root.hidden = false;
+      root.innerHTML = '<div class="empty-state" role="alert"><div class="empty-icon">⚠</div><h3>Gigmate could not complete this search</h3><p>Your search did not finish. Please try again. The technical detail is shown below so the failure is not silent.</p><p class="event-detail">' + escapeHtml(message) + '</p></div>';
+    }
+    const toolbar = $("results-toolbar");
+    if (toolbar) toolbar.hidden = false;
+    const summary = $("result-summary");
+    if (summary) {
+      summary.textContent = "Search failed — no results were returned.";
+      summary.hidden = false;
+      summary.setAttribute("role", "alert");
+    }
+    const sourceNote = $("source-note");
+    if (sourceNote) sourceNote.hidden = true;
+  }
+
+  function renderSearchEmptyState({ query, location, genre, start, end, partial, searchError, providerErrors, communityError, setupRequired, unfilteredMatches }) {
     const root = $("results");
     root.innerHTML = "";
 
@@ -877,20 +896,26 @@
     if (location && location.toLowerCase() !== "anywhere") filters.push("in " + location);
     if (start && end) filters.push(start + " to " + end);
     const detail = document.createElement("p");
+    const broaderCount = Math.max(0, Number(unfilteredMatches || 0));
     detail.textContent = searchError
       ? "The event search service did not respond. Please try again. " + searchError
-      : "We searched " + (filters.join(" · ") || "the selected date range") +
-        ", but no matching gigs were returned. " +
-        (partial || communityError
-          ? "Some event sources could not be checked, so this result may be incomplete. Try again or broaden your search."
-          : "Try widening the dates or removing the genre or artist filter.");
+      : broaderCount > 0 && genre
+        ? "We found " + broaderCount + " gigs for " + (location || "this location") +
+          " during the selected dates, but none are reliably tagged " + genre +
+          ". Clear the genre filter to see those gigs. " +
+          (partial ? "Some providers also reached a limit or could not be checked." : "")
+        : "We searched " + (filters.join(" · ") || "the selected date range") +
+          ", but no matching gigs were returned. " +
+          (partial || communityError
+            ? "Some event sources could not be checked, so this result may be incomplete. Try again or broaden your search."
+            : "Try widening the dates or removing the genre or artist filter.");
     card.append(icon, heading, detail);
 
     if (genre) {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "button button-quiet";
-      button.textContent = "Search without the genre filter";
+      button.textContent = broaderCount > 0 ? "Show " + broaderCount + " gigs without genre filter" : "Search without the genre filter";
       button.addEventListener("click", () => {
         $("search-genre").value = "";
         runSearch(1, false).catch(error => notify(error?.message || "Could not retry the search."));
@@ -917,7 +942,10 @@
   }
 
   async function runSearch(page = 1, append = false) {
-    if (!supabase) return;
+    if (!supabase) {
+      showSearchFailure("Supabase is not initialised. Check Gigmate's connection settings and reload the app.");
+      return;
+    }
     const { start, end } = currentSearchDates();
     const query = $("search-query").value.trim();
     const locationName = $("search-location").value.trim() || "anywhere";
@@ -935,11 +963,14 @@
     }
 
     $("results-toolbar").hidden = true;
-    $("result-summary").hidden = true;
-    $("result-summary").textContent = "";
+    $("result-summary").hidden = false;
+    $("result-summary").textContent = "Searching the shared Gigmate catalogue and connected event sources…";
+    $("result-summary").setAttribute("role", "status");
     $("source-note").hidden = true;
-    $("results").hidden = true;
-    if (!append) $("results").innerHTML = "";
+    $("results").hidden = false;
+    if (!append) {
+      $("results").innerHTML = '<div class="empty-state" role="status"><div class="empty-icon">♪</div><h3>Searching live music</h3><p>Checking saved gigs and available event providers.</p></div>';
+    }
 
     const openPromise = supabase.functions.invoke("search-open-events", {
       body: { query, location: locationName, genre: genreName, startDate: start, endDate: end, page }
@@ -1028,9 +1059,11 @@
       $("results-toolbar").hidden = false;
       $("result-summary").textContent = searchError
         ? "Search could not be completed"
-        : hasPartialFailures
-          ? "No gigs returned — search may be incomplete"
-          : "No matching gigs found";
+        : Number(openResult.data?.unfilteredMatches || 0) > 0 && genreName
+          ? "No " + genreName + " gigs are tagged for these filters · " + Number(openResult.data.unfilteredMatches) + " gigs found without genre"
+          : hasPartialFailures
+            ? "No gigs returned — search may be incomplete"
+            : "No gigs found for these filters";
       $("result-summary").hidden = false;
       $("source-note").hidden = true;
       renderSearchEmptyState({
@@ -1043,7 +1076,8 @@
         searchError,
         providerErrors,
         communityError,
-        setupRequired: sourceSetupRequired
+        setupRequired: sourceSetupRequired,
+        unfilteredMatches: openResult.data?.unfilteredMatches || 0
       });
     }
   }
