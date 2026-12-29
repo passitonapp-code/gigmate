@@ -81,4 +81,20 @@ assert.ok(edge.includes('kdj: "kdj-"') &&
   edge.includes("const searchCacheKey = makeSearchResultCacheKey("),
   "stable K-DJ provider IDs and shared search-cache writes must exist");
 
-console.log("PASS: shared provider caches, worldwide artist scans, and OpenAgenda/Goabase/K-DJ ingestion are wired.");
+assert.ok(fanout.includes("searchJazzLiveEvents("),
+  "interactive searches must include the four Jazz Live regional feeds");
+assert.ok(!durable.includes("searchJazzLiveEvents("),
+  "Jazz Live must remain query-time-only rather than being bulk-ingested");
+assert.ok(edge.includes("jazzlive:v1:events:") &&
+  edge.includes('payload?.license?.id !== "CC-BY-4.0"'),
+  "Jazz Live must use a shared regional cache and verify the CC BY 4.0 licence");
+assert.ok(edge.includes('source: "jazzlive"') &&
+  edge.includes('licenceName: "CC BY 4.0"') &&
+  edge.includes("Jazz Live regional calendar credit is retained on every event"),
+  "Jazz Live results must retain the event page, provider attribution and licence");
+assert.ok(edge.includes("Photos, ticket URLs, prices and third-party descriptions are not copied."),
+  "Jazz Live integration must exclude non-licensed asset/ticket fields");
+assert.ok(!edge.includes('"kdj", "jazzlive"].includes(event.source)'),
+  "Jazz Live must not be written into the permanent proprietary event catalogue");
+
+console.log("PASS: shared provider caches, worldwide artist scans, OpenAgenda/Goabase/K-DJ and licence-safe Jazz Live read-through are wired.");
