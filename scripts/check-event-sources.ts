@@ -21,7 +21,7 @@ async function readJson(response: Response, label: string): Promise<any> {
 console.log("Public event-source API probes");
 console.log("\nMALRO public CC BY 4.0 open event API probe");
 async function queryMalro(sql: string): Promise<any> {
-  const url = "https://malro.org/sql/query?format=json&query=" + encodeURI(sql);
+  const url = "https://malro.org/sql/" + encodeURI(sql) + "?format=json";
   const response = await fetch(url, {
     headers: { "Accept": "application/json" },
     signal: AbortSignal.timeout(30000)
@@ -35,8 +35,8 @@ async function queryMalro(sql: string): Promise<any> {
 }
 const malroUpcoming = await queryMalro(
   "SELECT events.*, MIN(calendar.start) AS next_start FROM calendar " +
-  "INNER JOIN events USING (id) INNER JOIN linked_to USING (id) " +
-  "WHERE linked_to.status='published' AND calendar.start >= strftime('%Y-%m-%d','now') " +
+  "INNER JOIN events USING (id) " +
+  "WHERE events.status='published' AND calendar.start >= strftime('%Y-%m-%d','now') " +
   "GROUP BY events.id ORDER BY next_start LIMIT 25"
 );
 console.log("MALRO upcoming published events: " + JSON.stringify(malroUpcoming).slice(0, 5000));
