@@ -33,7 +33,7 @@ assert.match(musick, /searchParams\.set\("from"/, "Musick snapshot must set its 
 assert.match(musick, /searchParams\.set\("to"/, "Musick snapshot must set its end date.");
 assert.match(musick, /requestedLimit = 20000/, "Musick must request a broad national snapshot in one quota-controlled call.");
 assert.match(musick, /X-RapidAPI-Key/, "Musick RapidAPI credentials must be sent server-side.");
-assert.match(musick, /source: "musick"/, "Musick records must be normalised into the shared catalogue source.");
+assert.match(source, /source: "musick"/, "Musick records must be normalised into the shared catalogue source.");
 assert.match(source, /musick: "musick-"/, "Musick event IDs must have a dedicated provider prefix.");
 assert.match(source, /input\?\.musickBulkMode === true/, "Musick bulk sync must be restricted to the authenticated ingestion branch.");
 assert.match(source, /await syncMusickAustraliaCatalogue\(/, "Musick ingestion must be invoked by its authenticated bulk branch.");
