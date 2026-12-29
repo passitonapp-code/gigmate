@@ -1697,9 +1697,10 @@ async function searchMalro(
       "lower(coalesce(events.type,'')) LIKE '%music%' OR lower(coalesce(events.type,'')) LIKE '%opera%' OR " +
       "lower(coalesce(events.type,'')) LIKE '%orchestra%' OR lower(coalesce(events.type,'')) LIKE '%festival%')" +
       " GROUP BY events.id ORDER BY next_start LIMIT 75";
-    const url = new URL("https://malro.org/sql/query");
-    url.searchParams.set("query", sql);
-    url.searchParams.set("format", "json");
+    // MALRO documents its query parameter as encodeURI(SQL), not
+    // URLSearchParams/encodeURIComponent. Its SQLite endpoint decodes this
+    // specific form and otherwise returns HTTP 400 "query".
+    const url = "https://malro.org/sql/query?query=" + encodeURI(sql) + "&format=json";
     const response = await fetch(url, {
       headers: { "Accept": "application/json", "User-Agent": "Gigmate/1.0 (open cultural event discovery)" },
       signal: AbortSignal.timeout(12000)
@@ -2107,7 +2108,7 @@ Deno.serve(async (request: Request) => {
         // produces false zero results even when the artist has events.
         const scanCatalogue = Boolean(genre) || Boolean(userQuery && scopedLocation);
         if (scanCatalogue) {
-          const maxScanPages = 20;
+          const maxScanPages = 3;
           const firstDiagnostic: Record<string, unknown> = {};
           const firstPage = await searchGlobalCatalogue(apiQuery, startDate, endDate, 1, apiKey, firstDiagnostic);
           catalogueTotal = Number(firstPage.pagination.total || 0);
