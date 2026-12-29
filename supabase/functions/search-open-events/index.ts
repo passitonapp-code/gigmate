@@ -285,7 +285,6 @@ async function persistGigmateCatalogueEvents(events: GigmateEvent[]): Promise<nu
   if (!credentials || !events.length) return 0;
   const prefixes: Record<string, string> = {
     ticketsdev: "ticketsdev-",
-    ticketfairy: "ticketfairy-",
     livemusiclocator: "lml-"
   };
   const now = new Date().toISOString();
@@ -907,7 +906,7 @@ async function searchCentralEventCatalogue(
     if (events.length === 0 || !catalogueFresh) return null;
     const supplemental = await searchSupplementalEventSources(query, genre, startDate, endDate, location, page);
     const mergedEvents = dedupeGigmateEvents([...events, ...supplemental.events]).slice(0, 100);
-    const savedSupplemental = await persistGigmateCatalogueEvents(supplemental.events);
+    const savedSupplemental = await persistGigmateCatalogueEvents(supplemental.events.filter((event: GigmateEvent) => event.source === "livemusiclocator"));
     const combinedTotal = Math.max(total, mergedEvents.length);
     return json({
       events: mergedEvents,
@@ -1128,7 +1127,7 @@ Deno.serve(async (request: Request) => {
           supplemental.diagnostics.some((diagnostic: any) => Boolean(diagnostic.hasMore))
       };
 
-      const catalogueSaved = await persistGigmateCatalogueEvents([...ticketsEventsToPersist, ...supplemental.events]);
+      const catalogueSaved = await persistGigmateCatalogueEvents([...ticketsEventsToPersist, ...supplemental.events.filter((event: GigmateEvent) => event.source === "livemusiclocator")]);
       if (catalogueSaved) {
         diagnostics.push({
           name: "Gigmate central event catalogue",
