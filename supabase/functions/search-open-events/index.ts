@@ -1179,13 +1179,8 @@ async function searchSuumer(
   diagnostic: Record<string, unknown>
 ): Promise<GigmateEvent[]> {
   diagnostic.name = "Suumer US local music events";
-  const locationParts = String(location || "").split(",").map(part => part.trim()).filter(Boolean);
-  const statePart = locationParts.length >= 2 ? locationParts[locationParts.length - 1] : "";
   const resolved = resolveSuumerTown(location);
   diagnostic.inputLocation = location;
-  diagnostic.locationParts = locationParts;
-  diagnostic.stateLookup = statePart ? (SUUMER_STATE_CODES[normalText(statePart)] || null) : null;
-  diagnostic.cityLookup = locationParts[0] ? (SUUMER_CITY_STATES[normalText(locationParts[0])] || null) : null;
   if (!resolved) {
     diagnostic.matchedCount = 0;
     diagnostic.skipped = "Suumer covers US towns; location did not resolve to a US town and state.";
@@ -1193,8 +1188,9 @@ async function searchSuumer(
   }
   diagnostic.resolvedTown = resolved.town;
 
-  // Suumer's music category is not an umbrella for gigs (it returns music-bingo listings).
-  // Query the actual performance categories instead.
+  // Fetch all first pages, then use Suumer's nextCursor pagination. The API
+  // allows 120 requests/minute. This invocation hard-caps itself at 90 requests
+  // and batches no more than 14 concurrently to leave room for other traffic.
   const categories = [
     "live_music", "local_band", "dj_set", "singer_songwriter",
     "music_jam", "drum_circle", "open_mic"
@@ -1210,65 +1206,126 @@ async function searchSuumer(
     for (const category of categories) tasks.push({ category, window });
   }
 
-  const matchingEvents: GigmateEvent[] = [];
+  type SuumerPageTask = {
+    category: string;
+    window: { from: string; to: string };
+    cursor: string;
+    pagesFetched: number;
+    total: number;
+    rows: any[];
+  };
+  const taskStates: SuumerPageTask[] = [];
   const categoryCounts: Record<string, number> = {};
   const errors: string[] = [];
   let rawCount = 0;
   let pagesFetched = 0;
+  let requestsUsed = 0;
   let hasMore = false;
 
-  // A full-year search is at most 42 category/window requests. Run 14 at a time
-  // (under Suumer's published 120 requests/minute cap) so the search cannot
-  // spend seven serial network waves waiting on the slowest category.
+  const readSuumerPage = async (
+    category: string,
+    window: { from: string; to: string },
+    cursor: string
+  ): Promise<any> => {
+    const cursorKey = cursor ? "cursor:" + cursor : "first";
+    const cacheKey = [
+      "suumer-v3", normalText(resolved.town), window.from, window.to, category, cursorKey
+    ].join(":");
+    return await fetchSharedPayload(cacheKey, async () => {
+      const url = new URL("https://suumer.com/api/v1/events");
+      url.searchParams.set("town", resolved.town);
+      url.searchParams.set("from", window.from);
+      url.searchParams.set("to", window.to);
+      url.searchParams.set("category", category);
+      url.searchParams.set("limit", "50");
+      if (cursor) url.searchParams.set("cursor", cursor);
+      const response = await fetch(url, {
+        headers: {
+          "Accept": "application/json",
+          "User-Agent": "Gigmate/1.0 (https://passitonapp-code.github.io/gigmate/)"
+        },
+        signal: AbortSignal.timeout(12000)
+      });
+      if (!response.ok) {
+        const detail = await response.text();
+        throw new Error("Suumer " + category + " HTTP " + response.status + ": " + detail.slice(0, 250));
+      }
+      return await response.json();
+    }, "Suumer US " + category, 6 * 60 * 60 * 1000);
+  };
+
+  // First page of every category/date window, in batches of 14.
   for (let offset = 0; offset < tasks.length; offset += 14) {
     const batch = tasks.slice(offset, offset + 14);
-    const results = await Promise.allSettled(batch.map(async ({ category, window }) => {
-      const cacheKey = [
-        "suumer-v2", normalText(resolved.town), window.from, window.to, category, "first"
-      ].join(":");
-      const payload = await fetchSharedPayload(cacheKey, async () => {
-        const url = new URL("https://suumer.com/api/v1/events");
-        url.searchParams.set("town", resolved.town);
-        url.searchParams.set("from", window.from);
-        url.searchParams.set("to", window.to);
-        url.searchParams.set("category", category);
-        url.searchParams.set("limit", "50");
-        const response = await fetch(url, {
-          headers: {
-            "Accept": "application/json",
-            "User-Agent": "Gigmate/1.0 (https://passitonapp-code.github.io/gigmate/)"
-          },
-          signal: AbortSignal.timeout(10000)
-        });
-        if (!response.ok) {
-          const detail = await response.text();
-          throw new Error("Suumer " + category + " HTTP " + response.status + ": " + detail.slice(0, 250));
-        }
-        return await response.json();
-      }, "Suumer US " + category, 6 * 60 * 60 * 1000);
-      return { category, window, payload };
-    }));
-
-    for (let index = 0; index < results.length; index++) {
-      const result = results[index];
-      const task = batch[index];
+    const results = await Promise.allSettled(batch.map(async task => ({
+      task,
+      payload: await readSuumerPage(task.category, task.window, "")
+    })));
+    for (const result of results) {
+      requestsUsed++;
       if (result.status === "rejected") {
-        errors.push(task.category + ": " + String(result.reason || "feed unavailable"));
+        errors.push(String(result.reason || "Suumer page unavailable").slice(0, 300));
         continue;
       }
-      const { category, window, payload } = result.value;
+      const { task, payload } = result.value;
       const rows = Array.isArray(payload?.events) ? payload.events : [];
       rawCount += rows.length;
       pagesFetched++;
-      categoryCounts[category] = (categoryCounts[category] || 0) + rows.length;
-      if (payload?.nextCursor) hasMore = true;
-      for (const item of rows) {
-        const event = normaliseSuumerEvent(item);
-        if (!event || event.date < window.from || event.date > window.to) continue;
-        if (query && !normalText([event.title, event.venue || ""].join(" ")).includes(normalText(query).trim())) continue;
-        if (genre && !matchesGenre(event, genre)) continue;
-        matchingEvents.push(event);
+      categoryCounts[task.category] = (categoryCounts[task.category] || 0) + rows.length;
+      taskStates.push({
+        category: task.category,
+        window: task.window,
+        cursor: String(payload?.nextCursor || ""),
+        pagesFetched: 1,
+        total: Math.max(rows.length, Number(payload?.counts?.total || rows.length)),
+        rows
+      });
+    }
+  }
+
+  // Continue through the highest-volume feeds first. Re-read cursor pages from
+  // the shared cache on repeat runs; never request the same cursor for each user.
+  // A hard cap of 90 calls keeps this below the provider's 120/minute ceiling.
+  let candidates = taskStates
+    .filter(task => !!task.cursor)
+    .sort((a, b) => b.total - a.total);
+  while (candidates.length && requestsUsed < 90) {
+    const batch = candidates.slice(0, Math.min(14, 90 - requestsUsed));
+    candidates = candidates.slice(batch.length);
+    const results = await Promise.allSettled(batch.map(async task => ({
+      task,
+      payload: await readSuumerPage(task.category, task.window, task.cursor)
+    })));
+    for (const result of results) {
+      requestsUsed++;
+      if (result.status === "rejected") {
+        errors.push(String(result.reason || "Suumer cursor page unavailable").slice(0, 300));
+        continue;
       }
+      const { task, payload } = result.value;
+      const rows = Array.isArray(payload?.events) ? payload.events : [];
+      rawCount += rows.length;
+      pagesFetched++;
+      task.pagesFetched++;
+      categoryCounts[task.category] = (categoryCounts[task.category] || 0) + rows.length;
+      task.rows.push(...rows);
+      task.cursor = String(payload?.nextCursor || "");
+      if (task.cursor && task.pagesFetched < 5 && task.total > task.rows.length) {
+        candidates.push(task);
+      }
+    }
+    candidates.sort((a, b) => b.total - b.rows.length - (a.total - a.rows.length));
+  }
+
+  if (taskStates.some(task => !!task.cursor)) hasMore = true;
+  const matchingEvents: GigmateEvent[] = [];
+  for (const task of taskStates) {
+    for (const item of task.rows) {
+      const event = normaliseSuumerEvent(item);
+      if (!event || event.date < task.window.from || event.date > task.window.to) continue;
+      if (query && !normalText([event.title, event.venue || ""].join(" ")).includes(normalText(query).trim())) continue;
+      if (genre && !matchesGenre(event, genre)) continue;
+      matchingEvents.push(event);
     }
   }
 
@@ -1280,12 +1337,15 @@ async function searchSuumer(
   diagnostic.dateWindows = windows.length;
   diagnostic.categoriesQueried = categories;
   diagnostic.pagesFetched = pagesFetched;
+  diagnostic.requestsUsed = requestsUsed;
+  diagnostic.requestBudget = 90;
+  diagnostic.maxPagesPerCategoryWindow = 5;
   diagnostic.hasMore = hasMore;
   diagnostic.town = resolved.town;
   diagnostic.cached = true;
   diagnostic.cacheWindow = "6 hours shared across Gigmate visitors";
   diagnostic.terms = "Free feed permits display in paid or free apps; cite Suumer and preserve each event's Suumer and original-source links.";
-  diagnostic.limits = "US towns only; 62-day maximum per request; default 60-mile radius; 50 events per category/window; actual performance categories only.";
+  diagnostic.limits = "US towns only; 62-day maximum per request; default 60-mile radius; 50 events per page; cursor pagination up to five pages per category/date window; 90 API calls maximum per city ingestion.";
   if (errors.length) diagnostic.partialErrors = errors;
   return unique;
 }
