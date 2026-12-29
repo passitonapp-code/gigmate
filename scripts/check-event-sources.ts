@@ -373,6 +373,9 @@ assert(gigmateBrisbane.events.some((event: any) => event.source === "brisbanemus
 const gigmateHelsinki = await searchGigmateLive("", "Helsinki", "", 61);
 console.log("Helsinki music-source result count=" +
   gigmateHelsinki.events.filter((event: any) => event.source === "helsinkievents").length);
+const gigmateHongKong = await searchGigmateLive("", "Hong Kong", "", 365);
+assert(gigmateHongKong.events.some((event: any) => event.source === "hongkonglcsd"),
+  "Hong Kong LCSD music/pop concert feed did not return any upcoming performances");
 const gigmateAnywhere = await searchGigmateLive("Metallica", "Anywhere", "");
 
 console.log("Provider diagnostics: " + diagnostics.map((item: any) =>
@@ -452,6 +455,14 @@ assert(edgeCode.includes("api.hel.fi/linkedevents/v1/event/") &&
   edgeCode.includes('url.searchParams.set("keyword", "yso:p1808")') &&
   edgeCode.includes('helsinkievents: "helsinkievents-"'),
   "Helsinki Linked Events music source is missing or not persisted");
+assert(edgeCode.includes("https://www.lcsd.gov.hk/datagovhk/event/events.xml") &&
+  edgeCode.includes("eventDates.xml") &&
+  edgeCode.includes("async function searchHongKongLcsd") &&
+  edgeCode.includes('"inc4sc1", "inc4sc9"') &&
+  edgeCode.includes('hongkonglcsd: "hongkonglcsd-"'),
+  "Hong Kong LCSD music and pop concert dataset is missing or not persisted");
+assert(html.includes("Hong Kong LCSD music programmes"),
+  "Hong Kong LCSD dataset attribution is missing from Discover");
 assert(html.includes("Brisbane City Council (CC BY 4.0)") &&
   html.includes("Helsinki Linked Events (CC BY 4.0)"),
   "Regional open-data source attributions are missing from Discover");
@@ -514,7 +525,7 @@ assert(html.slice(specialsStart, messagesStart).includes("Food & drink specials"
 assert(html.includes('href="#specials"'), "Specials navigation links are missing");
 assert(html.includes("lml.live"), "Required Live Music Locator credit is missing from Discover");
 assert(css.includes("grid-template-columns:repeat(6,minmax(0,1fr))"), "Mobile navigation is not sized for six tabs");
-assert(worker.includes("gigmate-shell-v21"), "Service worker cache was not bumped for this release");
+assert(worker.includes("gigmate-shell-v22"), "Service worker cache was not bumped for this release");
 assert(app.includes('functions.invoke("search-nearby-specials"'), "Food and drink specials search is not wired");
 assert(specialsCode.includes("https://happyhouralmanac.com/api"), "Specials data source integration is missing");
 assert(!specialsCode.includes("google.com/search?q="), "Specials still generate non-source search links");
