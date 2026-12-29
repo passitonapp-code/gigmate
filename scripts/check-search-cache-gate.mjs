@@ -24,7 +24,7 @@ assert.ok(edge.includes("const ttlMs = eventCount === 0"),
   "empty/partial result caches must use shorter TTLs than successful results");
 assert.ok(edge.includes("countUnfilteredCatalogueMatches"),
   "genre-only zero results must report broader catalogue matches");
-assert.ok(edge.includes("gigmate-search-v9:"),
+assert.ok(edge.includes("gigmate-search-v10:"),
   "changed provider semantics must invalidate older search-result cache entries");
 
 const fanoutStart = edge.indexOf("async function searchSupplementalEventSources");
@@ -45,17 +45,19 @@ for (const providerCall of [
   assert.ok(fanout.includes(providerCall), "interactive search must include " + providerCall);
 }
 for (const providerCall of [
-  "searchTicketFairy(", "searchTicketSea(", "searchHeadlinerEvents(",
-  "searchOpenAgendaEvents(", "searchGoabaseEvents(", "searchKdjEvents("
+  "searchMalro(", "searchHeadlinerEvents(", "searchOpenAgendaEvents(",
+  "searchGoabaseEvents(", "searchKdjEvents("
 ]) {
   assert.ok(durable.includes(providerCall), "scheduled ingestion must include " + providerCall);
 }
 assert.ok(!fanout.includes("searchCommusicEvents(") && !durable.includes("searchCommusicEvents("),
   "Commusic Center must remain disabled while its public endpoint is blocked");
 
-assert.ok(durable.includes('const ticketFairy: Record<string, unknown> = {};') &&
-  durable.includes('const ticketSea: Record<string, unknown> = {};'),
-  "scheduled ingestion must declare provider diagnostics locally");
+assert.ok(durable.includes('const malro: Record<string, unknown> = {};') &&
+  durable.includes('const openagenda: Record<string, unknown> = {};'),
+  "scheduled ingestion must declare open-licensed music provider diagnostics locally");
+assert.ok(!durable.includes("searchTicketFairy(") && !durable.includes("searchTicketSea("),
+  "Ticket Fairy and TicketSea must not be bulk-ingested into Gigmate's permanent database");
 assert.ok(!durable.includes("ticketFairyDiagnostic") && !durable.includes("ticketSeaDiagnostic"),
   "scheduled ingestion must not reference diagnostics declared in another function");
 
