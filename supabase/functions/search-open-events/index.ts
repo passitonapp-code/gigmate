@@ -1688,19 +1688,19 @@ async function searchMalro(
     : "";
   const cacheKey = ["malro-v1", normalText(first), normalText(country), normalText(query), normalText(genre), startDate, endDate].join(":");
   const payload = await fetchSharedPayload(cacheKey, async () => {
-    // This exact SQLite shape has been accepted by MALRO's public probe.
-    // Keep column filters to fields verified in its public schema, then apply
-    // city/artist/genre/date matching after parsing the returned rows.
-    const sql = "SELECT events.*, MIN(calendar.start) AS next_start FROM calendar " +
-      "INNER JOIN events USING (id) " +
-      "WHERE events.status='published' AND calendar.start >= strftime('%Y-%m-%d','now') " +
+    // MALRO stores calendar occurrences as a JSON array on events.calendar.
+    // Expand that array with SQLite json_each(), filter at source, and keep
+    // the explicit LIMIT required by MALRO's public SQL endpoint.
+    const sql = "SELECT events.*, MIN(json_extract(calendar_occurrence.value, '$.start')) AS next_start " +
+      "FROM events, json_each(events.calendar) AS calendar_occurrence " +
+      "WHERE events.status='published' " +
+      "AND json_extract(calendar_occurrence.value, '$.start') >= strftime('%Y-%m-%dT%H:%M','now') " +
       "AND (lower(coalesce(events.type,'')) LIKE '%concert%' OR " +
       "lower(coalesce(events.type,'')) LIKE '%music%' OR lower(coalesce(events.type,'')) LIKE '%opera%' OR " +
       "lower(coalesce(events.type,'')) LIKE '%orchestra%' OR lower(coalesce(events.type,'')) LIKE '%festival%')" +
+      cityFilter + countryFilter + artistFilter +
       " GROUP BY events.id ORDER BY next_start LIMIT 75";
-    // MALRO documents its query parameter as encodeURI(SQL), not
-    // URLSearchParams/encodeURIComponent. Its SQLite endpoint decodes this
-    // specific form and otherwise returns HTTP 400 "query".
+    // MALRO routes SQL through /sql/:sql, so encode it as one path segment.
     const url = "https://malro.org/sql/" + encodeURIComponent(sql) + "?format=json";
     const response = await fetch(url, {
       headers: { "Accept": "application/json", "User-Agent": "Gigmate/1.0 (open cultural event discovery)" },
